@@ -1,16 +1,25 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useHeaderHeight } from "@react-navigation/elements";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   ImageBackground,
+  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   Text,
   View,
 } from "react-native";
 import { useTheme } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
@@ -20,7 +29,6 @@ import { API_URL } from "../../../constants/API";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
-import { useKeyboardHeight } from "../../../hooks/useKeyboardHeight";
 import { getSocket } from "../../../services/socket";
 import { createChatStyles } from "../../../styles/chatStyles";
 
@@ -28,10 +36,19 @@ export default function ChatPage() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const styles = useMemo(() => createChatStyles(theme), [theme]);
   const chatId = Array.isArray(id) ? id[0] : id;
 
   const flatListRef = useRef(null);
+  const hasMessagesRef = useRef(false);
+  const userHasScrolledRef = useRef(false);
+  const initialSettleDeadlineRef = useRef(0);
+  const previousMessagesLengthRef = useRef(0);
+  const isNearBottomRef = useRef(true);
+  const hasFocusedOnceRef = useRef(false);
+
   const [chatInfo, setChatInfo] = useState(null);
   const [chatInfoLoading, setChatInfoLoading] = useState(true);
   const [otherUserOnline, setOtherUserOnline] = useState(false);
@@ -69,7 +86,8 @@ export default function ChatPage() {
     currentUserId,
   });
 
-  const { keyboardHeight } = useKeyboardHeight();
+  const fetchMessagesRef = useRef(fetchMessages);
+  fetchMessagesRef.current = fetchMessages;
 
   const { pickMedia, pickDocument } = useChatAttachments({
     onAttachmentSelected: setSelectedAttachment,
@@ -78,6 +96,31 @@ export default function ChatPage() {
 
   const loading = sessionLoading || messagesLoading;
   const displayError = sessionError || error;
+
+  // Reset scroll tracking when switching chats
+  useEffect(() => {
+    userHasScrolledRef.current = false;
+    initialSettleDeadlineRef.current = 0;
+    previousMessagesLengthRef.current = 0;
+    isNearBottomRef.current = true;
+    hasFocusedOnceRef.current = false;
+  }, [chatId]);
+
+  // Reload fresh messages whenever returning to a previously opened chat screen
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+
+      if (chatId && token && typeof fetchMessagesRef.current === "function") {
+        userHasScrolledRef.current = false;
+        initialSettleDeadlineRef.current = Date.now() + 1200;
+        fetchMessagesRef.current();
+      }
+    }, [chatId, token]),
+  );
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -369,21 +412,70 @@ export default function ChatPage() {
     };
   }, [chatId, token, chatInfo?.OTHER_USER_ID]);
 
-  const scrollToEnd = (animated = true) => {
+  const scrollToEnd = useCallback((animated = true) => {
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        flatListRef.current?.scrollToEnd({
-          animated,
-        });
+      flatListRef.current?.scrollToEnd({
+        animated,
       });
     });
-  };
+  }, []);
+
+  useEffect(() => {
+    hasMessagesRef.current = messages.length > 0;
+
+    if (messages.length > 0 && initialSettleDeadlineRef.current === 0) {
+      initialSettleDeadlineRef.current = Date.now() + 1400;
+      scrollToEnd(false);
+    }
+  }, [messages.length, scrollToEnd]);
+
+  // Auto-scroll only when a new message arrives AND the user hasn't scrolled up
+  useEffect(() => {
+    const previousLength = previousMessagesLengthRef.current;
+
+    if (
+      previousLength > 0 &&
+      messages.length > previousLength &&
+      (isNearBottomRef.current || !userHasScrolledRef.current)
+    ) {
+      scrollToEnd(true);
+    }
+
+    previousMessagesLengthRef.current = messages.length;
+  }, [messages.length, scrollToEnd]);
+
+  // Keep latest messages visible above keyboard when input bar is tapped
+  useEffect(() => {
+    const handleKeyboardShow = () => {
+      if (!hasMessagesRef.current) return;
+      if (isNearBottomRef.current || !userHasScrolledRef.current) {
+        setTimeout(() => {
+          scrollToEnd(true);
+        }, 60);
+      }
+    };
+
+    const subscriptions = [
+      Keyboard.addListener("keyboardDidShow", handleKeyboardShow),
+    ];
+
+    if (Platform.OS === "ios") {
+      subscriptions.push(
+        Keyboard.addListener("keyboardWillShow", handleKeyboardShow),
+      );
+    }
+
+    return () => {
+      subscriptions.forEach((sub) => sub.remove());
+    };
+  }, [scrollToEnd]);
 
   const handleSendMessage = async () => {
     const success = await sendMessage();
 
     if (success) {
-      scrollToEnd();
+      userHasScrolledRef.current = false;
+      scrollToEnd(true);
     }
   };
 
@@ -391,7 +483,9 @@ export default function ChatPage() {
     const success = await sendAttachment();
 
     if (success) {
-      scrollToEnd();
+      userHasScrolledRef.current = false;
+      initialSettleDeadlineRef.current = Date.now() + 1000;
+      scrollToEnd(true);
     }
   };
 
@@ -405,7 +499,6 @@ export default function ChatPage() {
       return;
     }
 
-    // Don't mark our own messages as seen
     if (String(message.sender_id) === String(currentUserId)) {
       return;
     }
@@ -425,12 +518,12 @@ export default function ChatPage() {
     console.log(`[Chat] Message ${message.message_id} marked as seen`);
   };
 
-  const handleMessageLongPress = (message) => {
-    setReplyMessage(message);
-  };
-
-  const composerBottom =
-    Platform.OS === "android" ? keyboardHeight + 20 : keyboardHeight;
+  const handleMessageLongPress = useCallback(
+    (message) => {
+      setReplyMessage(message);
+    },
+    [setReplyMessage],
+  );
 
   const screenHeader = (
     <Stack.Screen
@@ -488,78 +581,108 @@ export default function ChatPage() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
       {screenHeader}
 
-      <ImageBackground
-        source={require("../../../assets/images/pattern.png")}
-        style={styles.chatBackground}
-        imageStyle={styles.backgroundImage}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={headerHeight}
       >
-        {attachmentMenuVisible && (
-          <AttachmentMenu
-            styles={styles}
-            onMediaPress={pickMedia}
-            onDocumentPress={pickDocument}
-          />
-        )}
-
-        {displayError ? (
-          <Pressable style={styles.inlineError} onPress={handleRetry}>
-            <Text style={styles.inlineErrorText}>
-              {displayError} Tap to retry.
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          keyExtractor={(item, index) => String(item.message_id ?? index)}
-          renderItem={({ item, index }) => (
-            <MessageBubble
-              message={item}
-              currentUserId={currentUserId}
-              theme={theme}
+        <ImageBackground
+          source={require("../../../assets/images/pattern.png")}
+          style={styles.chatBackground}
+          imageStyle={styles.backgroundImage}
+        >
+          {attachmentMenuVisible && (
+            <AttachmentMenu
               styles={styles}
-              onLongPress={handleMessageLongPress}
-              isLastMessage={index === messages.length - 1}
+              onMediaPress={pickMedia}
+              onDocumentPress={pickDocument}
             />
           )}
-          contentContainerStyle={styles.messageList}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          onContentSizeChange={() => {
-            scrollToEnd(true);
-          }}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
-            </View>
-          }
-        />
 
-        <ChatComposer
-          styles={styles}
-          theme={theme}
-          bottom={composerBottom}
-          text={text}
-          setText={setText}
-          replyMessage={replyMessage}
-          currentUserId={currentUserId}
-          onClearReply={() => setReplyMessage(null)}
-          selectedAttachment={selectedAttachment}
-          onRemoveAttachment={() => setSelectedAttachment(null)}
-          attachmentMenuVisible={attachmentMenuVisible}
-          onToggleAttachmentMenu={() =>
-            setAttachmentMenuVisible((previous) => !previous)
-          }
-          onSend={selectedAttachment ? handleSendAttachment : handleSendMessage}
-          sending={sending}
-          uploading={uploading}
-        />
-      </ImageBackground>
+          {displayError ? (
+            <Pressable style={styles.inlineError} onPress={handleRetry}>
+              <Text style={styles.inlineErrorText}>
+                {displayError} Tap to retry.
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            keyExtractor={(item, index) => String(item.message_id ?? index)}
+            renderItem={({ item, index }) => (
+              <MessageBubble
+                message={item}
+                currentUserId={currentUserId}
+                theme={theme}
+                styles={styles}
+                onLongPress={handleMessageLongPress}
+                isLastMessage={index === messages.length - 1}
+              />
+            )}
+            contentContainerStyle={styles.messageList}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            onScrollBeginDrag={() => {
+              userHasScrolledRef.current = true;
+              initialSettleDeadlineRef.current = 0;
+            }}
+            onScroll={({ nativeEvent }) => {
+              const distanceFromBottom =
+                nativeEvent.contentSize.height -
+                nativeEvent.layoutMeasurement.height -
+                nativeEvent.contentOffset.y;
+
+              const nearBottom = distanceFromBottom < 80;
+              isNearBottomRef.current = nearBottom;
+
+              if (distanceFromBottom < 25) {
+                userHasScrolledRef.current = false;
+              }
+            }}
+            scrollEventThrottle={16}
+            onContentSizeChange={() => {
+              if (
+                !userHasScrolledRef.current &&
+                messages.length > 0 &&
+                Date.now() <= initialSettleDeadlineRef.current
+              ) {
+                scrollToEnd(false);
+              }
+            }}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+              </View>
+            }
+          />
+
+          <ChatComposer
+            styles={styles}
+            theme={theme}
+            text={text}
+            setText={setText}
+            replyMessage={replyMessage}
+            currentUserId={currentUserId}
+            onClearReply={() => setReplyMessage(null)}
+            selectedAttachment={selectedAttachment}
+            onRemoveAttachment={() => setSelectedAttachment(null)}
+            attachmentMenuVisible={attachmentMenuVisible}
+            onToggleAttachmentMenu={() =>
+              setAttachmentMenuVisible((previous) => !previous)
+            }
+            onSend={selectedAttachment ? handleSendAttachment : handleSendMessage}
+            sending={sending}
+            uploading={uploading}
+          />
+        </ImageBackground>
+      </KeyboardAvoidingView>
     </View>
   );
 }

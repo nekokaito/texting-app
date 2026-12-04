@@ -70,7 +70,7 @@ export const createChatStyles = (theme) =>
     messageList: {
       paddingHorizontal: 10,
       paddingTop: 12,
-      paddingBottom: 90,
+      paddingBottom: 12,
       flexGrow: 1,
     },
 
@@ -396,12 +396,65 @@ export const createChatStyles = (theme) =>
       marginBottom: 6,
       borderRadius: 10,
       overflow: "hidden",
+      alignSelf: "flex-start",
     },
 
     chatAttachmentImage: {
       width: 220,
       height: 200,
       borderRadius: 10,
+    },
+
+    chatAttachmentMediaBox: {
+      position: "relative",
+      borderRadius: 10,
+      overflow: "hidden",
+      backgroundColor: "#111111",
+    },
+
+    chatAttachmentImageDynamic: {
+      width: "100%",
+      height: "100%",
+    },
+
+    videoCenterOverlay: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: "rgba(0, 0, 0, 0.35)",
+      justifyContent: "center",
+      alignItems: "center",
+    },
+
+    playIconCircleLarge: {
+      width: 60,
+      height: 60,
+      borderRadius: 30,
+      backgroundColor: "rgba(139, 92, 246, 0.95)",
+      justifyContent: "center",
+      alignItems: "center",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.35,
+      shadowRadius: 8,
+      elevation: 8,
+    },
+
+    playIconOffset: {
+      marginLeft: 3,
+    },
+
+    downloadProgressText: {
+      color: "#FFFFFF",
+      fontSize: 11,
+      fontWeight: "700",
+      marginTop: 4,
+    },
+
+    imageLoading: {
+      opacity: 0.55,
     },
 
     chatAttachmentFile: {
@@ -420,6 +473,7 @@ export const createChatStyles = (theme) =>
       fontSize: 14,
       color: theme.colors.onSurface,
     },
+
     messageStatusText: {
       color: theme.colors.onSurfaceVariant,
       fontSize: 11,

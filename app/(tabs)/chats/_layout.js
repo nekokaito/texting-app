@@ -21,8 +21,6 @@ export default function ChatsLayout() {
     <PaperProvider theme={theme}>
       <Stack
         screenOptions={{
-          statusBarStyle: isDark ? "light" : "dark",
-          statusBarColor: colors.background,
           navigationBarColor: colors.background,
         }}
       >

@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   Image,
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -23,6 +22,7 @@ import {
 
 import { API_URL } from "../../../../constants/API";
 import { getItem } from "../../../../utils/storage";
+import { openDocumentInApp } from "../../../../utils/mediaUtils";
 
 export default function ChatInfoPage() {
   const { id } = useLocalSearchParams();
@@ -224,21 +224,12 @@ export default function ChatInfoPage() {
     }
   };
 
-  const handleOpenFile = async (fileUrl) => {
+  const handleOpenFile = async (fileUrl, fileName) => {
     if (!fileUrl) {
       Alert.alert("Error", "File URL is not available.");
       return;
     }
-    try {
-      const supported = await Linking.canOpenURL(fileUrl);
-      if (supported) {
-        await Linking.openURL(fileUrl);
-      } else {
-        Alert.alert("Error", "Cannot open or download this file format on your device.");
-      }
-    } catch (err) {
-      Alert.alert("Error", "Unable to open file.");
-    }
+    await openDocumentInApp(fileUrl, fileName);
   };
 
   async function handleCreateNotice() {
@@ -568,7 +559,7 @@ export default function ChatInfoPage() {
                     <Pressable
                       key={att.attachmentId || attIdx}
                       style={styles.attachmentBadge}
-                      onPress={() => handleOpenFile(att.filePath || att.fileUrl)}
+                      onPress={() => handleOpenFile(att.filePath || att.fileUrl, att.fileName)}
                     >
                       <Ionicons name="document-attach-outline" size={18} color={colors.primary} />
                       <Text style={[styles.attachmentText, { color: colors.primary }]}>
@@ -617,7 +608,7 @@ export default function ChatInfoPage() {
                   ) : item.userSubmission ? (
                     <Pressable
                       style={styles.submissionInfo}
-                      onPress={() => handleOpenFile(item.userSubmission.fileUrl || item.userSubmission.filePath)}
+                      onPress={() => handleOpenFile(item.userSubmission.fileUrl || item.userSubmission.filePath, item.userSubmission.fileName)}
                     >
                       <Ionicons name="checkmark-circle" size={18} color="#34C759" />
                       <Text style={styles.submittedText}>
@@ -892,7 +883,7 @@ export default function ChatInfoPage() {
                     )}
                     <Pressable
                       style={[styles.attachmentBadge, { marginTop: 4 }]}
-                      onPress={() => handleOpenFile(sub.fileUrl || sub.filePath)}
+                      onPress={() => handleOpenFile(sub.fileUrl || sub.filePath, sub.fileName)}
                     >
                       <Ionicons name="download-outline" size={18} color={colors.primary} />
                       <Text style={[styles.attachmentText, { color: colors.primary }]}>

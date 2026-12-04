@@ -1,98 +1,93 @@
 import Colors from "../constants/Colors";
 import { Ionicons } from "@expo/vector-icons";
-import React, { Component } from "react";
-import {
-  Alert,
-  Animated,
-  I18nManager,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useRef } from "react";
+import { Alert, I18nManager, StyleSheet, Text, View } from "react-native";
+import { LegacyRectButton } from "react-native-gesture-handler";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+} from "react-native-reanimated";
 
-import { RectButton } from "react-native-gesture-handler";
-import Swipeable from "react-native-gesture-handler/Swipeable";
-
-export default class AppleStyleSwipeableRow extends Component {
-  renderRightAction = (text, color, x, progress) => {
-    const trans = progress.interpolate({
-      inputRange: [0, 1],
-      outputRange: [x, 0],
-    });
-
-    const pressHandler = () => {
-      this.close();
-      Alert.alert(text);
+function RightAction({ text, color, x, progress, onPress }) {
+  const animatedStyle = useAnimatedStyle(() => {
+    const translateX = interpolate(progress.value, [0, 1], [x, 0]);
+    return {
+      transform: [{ translateX }],
     };
+  });
 
-    return (
-      <Animated.View
-        style={{
-          flex: 1,
-          transform: [{ translateX: trans }],
-        }}
+  return (
+    <Animated.View style={[{ flex: 1 }, animatedStyle]}>
+      <LegacyRectButton
+        style={[styles.rightAction, { backgroundColor: color }]}
+        onPress={onPress}
       >
-        <RectButton
-          style={[styles.rightAction, { backgroundColor: color }]}
-          onPress={pressHandler}
-        >
-          <Ionicons
-            name={text === "More" ? "ellipsis-horizontal" : "archive"}
-            size={24}
-            color="#fff"
-            style={{ paddingTop: 10 }}
-          />
+        <Ionicons
+          name={text === "More" ? "ellipsis-horizontal" : "archive"}
+          size={24}
+          color="#fff"
+          style={{ paddingTop: 10 }}
+        />
+        <Text style={styles.actionText}>{text}</Text>
+      </LegacyRectButton>
+    </Animated.View>
+  );
+}
 
-          <Text style={styles.actionText}>{text}</Text>
-        </RectButton>
-      </Animated.View>
-    );
+export default function AppleStyleSwipeableRow({ children }) {
+  const swipeableRowRef = useRef(null);
+
+  const close = () => {
+    swipeableRowRef.current?.close();
   };
 
-  renderRightActions = (progress) => (
+  const handlePress = (text) => {
+    close();
+    Alert.alert(text);
+  };
+
+  const renderRightActions = (progress) => (
     <View
       style={{
         width: 192,
         flexDirection: I18nManager.isRTL ? "row-reverse" : "row",
       }}
     >
-      {this.renderRightAction("More", "#C8C7CD", 192, progress)}
-
-      {this.renderRightAction("Archive", Colors.muted, 128, progress)}
+      <RightAction
+        text="More"
+        color="#C8C7CD"
+        x={192}
+        progress={progress}
+        onPress={() => handlePress("More")}
+      />
+      <RightAction
+        text="Archive"
+        color={Colors.muted}
+        x={128}
+        progress={progress}
+        onPress={() => handlePress("Archive")}
+      />
     </View>
   );
 
-  swipeableRow = null;
-
-  updateRef = (ref) => {
-    this.swipeableRow = ref;
-  };
-
-  close = () => {
-    this.swipeableRow?.close();
-  };
-
-  render() {
-    const { children } = this.props;
-
-    return (
-      <Swipeable
-        ref={this.updateRef}
-        friction={2}
-        enableTrackpadTwoFingerGesture
-        rightThreshold={40}
-        renderRightActions={this.renderRightActions}
-        onSwipeableOpen={(direction) => {
-          console.log(`Opening swipeable from the ${direction}`);
-        }}
-        onSwipeableClose={(direction) => {
-          console.log(`Closing swipeable to the ${direction}`);
-        }}
-      >
-        {children}
-      </Swipeable>
-    );
-  }
+  return (
+    <ReanimatedSwipeable
+      ref={swipeableRowRef}
+      friction={2}
+      enableTrackpadTwoFingerGesture
+      rightThreshold={40}
+      renderRightActions={renderRightActions}
+      onSwipeableOpen={(direction) => {
+        console.log(`Opening swipeable from the ${direction}`);
+      }}
+      onSwipeableClose={(direction) => {
+        console.log(`Closing swipeable to the ${direction}`);
+      }}
+    >
+      {children}
+    </ReanimatedSwipeable>
+  );
 }
 
 const styles = StyleSheet.create({

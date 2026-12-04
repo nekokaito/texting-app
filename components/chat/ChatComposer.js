@@ -12,7 +12,6 @@ import {
 export default function ChatComposer({
   styles,
   theme,
-  bottom,
   text,
   setText,
   replyMessage,
@@ -29,7 +28,7 @@ export default function ChatComposer({
   const busy = sending || uploading;
 
   return (
-    <View style={[styles.composerContainer, { bottom }]}>
+    <View style={styles.composerContainer}>
       {replyMessage && (
         <View style={styles.replyBar}>
           <View style={styles.replyIndicator} />

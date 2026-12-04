@@ -7,6 +7,7 @@ import {
   Platform,
   Pressable,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
 
@@ -27,6 +28,8 @@ const VIDEO_EXT_REGEX =
   /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|wmv|flv|mpeg|mpg|ts|hevc)(\?|$)/i;
 const IMAGE_EXT_REGEX =
   /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
+const DOCUMENT_EXT_REGEX =
+  /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
 
 function computeMediaDimensions(aspectRatio) {
   const safeRatio =
@@ -63,6 +66,24 @@ function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
+function getReadableFileName(rawName, rawUrl) {
+  const trimmed = String(rawName || "").trim();
+  if (trimmed && trimmed.toLowerCase() !== "attachment") {
+    return trimmed;
+  }
+
+  const cleanUrl = unwrapMediaUrl(rawUrl).split("?")[0];
+  const leaf = cleanUrl.split("/").pop();
+  if (leaf) {
+    try {
+      return decodeURIComponent(leaf);
+    } catch {
+      return leaf;
+    }
+  }
+  return "Document";
+}
+
 function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
@@ -90,7 +111,6 @@ function hashString(input) {
   return Math.abs(hash).toString(36);
 }
 
-// Build a unique, collision-free local filename using the ORIGINAL media URL
 function getSafeLocalVideoFileName(originalUrl, fileName) {
   const cleanOriginal = unwrapMediaUrl(originalUrl).split("?")[0];
   const urlLeaf = cleanOriginal.split("/").pop() || "";
@@ -243,6 +263,7 @@ function MediaAttachmentView({
 
   const [aspectRatio, setAspectRatio] = useState(initialRatio);
   const [isLoaded, setIsLoaded] = useState(aspectRatioCache.has(cacheKey));
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
 
   const remoteVideoUrl = isVideo
     ? getProxyMediaUrl(canonicalUrl, fileName)
@@ -265,7 +286,6 @@ function MediaAttachmentView({
     };
   }, []);
 
-  // Measure true photo/video dimensions once and cache by original URL
   useEffect(() => {
     if (!displayUri) return;
 
@@ -293,7 +313,6 @@ function MediaAttachmentView({
     );
   }, [displayUri, cacheKey]);
 
-  // Check if this video is already saved locally on device
   useEffect(() => {
     if (!isVideo || !canonicalUrl || localVideoUri) return;
 
@@ -304,16 +323,19 @@ function MediaAttachmentView({
     });
   }, [isVideo, canonicalUrl, fileName, localVideoUri]);
 
-  const handleVideoPrimaryButtonPress = async () => {
-    if (!isVideo || !remoteVideoUrl || isDownloading) return;
+  const handleMediaPress = async () => {
+    if (!isVideo) {
+      onOpenModal(aspectRatio, "");
+      return;
+    }
 
-    // Already cached locally -> open modal immediately
+    if (isDownloading || !remoteVideoUrl) return;
+
     if (localVideoUri) {
       onOpenModal(aspectRatio, localVideoUri);
       return;
     }
 
-    // Not downloaded yet -> download to device first, then open modal
     try {
       setIsDownloading(true);
       setDownloadProgress(0);
@@ -341,14 +363,6 @@ function MediaAttachmentView({
     }
   };
 
-  const handleOpenModal = () => {
-    if (isVideo) {
-      handleVideoPrimaryButtonPress();
-      return;
-    }
-    onOpenModal(aspectRatio, "");
-  };
-
   const dimensions = useMemo(
     () => computeMediaDimensions(aspectRatio),
     [aspectRatio],
@@ -356,16 +370,23 @@ function MediaAttachmentView({
 
   return (
     <View style={styles.chatAttachment}>
-      <View
+      <TouchableOpacity
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isVideo
+            ? localVideoUri
+              ? "Play video"
+              : "Download and play video"
+            : "View image"
+        }
+        onPress={handleMediaPress}
         style={[
           styles.chatAttachmentMediaBox,
           { width: dimensions.width, height: dimensions.height },
         ]}
       >
-        <Pressable
-          onPress={handleOpenModal}
-          style={styles.chatAttachmentImageDynamic}
-        >
+        {!thumbnailFailed ? (
           <Image
             source={{ uri: String(displayUri) }}
             style={[
@@ -374,20 +395,16 @@ function MediaAttachmentView({
             ]}
             resizeMode="cover"
             onLoadEnd={() => setIsLoaded(true)}
+            onError={() => {
+              setThumbnailFailed(true);
+              setIsLoaded(true);
+            }}
           />
-        </Pressable>
+        ) : null}
 
-        {/* Centered Download / Play Overlay on Chat Preview (matching first attempt) */}
         {isVideo ? (
-          <View style={styles.videoCenterOverlay} pointerEvents="box-none">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                localVideoUri ? "Play video" : "Download and play video"
-              }
-              onPress={handleVideoPrimaryButtonPress}
-              style={styles.playIconCircleLarge}
-            >
+          <View style={styles.videoCenterOverlay}>
+            <View style={styles.playIconCircleLarge}>
               {isDownloading ? (
                 <View style={{ alignItems: "center" }}>
                   <ActivityIndicator size="small" color="#FFFFFF" />
@@ -407,11 +424,85 @@ function MediaAttachmentView({
               ) : (
                 <Ionicons name="arrow-down" size={28} color="#FFFFFF" />
               )}
-            </Pressable>
+            </View>
+
+            <View style={styles.videoTypeBadge}>
+              <Ionicons name="videocam" size={12} color="#FFFFFF" />
+              <Text style={styles.videoTypeBadgeText}>Video</Text>
+            </View>
           </View>
         ) : null}
-      </View>
+      </TouchableOpacity>
     </View>
+  );
+}
+
+function DocumentAttachmentView({ url, fileName, isMine, theme, styles }) {
+  const [opening, setOpening] = useState(false);
+
+  const isPdf = /\.pdf(\?|$)/i.test(`${fileName} ${url}`);
+  const textColor = isMine
+    ? theme.colors.onPrimaryContainer
+    : theme.colors.onSurface;
+  const subTextColor = isMine
+    ? theme.colors.onPrimaryContainer
+    : theme.colors.onSurfaceVariant;
+
+  const handlePress = async () => {
+    if (opening) return;
+    try {
+      setOpening(true);
+      await openDocumentInApp(url, fileName);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${fileName}`}
+      onPress={handlePress}
+      style={styles.chatAttachment}
+    >
+      <View style={styles.chatAttachmentFile}>
+        <View
+          style={[
+            styles.chatAttachmentDocIconBox,
+            isPdf && styles.chatAttachmentPdfIconBox,
+          ]}
+        >
+          <Ionicons
+            name={isPdf ? "document-text" : "document-outline"}
+            size={24}
+            color={isPdf ? "#EF4444" : theme.colors.primary}
+          />
+        </View>
+
+        <View style={styles.chatAttachmentFileInfo}>
+          <Text
+            numberOfLines={2}
+            style={[styles.chatAttachmentFileName, { color: textColor }]}
+          >
+            {String(fileName)}
+          </Text>
+          <Text style={[styles.chatAttachmentFileMeta, { color: subTextColor }]}>
+            {opening
+              ? "Downloading..."
+              : isPdf
+                ? "PDF Document • Tap to open"
+                : "Document • Tap to open"}
+          </Text>
+        </View>
+
+        {opening ? (
+          <ActivityIndicator size="small" color={textColor} />
+        ) : (
+          <Ionicons name="download-outline" size={20} color={textColor} />
+        )}
+      </View>
+    </TouchableOpacity>
   );
 }
 
@@ -449,6 +540,10 @@ function MessageBubble({
       "SENT",
   ).toUpperCase();
 
+  const messageType = String(
+    message.MESSAGE_TYPE ?? message.message_type ?? "",
+  ).toUpperCase();
+
   const attachments = Array.isArray(message.attachments)
     ? message.attachments
     : [];
@@ -470,8 +565,6 @@ function MessageBubble({
         aspectRatio,
       });
       setViewerVisible(true);
-    } else {
-      openDocumentInApp(url, fileName);
     }
   };
 
@@ -519,12 +612,13 @@ function MessageBubble({
 
             const url = unwrapMediaUrl(rawUrl) || rawUrl;
 
-            const fileName =
+            const fileName = getReadableFileName(
               attachment.FILE_NAME ??
-              attachment.file_name ??
-              attachment.fileName ??
-              attachment.name ??
-              "Attachment";
+                attachment.file_name ??
+                attachment.fileName ??
+                attachment.name,
+              url,
+            );
 
             const rawTypeCandidates = [
               attachment.FILE_TYPE,
@@ -552,6 +646,7 @@ function MessageBubble({
             const fileNameStr = String(fileName || "");
 
             const isVideo =
+              (attachments.length === 1 && messageType === "VIDEO") ||
               rawTypeCandidates.some(
                 (t) => t.startsWith("video/") || t === "video",
               ) ||
@@ -559,11 +654,26 @@ function MessageBubble({
               VIDEO_EXT_REGEX.test(urlStr) ||
               VIDEO_EXT_REGEX.test(fileNameStr);
 
+            const isDocument =
+              !isVideo &&
+              ((attachments.length === 1 && messageType === "DOCUMENT") ||
+                rawTypeCandidates.some(
+                  (t) =>
+                    t === "document" ||
+                    t === "pdf" ||
+                    t.startsWith("application/") ||
+                    t.startsWith("text/"),
+                ) ||
+                DOCUMENT_EXT_REGEX.test(urlStr) ||
+                DOCUMENT_EXT_REGEX.test(fileNameStr));
+
             const isImage =
               !isVideo &&
-              (rawTypeCandidates.some(
-                (t) => t.startsWith("image/") || t === "image",
-              ) ||
+              !isDocument &&
+              ((attachments.length === 1 && messageType === "IMAGE") ||
+                rawTypeCandidates.some(
+                  (t) => t.startsWith("image/") || t === "image",
+                ) ||
                 /\/image\/upload\//i.test(urlStr) ||
                 IMAGE_EXT_REGEX.test(urlStr) ||
                 IMAGE_EXT_REGEX.test(fileNameStr));
@@ -600,38 +710,18 @@ function MessageBubble({
             }
 
             return (
-              <Pressable
+              <DocumentAttachmentView
                 key={
                   attachment.ATTACHMENT_ID ??
                   attachment.attachment_id ??
                   `${message.message_id}-${index}`
                 }
-                onPress={() =>
-                  handleAttachmentPress(url, false, false, fileName)
-                }
-                style={styles.chatAttachment}
-              >
-                <View style={styles.chatAttachmentFile}>
-                  <Ionicons
-                    name="document-outline"
-                    size={28}
-                    color={theme.colors.primary}
-                  />
-
-                  <Text
-                    numberOfLines={2}
-                    style={styles.chatAttachmentFileName}
-                  >
-                    {String(fileName)}
-                  </Text>
-
-                  <Ionicons
-                    name="open-outline"
-                    size={20}
-                    color={theme.colors.primary}
-                  />
-                </View>
-              </Pressable>
+                url={url}
+                fileName={fileName}
+                isMine={isMine}
+                theme={theme}
+                styles={styles}
+              />
             );
           })}
 

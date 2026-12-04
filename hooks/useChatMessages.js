@@ -194,22 +194,44 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         token,
       );
 
+      const isVideoUpload =
+        selectedAttachment.kind === "video" ||
+        cloudinaryResult.resource_type === "video" ||
+        String(selectedAttachment.mimeType || "").startsWith("video/");
+
+      const isImageUpload =
+        !isVideoUpload &&
+        (selectedAttachment.kind === "image" ||
+          cloudinaryResult.resource_type === "image" ||
+          String(selectedAttachment.mimeType || "").startsWith("image/"));
+
+      const resolvedMimeType =
+        selectedAttachment.mimeType &&
+        selectedAttachment.mimeType.includes("/")
+          ? selectedAttachment.mimeType
+          : isVideoUpload
+            ? "video/mp4"
+            : isImageUpload
+              ? "image/jpeg"
+              : "application/octet-stream";
+
       const attachmentData = {
-        fileName: selectedAttachment.name || "attachment",
+        fileName:
+          selectedAttachment.name ||
+          (isVideoUpload ? "video.mp4" : "attachment"),
 
         url: cloudinaryResult.secure_url,
 
-        fileType: selectedAttachment.mimeType || "application/octet-stream",
+        fileType: resolvedMimeType,
 
         fileSize: selectedAttachment.size || cloudinaryResult.bytes || 0,
       };
 
-      const messageType =
-        selectedAttachment.kind === "image"
-          ? "IMAGE"
-          : selectedAttachment.kind === "video"
-            ? "VIDEO"
-            : "DOCUMENT";
+      const messageType = isImageUpload
+        ? "IMAGE"
+        : isVideoUpload
+          ? "VIDEO"
+          : "DOCUMENT";
 
       const data = await createMessage({
         token,

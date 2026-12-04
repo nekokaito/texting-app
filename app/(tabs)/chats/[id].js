@@ -106,7 +106,7 @@ export default function ChatPage() {
     hasFocusedOnceRef.current = false;
   }, [chatId]);
 
-  // Reload fresh messages whenever returning to a previously opened chat screen
+  // Reload fresh messages whenever returning to an already-mounted chat screen
   useFocusEffect(
     useCallback(() => {
       if (!hasFocusedOnceRef.current) {

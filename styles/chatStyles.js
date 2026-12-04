@@ -409,7 +409,7 @@ export const createChatStyles = (theme) =>
       position: "relative",
       borderRadius: 10,
       overflow: "hidden",
-      backgroundColor: "#111111",
+      backgroundColor: "#18181B",
     },
 
     chatAttachmentImageDynamic: {
@@ -423,7 +423,7 @@ export const createChatStyles = (theme) =>
       left: 0,
       right: 0,
       bottom: 0,
-      backgroundColor: "rgba(0, 0, 0, 0.35)",
+      backgroundColor: "rgba(0, 0, 0, 0.32)",
       justifyContent: "center",
       alignItems: "center",
     },
@@ -433,13 +433,10 @@ export const createChatStyles = (theme) =>
       height: 60,
       borderRadius: 30,
       backgroundColor: "rgba(139, 92, 246, 0.95)",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.45)",
       justifyContent: "center",
       alignItems: "center",
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.35,
-      shadowRadius: 8,
-      elevation: 8,
     },
 
     playIconOffset: {
@@ -453,6 +450,25 @@ export const createChatStyles = (theme) =>
       marginTop: 4,
     },
 
+    videoTypeBadge: {
+      position: "absolute",
+      bottom: 8,
+      left: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: "rgba(0, 0, 0, 0.65)",
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 10,
+      gap: 4,
+    },
+
+    videoTypeBadgeText: {
+      color: "#FFFFFF",
+      fontSize: 11,
+      fontWeight: "600",
+    },
+
     imageLoading: {
       opacity: 0.55,
     },
@@ -460,18 +476,46 @@ export const createChatStyles = (theme) =>
     chatAttachmentFile: {
       flexDirection: "row",
       alignItems: "center",
-      padding: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
       borderRadius: 10,
-      backgroundColor: theme.colors.surfaceVariant,
-      minWidth: 190,
-      maxWidth: 250,
+      backgroundColor: theme.dark
+        ? "rgba(255, 255, 255, 0.08)"
+        : "rgba(0, 0, 0, 0.05)",
+      minWidth: 215,
+      maxWidth: 265,
+    },
+
+    chatAttachmentDocIconBox: {
+      width: 40,
+      height: 40,
+      borderRadius: 8,
+      backgroundColor: theme.dark
+        ? "rgba(255, 255, 255, 0.1)"
+        : "rgba(255, 255, 255, 0.75)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    chatAttachmentPdfIconBox: {
+      backgroundColor: "rgba(239, 68, 68, 0.14)",
+    },
+
+    chatAttachmentFileInfo: {
+      flex: 1,
+      marginHorizontal: 10,
     },
 
     chatAttachmentFileName: {
-      flex: 1,
-      marginHorizontal: 10,
       fontSize: 14,
+      fontWeight: "600",
       color: theme.colors.onSurface,
+    },
+
+    chatAttachmentFileMeta: {
+      fontSize: 11,
+      marginTop: 2,
+      opacity: 0.75,
     },
 
     messageStatusText: {

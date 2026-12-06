@@ -1,11 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as DocumentPicker from "expo-document-picker";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useState } from "react";
 import {
   Alert,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,8 +27,13 @@ import {
 } from "react-native-paper";
 
 import { API_URL } from "../../../../constants/API";
-import { getItem } from "../../../../utils/storage";
+import {
+  pickDocumentFromDevice,
+  pickMediaFromGallery,
+} from "../../../../services/attachmentService";
+import { uploadAttachmentToCloudinary } from "../../../../services/mediaService";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
+import { getItem } from "../../../../utils/storage";
 
 export default function ChatInfoPage() {
   const { id } = useLocalSearchParams();
@@ -33,6 +44,7 @@ export default function ChatInfoPage() {
   const [loading, setLoading] = useState(true);
   const [chat, setChat] = useState(null);
   const [user, setUser] = useState(null);
+  const [members, setMembers] = useState([]);
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
 
@@ -44,11 +56,14 @@ export default function ChatInfoPage() {
   const [noticeModalVisible, setNoticeModalVisible] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeContent, setNoticeContent] = useState("");
-  const [noticeAttachment, setNoticeAttachment] = useState(null);
+  const [noticeAttachments, setNoticeAttachments] = useState([]);
+  const [postingNotice, setPostingNotice] = useState(false);
 
   const [assignmentModalVisible, setAssignmentModalVisible] = useState(false);
   const [assignmentTitle, setAssignmentTitle] = useState("");
   const [assignmentDesc, setAssignmentDesc] = useState("");
+  const [assignmentAttachments, setAssignmentAttachments] = useState([]);
+  const [postingAssignment, setPostingAssignment] = useState(false);
 
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [submissionModalVisible, setSubmissionModalVisible] = useState(false);
@@ -57,15 +72,12 @@ export default function ChatInfoPage() {
   const [submitting, setSubmitting] = useState(false);
 
   // Admin View Submissions State
-  const [adminSubmissionsModalVisible, setAdminSubmissionsModalVisible] = useState(false);
+  const [adminSubmissionsModalVisible, setAdminSubmissionsModalVisible] =
+    useState(false);
   const [currentSubmissions, setCurrentSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
 
-  useEffect(() => {
-    loadChatInfo();
-  }, [id]);
-
-  async function loadChatInfo() {
+  const loadChatInfo = useCallback(async () => {
     if (!id) {
       setError("Chat ID is missing.");
       setLoading(false);
@@ -94,7 +106,6 @@ export default function ChatInfoPage() {
         return;
       }
 
-      // 1. Get chats
       const chatsResponse = await fetch(`${API_URL}/api/chats`, {
         method: "GET",
         headers: {
@@ -110,10 +121,8 @@ export default function ChatInfoPage() {
       }
 
       const chats = chatsData?.chats || [];
-
-      // 2. Find current chat
       const currentChat = chats.find(
-        (item) => String(item.CHAT_ID) === String(id)
+        (item) => String(item.CHAT_ID) === String(id),
       );
 
       if (!currentChat) {
@@ -122,12 +131,10 @@ export default function ChatInfoPage() {
 
       setChat(currentChat);
 
-      // 3. Conditional User / Member details
       const chatType = currentChat.CHAT_TYPE || "DIRECT";
 
       if (chatType === "DIRECT") {
         const otherUserId = currentChat.OTHER_USER_ID;
-
         if (!otherUserId) {
           throw new Error("The other user's ID was not found.");
         }
@@ -142,40 +149,41 @@ export default function ChatInfoPage() {
 
         const userData = await userResponse.json();
 
-        if (!userResponse.ok) {
+        if (!userResponse.ok || !userData?.user) {
           throw new Error(userData?.error || "Failed to load user information.");
         }
 
-        if (!userData?.user) {
-          throw new Error("User information was not returned.");
-        }
-
         setUser(userData.user);
+        setMembers([]);
       } else {
         setUser(null);
-        // Fetch group role
         const membersRes = await fetch(`${API_URL}/api/chats/${id}/members`, {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (membersRes.ok) {
           const membersData = await membersRes.json();
-          const me = (membersData.members || []).find(
-            (m) => String(m.userId) === String(currentUserId)
+          const memberList = membersData.members || [];
+          setMembers(memberList);
+          const me = memberList.find(
+            (m) => String(m.userId) === String(currentUserId),
           );
           if (me) setUserRole(me.role);
         }
       }
 
-      // Load Notices and Assignments
-      fetchNotices(token);
-      fetchAssignments(token);
-
+      await Promise.all([fetchNotices(token), fetchAssignments(token)]);
     } catch (err) {
       setError(err.message || "Failed to load chat information.");
     } finally {
       setLoading(false);
     }
-  }
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadChatInfo();
+    }, [loadChatInfo]),
+  );
 
   async function fetchNotices(tokenOverride) {
     try {
@@ -209,18 +217,21 @@ export default function ChatInfoPage() {
     }
   }
 
-  const pickDocument = async (setFileState) => {
+  const pickFileToList = async (setter) => {
     try {
-      const res = await DocumentPicker.getDocumentAsync({
-        type: "*/*",
-        copyToCacheDirectory: true,
-      });
-
-      if (!res.canceled && res.assets && res.assets[0]) {
-        setFileState(res.assets[0]);
-      }
+      const picked = await pickDocumentFromDevice();
+      if (picked) setter((prev) => [...prev, picked]);
     } catch (err) {
-      console.error("Document picking error:", err);
+      Alert.alert("File Error", err.message || "Could not select file.");
+    }
+  };
+
+  const pickMediaToList = async (setter) => {
+    try {
+      const picked = await pickMediaFromGallery();
+      if (picked) setter((prev) => [...prev, picked]);
+    } catch (err) {
+      Alert.alert("Media Error", err.message || "Could not select media.");
     }
   };
 
@@ -233,60 +244,68 @@ export default function ChatInfoPage() {
   };
 
   async function handleCreateNotice() {
-    if (!noticeTitle || !noticeContent) {
+    if (!noticeTitle.trim() || !noticeContent.trim()) {
       Alert.alert("Error", "Title and content are required.");
       return;
     }
 
     try {
+      setPostingNotice(true);
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession)?.token;
 
-      const formData = new FormData();
-      formData.append("title", noticeTitle);
-      formData.append("content", noticeContent);
-
-      if (noticeAttachment) {
-        formData.append("files", {
-          uri: noticeAttachment.uri,
-          name: noticeAttachment.name,
-          type: noticeAttachment.mimeType || "application/octet-stream",
-        });
+      const uploadedAttachments = [];
+      for (const item of noticeAttachments) {
+        const uploaded = await uploadAttachmentToCloudinary(item, token);
+        uploadedAttachments.push(uploaded);
       }
 
       const res = await fetch(`${API_URL}/api/chats/${id}/notices`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
-          "Content-Type": "multipart/form-data",
+          "Content-Type": "application/json",
         },
-        body: formData,
+        body: JSON.stringify({
+          title: noticeTitle.trim(),
+          content: noticeContent.trim(),
+          attachments: uploadedAttachments,
+        }),
       });
 
       if (res.ok) {
         setNoticeModalVisible(false);
         setNoticeTitle("");
         setNoticeContent("");
-        setNoticeAttachment(null);
-        fetchNotices();
+        setNoticeAttachments([]);
+        fetchNotices(token);
       } else {
         const errData = await res.json();
         Alert.alert("Error", errData.error || "Failed to create notice.");
       }
     } catch (err) {
-      Alert.alert("Error", "An unexpected error occurred.");
+      Alert.alert("Error", err.message || "An unexpected error occurred.");
+    } finally {
+      setPostingNotice(false);
     }
   }
 
   async function handleCreateAssignment() {
-    if (!assignmentTitle) {
+    if (!assignmentTitle.trim()) {
       Alert.alert("Error", "Assignment title is required.");
       return;
     }
 
     try {
+      setPostingAssignment(true);
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession)?.token;
+
+      const uploadedAttachments = [];
+      for (const item of assignmentAttachments) {
+        const uploaded = await uploadAttachmentToCloudinary(item, token);
+        uploadedAttachments.push(uploaded);
+      }
 
       const res = await fetch(`${API_URL}/api/chats/${id}/assignments`, {
         method: "POST",
@@ -295,9 +314,10 @@ export default function ChatInfoPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          title: assignmentTitle,
-          description: assignmentDesc,
+          title: assignmentTitle.trim(),
+          description: assignmentDesc.trim(),
           dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          attachments: uploadedAttachments,
         }),
       });
 
@@ -305,13 +325,16 @@ export default function ChatInfoPage() {
         setAssignmentModalVisible(false);
         setAssignmentTitle("");
         setAssignmentDesc("");
-        fetchAssignments();
+        setAssignmentAttachments([]);
+        fetchAssignments(token);
       } else {
         const errData = await res.json();
         Alert.alert("Error", errData.error || "Failed to create assignment.");
       }
     } catch (err) {
-      Alert.alert("Error", "An unexpected error occurred.");
+      Alert.alert("Error", err.message || "An unexpected error occurred.");
+    } finally {
+      setPostingAssignment(false);
     }
   }
 
@@ -326,13 +349,10 @@ export default function ChatInfoPage() {
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession)?.token;
 
-      const formData = new FormData();
-      formData.append("note", submissionNote);
-      formData.append("file", {
-        uri: submissionFile.uri,
-        name: submissionFile.name,
-        type: submissionFile.mimeType || "application/octet-stream",
-      });
+      const uploaded = await uploadAttachmentToCloudinary(
+        submissionFile,
+        token,
+      );
 
       const res = await fetch(
         `${API_URL}/api/assignments/${selectedAssignment.assignmentId}/submit`,
@@ -340,23 +360,29 @@ export default function ChatInfoPage() {
           method: "POST",
           headers: {
             Authorization: `Bearer ${token}`,
-            "Content-Type": "multipart/form-data",
+            "Content-Type": "application/json",
           },
-          body: formData,
-        }
+          body: JSON.stringify({
+            fileUrl: uploaded.fileUrl,
+            fileName: uploaded.fileName,
+            fileType: uploaded.fileType,
+            fileSize: uploaded.fileSize,
+            note: submissionNote.trim(),
+          }),
+        },
       );
 
       if (res.ok) {
         setSubmissionModalVisible(false);
         setSubmissionFile(null);
         setSubmissionNote("");
-        fetchAssignments();
+        fetchAssignments(token);
       } else {
         const errData = await res.json();
         Alert.alert("Error", errData.error || "Failed to submit assignment.");
       }
     } catch (err) {
-      Alert.alert("Error", "An unexpected error occurred.");
+      Alert.alert("Error", err.message || "An unexpected error occurred.");
     } finally {
       setSubmitting(false);
     }
@@ -370,9 +396,12 @@ export default function ChatInfoPage() {
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession)?.token;
 
-      const res = await fetch(`${API_URL}/api/assignments/${assignmentId}/submissions`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch(
+        `${API_URL}/api/assignments/${assignmentId}/submissions`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
 
       if (res.ok) {
         const data = await res.json();
@@ -380,7 +409,7 @@ export default function ChatInfoPage() {
       } else {
         Alert.alert("Error", "Failed to fetch student submissions.");
       }
-    } catch (err) {
+    } catch {
       Alert.alert("Error", "An error occurred while fetching submissions.");
     } finally {
       setLoadingSubmissions(false);
@@ -412,9 +441,20 @@ export default function ChatInfoPage() {
             headerTintColor: colors.onBackground,
           }}
         />
-        <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
-          <ActivityIndicator size="large" animating={true} color={colors.primary} />
-          <Text style={[styles.loadingText, { color: colors.onSurfaceVariant }]}>
+        <View
+          style={[
+            styles.loadingContainer,
+            { backgroundColor: colors.background },
+          ]}
+        >
+          <ActivityIndicator
+            size="large"
+            animating={true}
+            color={colors.primary}
+          />
+          <Text
+            style={[styles.loadingText, { color: colors.onSurfaceVariant }]}
+          >
             Loading information...
           </Text>
         </View>
@@ -433,8 +473,17 @@ export default function ChatInfoPage() {
             headerTintColor: colors.onBackground,
           }}
         />
-        <View style={[styles.errorContainer, { backgroundColor: colors.background }]}>
-          <Ionicons name="alert-circle-outline" size={50} color={colors.onSurfaceVariant} />
+        <View
+          style={[
+            styles.errorContainer,
+            { backgroundColor: colors.background },
+          ]}
+        >
+          <Ionicons
+            name="alert-circle-outline"
+            size={50}
+            color={colors.onSurfaceVariant}
+          />
           <Text style={[styles.errorText, { color: colors.onSurfaceVariant }]}>
             {error || "Chat information not found."}
           </Text>
@@ -487,16 +536,46 @@ export default function ChatInfoPage() {
         showsVerticalScrollIndicator={false}
       >
         {/* HEADER / PROFILE */}
-        <Surface elevation={0} style={[styles.profileSection, { backgroundColor: colors.background }]}>
+        <Surface
+          elevation={0}
+          style={[styles.profileSection, { backgroundColor: colors.background }]}
+        >
           {getProfileImage() ? (
             <Image source={getProfileImage()} style={styles.profileImage} />
           ) : (
-            <View style={[styles.profileImage, { backgroundColor: colors.surfaceVariant, alignItems: "center", justifyContent: "center" }]}>
-              <Ionicons name={isGroup ? "people" : "person"} size={55} color={colors.onSurfaceVariant} />
+            <View
+              style={[
+                styles.profileImage,
+                {
+                  backgroundColor: colors.surfaceVariant,
+                  alignItems: "center",
+                  justifyContent: "center",
+                },
+              ]}
+            >
+              <Ionicons
+                name={isGroup ? "people" : "person"}
+                size={55}
+                color={colors.onSurfaceVariant}
+              />
             </View>
           )}
 
-          <Text style={[styles.name, { color: colors.onBackground }]}>{displayName}</Text>
+          <Text style={[styles.name, { color: colors.onBackground }]}>
+            {displayName}
+          </Text>
+
+          {isGroup && (
+            <Text
+              style={[
+                styles.memberCountSubtitle,
+                { color: colors.onSurfaceVariant },
+              ]}
+            >
+              Group • {members.length}{" "}
+              {members.length === 1 ? "member" : "members"}
+            </Text>
+          )}
 
           {username && (
             <Text style={[styles.username, { color: colors.onSurfaceVariant }]}>
@@ -512,207 +591,695 @@ export default function ChatInfoPage() {
 
           {!isGroup && (
             <View style={styles.statusContainer}>
-              <View style={[styles.statusDot, { backgroundColor: isOnline ? "#34C759" : colors.onSurfaceVariant }]} />
-              <Text style={[styles.statusText, { color: colors.onSurfaceVariant }]}>
+              <View
+                style={[
+                  styles.statusDot,
+                  {
+                    backgroundColor: isOnline
+                      ? "#34C759"
+                      : colors.onSurfaceVariant,
+                  },
+                ]}
+              />
+              <Text
+                style={[styles.statusText, { color: colors.onSurfaceVariant }]}
+              >
                 {isOnline ? "Online" : "Offline"}
               </Text>
             </View>
           )}
         </Surface>
 
-        {/* GROUP MEMBERS */}
-        {isGroup && (
-          <>
-            <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Group Members</Text>
-            <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
-              <Pressable style={styles.actionRow} onPress={handleAddMembers}>
-                <Ionicons name="person-add-outline" size={24} color={colors.primary} />
-                <Text style={[styles.actionText, { color: colors.primary, fontWeight: "600" }]}>Add Members</Text>
-                <Ionicons name="chevron-forward" size={20} color={colors.onSurfaceVariant} />
-              </Pressable>
-            </Surface>
-          </>
-        )}
-
         {/* NOTICES & ANNOUNCEMENTS */}
-        <View style={styles.sectionHeaderContainer}>
-          <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Notices & Announcements</Text>
+        <View style={styles.featuredHeaderRow}>
+          <Pressable
+            style={styles.featuredHeaderButton}
+            onPress={() => router.push(`/chats/notices/${id}`)}
+          >
+            <View
+              style={[
+                styles.featuredIconCircle,
+                { backgroundColor: colors.primaryContainer },
+              ]}
+            >
+              <Ionicons
+                name="megaphone"
+                size={20}
+                color={colors.onPrimaryContainer}
+              />
+            </View>
+            <Text
+              style={[
+                styles.featuredSectionTitle,
+                { color: colors.onBackground },
+              ]}
+            >
+              Notices & Announcements
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+
           {isAdmin && (
-            <Button compact mode="text" onPress={() => setNoticeModalVisible(true)}>
-              + Add Notice
+            <Button
+              compact
+              mode="contained-tonal"
+              onPress={() => setNoticeModalVisible(true)}
+            >
+              + Add
             </Button>
           )}
         </View>
 
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
+        <Surface
+          elevation={2}
+          style={[
+            styles.featuredCard,
+            {
+              backgroundColor: colors.surface,
+              borderLeftColor: colors.primary,
+            },
+          ]}
+        >
           {notices.length === 0 ? (
-            <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>No notices posted yet.</Text>
+            <Pressable
+              style={styles.featuredEmptyBox}
+              onPress={() => router.push(`/chats/notices/${id}`)}
+            >
+              <Text
+                style={[
+                  styles.featuredEmptyText,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                No notices posted yet. Tap to view all announcements.
+              </Text>
+            </Pressable>
           ) : (
-            notices.map((item, index) => (
-              <View key={item.noticeId || index}>
-                {index > 0 && <View style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />}
-                <View style={styles.itemContainer}>
-                  <Text style={[styles.itemTitle, { color: colors.onSurface }]}>{item.title}</Text>
-                  <Text style={[styles.itemBody, { color: colors.onSurfaceVariant }]}>{item.content}</Text>
-                  
-                  {item.attachments && item.attachments.map((att, attIdx) => (
-                    <Pressable
-                      key={att.attachmentId || attIdx}
-                      style={styles.attachmentBadge}
-                      onPress={() => handleOpenFile(att.filePath || att.fileUrl, att.fileName)}
-                    >
-                      <Ionicons name="document-attach-outline" size={18} color={colors.primary} />
-                      <Text style={[styles.attachmentText, { color: colors.primary }]}>
-                        {att.fileName || "View Attachment"}
+            <>
+              {notices.slice(0, 2).map((item, index) => (
+                <Pressable
+                  key={item.noticeId || index}
+                  onPress={() => router.push(`/chats/notices/${id}`)}
+                >
+                  {index > 0 && (
+                    <View
+                      style={[
+                        styles.featuredSeparator,
+                        { backgroundColor: colors.outlineVariant },
+                      ]}
+                    />
+                  )}
+                  <View style={styles.featuredItem}>
+                    <View style={styles.featuredItemTopRow}>
+                      <Text
+                        style={[
+                          styles.featuredItemTitle,
+                          { color: colors.onSurface },
+                        ]}
+                      >
+                        {item.title}
                       </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            ))
+                      {item.createdBy && (
+                        <Text
+                          style={[
+                            styles.featuredMetaText,
+                            { color: colors.primary },
+                          ]}
+                        >
+                          {item.createdBy}
+                        </Text>
+                      )}
+                    </View>
+
+                    <Text
+                      numberOfLines={3}
+                      style={[
+                        styles.featuredItemBody,
+                        { color: colors.onSurfaceVariant },
+                      ]}
+                    >
+                      {item.content}
+                    </Text>
+
+                    {item.attachments &&
+                      item.attachments.map((att, attIdx) => (
+                        <Pressable
+                          key={att.attachmentId || attIdx}
+                          style={[
+                            styles.attachmentChip,
+                            { backgroundColor: colors.secondaryContainer },
+                          ]}
+                          onPress={() =>
+                            handleOpenFile(
+                              att.filePath || att.fileUrl,
+                              att.fileName,
+                            )
+                          }
+                        >
+                          <Ionicons
+                            name="document-attach-outline"
+                            size={16}
+                            color={colors.onSecondaryContainer}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.attachmentChipText,
+                              { color: colors.onSecondaryContainer },
+                            ]}
+                          >
+                            {att.fileName || "View Attachment"}
+                          </Text>
+                        </Pressable>
+                      ))}
+                  </View>
+                </Pressable>
+              ))}
+
+              <Pressable
+                style={[
+                  styles.viewAllFooter,
+                  { borderTopColor: colors.outlineVariant },
+                ]}
+                onPress={() => router.push(`/chats/notices/${id}`)}
+              >
+                <Text style={[styles.viewAllText, { color: colors.primary }]}>
+                  View all notices ({notices.length})
+                </Text>
+                <Ionicons
+                  name="arrow-forward"
+                  size={16}
+                  color={colors.primary}
+                />
+              </Pressable>
+            </>
           )}
         </Surface>
 
         {/* ASSIGNMENTS */}
-        <View style={styles.sectionHeaderContainer}>
-          <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Assignments</Text>
+        <View style={styles.featuredHeaderRow}>
+          <Pressable
+            style={styles.featuredHeaderButton}
+            onPress={() => router.push(`/chats/assignments/${id}`)}
+          >
+            <View
+              style={[
+                styles.featuredIconCircle,
+                { backgroundColor: colors.tertiaryContainer },
+              ]}
+            >
+              <Ionicons
+                name="document-text"
+                size={20}
+                color={colors.onTertiaryContainer}
+              />
+            </View>
+            <Text
+              style={[
+                styles.featuredSectionTitle,
+                { color: colors.onBackground },
+              ]}
+            >
+              Assignments
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+
           {isAdmin && (
-            <Button compact mode="text" onPress={() => setAssignmentModalVisible(true)}>
-              + Create Assignment
+            <Button
+              compact
+              mode="contained-tonal"
+              onPress={() => setAssignmentModalVisible(true)}
+            >
+              + Create
             </Button>
           )}
         </View>
 
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
+        <Surface
+          elevation={2}
+          style={[
+            styles.featuredCard,
+            {
+              backgroundColor: colors.surface,
+              borderLeftColor: colors.tertiary,
+            },
+          ]}
+        >
           {assignments.length === 0 ? (
-            <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>No assignments assigned.</Text>
+            <Pressable
+              style={styles.featuredEmptyBox}
+              onPress={() => router.push(`/chats/assignments/${id}`)}
+            >
+              <Text
+                style={[
+                  styles.featuredEmptyText,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                No assignments posted yet. Tap to view assignments page.
+              </Text>
+            </Pressable>
           ) : (
-            assignments.map((item, index) => (
-              <View key={item.assignmentId || index}>
-                {index > 0 && <View style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />}
-                <View style={styles.itemContainer}>
-                  <Text style={[styles.itemTitle, { color: colors.onSurface }]}>{item.title}</Text>
-                  {!!item.description && (
-                    <Text style={[styles.itemBody, { color: colors.onSurfaceVariant }]}>{item.description}</Text>
+            <>
+              {assignments.slice(0, 2).map((item, index) => (
+                <Pressable
+                  key={item.assignmentId || index}
+                  onPress={() => router.push(`/chats/assignments/${id}`)}
+                >
+                  {index > 0 && (
+                    <View
+                      style={[
+                        styles.featuredSeparator,
+                        { backgroundColor: colors.outlineVariant },
+                      ]}
+                    />
                   )}
+                  <View style={styles.featuredItem}>
+                    <Text
+                      style={[
+                        styles.featuredItemTitle,
+                        { color: colors.onSurface },
+                      ]}
+                    >
+                      {item.title}
+                    </Text>
 
-                  {isAdmin ? (
-                    <Button
-                      mode="contained-tonal"
-                      compact
-                      style={{ marginTop: 8, alignSelf: "flex-start" }}
-                      onPress={() => handleViewSubmissions(item.assignmentId)}
-                    >
-                      View Submissions
-                    </Button>
-                  ) : item.userSubmission ? (
-                    <Pressable
-                      style={styles.submissionInfo}
-                      onPress={() => handleOpenFile(item.userSubmission.fileUrl || item.userSubmission.filePath, item.userSubmission.fileName)}
-                    >
-                      <Ionicons name="checkmark-circle" size={18} color="#34C759" />
-                      <Text style={styles.submittedText}>
-                        Submitted: {item.userSubmission.fileName} (Tap to open)
+                    {!!item.description && (
+                      <Text
+                        numberOfLines={3}
+                        style={[
+                          styles.featuredItemBody,
+                          { color: colors.onSurfaceVariant },
+                        ]}
+                      >
+                        {item.description}
                       </Text>
-                    </Pressable>
-                  ) : (
-                    <Button
-                      mode="outlined"
-                      compact
-                      style={{ marginTop: 8, alignSelf: "flex-start" }}
-                      onPress={() => {
-                        setSelectedAssignment(item);
-                        setSubmissionModalVisible(true);
-                      }}
-                    >
-                      Submit Assignment
-                    </Button>
-                  )}
-                </View>
-              </View>
-            ))
+                    )}
+
+                    {/* Question Attachments */}
+                    {item.attachments &&
+                      item.attachments.map((att, attIdx) => (
+                        <Pressable
+                          key={att.attachmentId || attIdx}
+                          style={[
+                            styles.attachmentChip,
+                            { backgroundColor: colors.secondaryContainer },
+                          ]}
+                          onPress={() =>
+                            handleOpenFile(
+                              att.filePath || att.fileUrl,
+                              att.fileName,
+                            )
+                          }
+                        >
+                          <Ionicons
+                            name="document-attach-outline"
+                            size={16}
+                            color={colors.onSecondaryContainer}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.attachmentChipText,
+                              { color: colors.onSecondaryContainer },
+                            ]}
+                          >
+                            {att.fileName || "Question Attachment"}
+                          </Text>
+                        </Pressable>
+                      ))}
+
+                    {isAdmin ? (
+                      <Button
+                        mode="contained-tonal"
+                        compact
+                        icon="folder-open-outline"
+                        style={{ marginTop: 10, alignSelf: "flex-start" }}
+                        onPress={() => handleViewSubmissions(item.assignmentId)}
+                      >
+                        View Submissions
+                      </Button>
+                    ) : item.userSubmission ? (
+                      <View style={styles.submissionActionsRow}>
+                        <Pressable
+                          style={styles.submissionInfo}
+                          onPress={() =>
+                            handleOpenFile(
+                              item.userSubmission.fileUrl ||
+                                item.userSubmission.filePath,
+                              item.userSubmission.fileName,
+                            )
+                          }
+                        >
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={18}
+                            color="#34C759"
+                          />
+                          <Text style={styles.submittedText}>
+                            Submitted: {item.userSubmission.fileName}
+                          </Text>
+                        </Pressable>
+
+                        <Button
+                          compact
+                          mode="text"
+                          onPress={() => {
+                            setSelectedAssignment(item);
+                            setSubmissionModalVisible(true);
+                          }}
+                        >
+                          Resubmit
+                        </Button>
+                      </View>
+                    ) : (
+                      <Button
+                        mode="contained"
+                        compact
+                        icon="upload-outline"
+                        style={{ marginTop: 10, alignSelf: "flex-start" }}
+                        onPress={() => {
+                          setSelectedAssignment(item);
+                          setSubmissionModalVisible(true);
+                        }}
+                      >
+                        Submit Assignment
+                      </Button>
+                    )}
+                  </View>
+                </Pressable>
+              ))}
+
+              <Pressable
+                style={[
+                  styles.viewAllFooter,
+                  { borderTopColor: colors.outlineVariant },
+                ]}
+                onPress={() => router.push(`/chats/assignments/${id}`)}
+              >
+                <Text style={[styles.viewAllText, { color: colors.primary }]}>
+                  Open Assignments Page ({assignments.length})
+                </Text>
+                <Ionicons
+                  name="arrow-forward"
+                  size={16}
+                  color={colors.primary}
+                />
+              </Pressable>
+            </>
           )}
         </Surface>
 
-        {/* CHAT INFORMATION */}
-        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Chat Information</Text>
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
-          <View style={styles.infoRow}>
-            <Ionicons name={isGroup ? "people-outline" : "person-outline"} size={24} color={colors.primary} />
+        {/* GROUP MEMBERS */}
+        {isGroup && (
+          <>
+            <Text
+              style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+            >
+              Group Members ({members.length})
+            </Text>
+            <Surface
+              elevation={1}
+              style={[styles.card, { backgroundColor: colors.surface }]}
+            >
+              <Pressable style={styles.actionRow} onPress={handleAddMembers}>
+                <Ionicons
+                  name="person-add-outline"
+                  size={24}
+                  color={colors.primary}
+                />
+                <Text
+                  style={[
+                    styles.actionText,
+                    { color: colors.primary, fontWeight: "600" },
+                  ]}
+                >
+                  Add Members
+                </Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={20}
+                  color={colors.onSurfaceVariant}
+                />
+              </Pressable>
+
+              {members.map((member) => (
+                <View key={member.userId}>
+                  <View
+                    style={[
+                      styles.separator,
+                      { backgroundColor: colors.outlineVariant },
+                    ]}
+                  />
+                  <View style={styles.memberRow}>
+                    {member.profilePicture ? (
+                      <Image
+                        source={{ uri: member.profilePicture }}
+                        style={styles.memberAvatar}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.memberAvatarPlaceholder,
+                          { backgroundColor: colors.surfaceVariant },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: colors.onSurfaceVariant,
+                            fontWeight: "700",
+                          }}
+                        >
+                          {(member.fullName || member.username || "U")
+                            .charAt(0)
+                            .toUpperCase()}
+                        </Text>
+                      </View>
+                    )}
+
+                    <View style={styles.memberInfo}>
+                      <Text
+                        style={[
+                          styles.memberName,
+                          { color: colors.onSurface },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {member.fullName || member.username}
+                      </Text>
+                      {!!member.username && (
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: colors.onSurfaceVariant,
+                          }}
+                        >
+                          @{member.username}
+                        </Text>
+                      )}
+                    </View>
+
+                    {(member.role === "OWNER" || member.role === "ADMIN") && (
+                      <View
+                        style={[
+                          styles.roleBadge,
+                          { backgroundColor: colors.secondaryContainer },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.roleBadgeText,
+                            { color: colors.onSecondaryContainer },
+                          ]}
+                        >
+                          {member.role}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              ))}
+            </Surface>
+          </>
+        )}
+
+        {/* MEDIA */}
+        <Text
+          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+        >
+          Media, Links and Docs
+        </Text>
+        <Surface
+          elevation={1}
+          style={[styles.card, { backgroundColor: colors.surface }]}
+        >
+          <Pressable
+            style={styles.infoRow}
+            onPress={() =>
+              Alert.alert(
+                "Media",
+                "Media, links and documents will be added later.",
+              )
+            }
+          >
+            <Ionicons name="images-outline" size={24} color={colors.primary} />
             <View style={styles.infoContent}>
-              <Text style={[styles.infoTitle, { color: colors.onSurface }]}>Chat Type</Text>
-              <Text style={[styles.infoValue, { color: colors.onSurfaceVariant }]}>
-                {chat.CHAT_TYPE || "DIRECT"}
+              <Text style={[styles.infoTitle, { color: colors.onSurface }]}>
+                Media, Links and Docs
+              </Text>
+              <Text
+                style={[styles.infoValue, { color: colors.onSurfaceVariant }]}
+              >
+                Not available yet
+              </Text>
+            </View>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+        </Surface>
+
+        {/* CHAT OPTIONS */}
+        <Text
+          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+        >
+          Chat Settings
+        </Text>
+        <Surface
+          elevation={1}
+          style={[styles.card, { backgroundColor: colors.surface }]}
+        >
+          <Pressable
+            style={styles.actionRow}
+            onPress={() =>
+              Alert.alert(
+                "Notifications",
+                "Notification settings will be connected later.",
+              )
+            }
+          >
+            <Ionicons
+              name="notifications-outline"
+              size={24}
+              color={colors.primary}
+            />
+            <Text style={[styles.actionText, { color: colors.onSurface }]}>
+              Notifications
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+
+          <View
+            style={[
+              styles.separator,
+              { backgroundColor: colors.outlineVariant },
+            ]}
+          />
+
+          <Pressable
+            style={styles.actionRow}
+            onPress={() =>
+              Alert.alert(
+                "Starred Messages",
+                "Starred messages will be added later.",
+              )
+            }
+          >
+            <Ionicons name="star-outline" size={24} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.onSurface }]}>
+              Starred Messages
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+
+          <View
+            style={[
+              styles.separator,
+              { backgroundColor: colors.outlineVariant },
+            ]}
+          />
+
+          <Pressable
+            style={styles.actionRow}
+            onPress={() =>
+              Alert.alert(
+                "Wallpaper",
+                "Wallpaper settings will be added later.",
+              )
+            }
+          >
+            <Ionicons
+              name="color-palette-outline"
+              size={24}
+              color={colors.primary}
+            />
+            <Text style={[styles.actionText, { color: colors.onSurface }]}>
+              Wallpaper
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+        </Surface>
+
+        {/* PRIVACY */}
+        <Text
+          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
+        >
+          Privacy and Security
+        </Text>
+        <Surface
+          elevation={1}
+          style={[styles.card, { backgroundColor: colors.surface }]}
+        >
+          <View style={styles.infoRow}>
+            <Ionicons
+              name="lock-closed-outline"
+              size={24}
+              color={colors.primary}
+            />
+            <View style={styles.infoContent}>
+              <Text style={[styles.infoTitle, { color: colors.onSurface }]}>
+                Encryption
+              </Text>
+              <Text
+                style={[styles.infoValue, { color: colors.onSurfaceVariant }]}
+              >
+                Messages are protected.
               </Text>
             </View>
           </View>
         </Surface>
 
-        {/* MEDIA */}
-        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Media, Links and Docs</Text>
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
-          <Pressable
-            style={styles.infoRow}
-            onPress={() => Alert.alert("Media", "Media, links and documents will be added later.")}
-          >
-            <Ionicons name="images-outline" size={24} color={colors.primary} />
-            <View style={styles.infoContent}>
-              <Text style={[styles.infoTitle, { color: colors.onSurface }]}>Media, Links and Docs</Text>
-              <Text style={[styles.infoValue, { color: colors.onSurfaceVariant }]}>Not available yet</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
-        </Surface>
-
-        {/* CHAT OPTIONS */}
-        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Chat Settings</Text>
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
-          <Pressable
-            style={styles.actionRow}
-            onPress={() => Alert.alert("Notifications", "Notification settings will be connected later.")}
-          >
-            <Ionicons name="notifications-outline" size={24} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.onSurface }]}>Notifications</Text>
-            <Ionicons name="chevron-forward" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
-
-          <View style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />
-
-          <Pressable
-            style={styles.actionRow}
-            onPress={() => Alert.alert("Starred Messages", "Starred messages will be added later.")}
-          >
-            <Ionicons name="star-outline" size={24} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.onSurface }]}>Starred Messages</Text>
-            <Ionicons name="chevron-forward" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
-
-          <View style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />
-
-          <Pressable
-            style={styles.actionRow}
-            onPress={() => Alert.alert("Wallpaper", "Wallpaper settings will be added later.")}
-          >
-            <Ionicons name="color-palette-outline" size={24} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.onSurface }]}>Wallpaper</Text>
-            <Ionicons name="chevron-forward" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
-        </Surface>
-
-        {/* PRIVACY */}
-        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>Privacy and Security</Text>
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
-          <View style={styles.infoRow}>
-            <Ionicons name="lock-closed-outline" size={24} color={colors.primary} />
-            <View style={styles.infoContent}>
-              <Text style={[styles.infoTitle, { color: colors.onSurface }]}>Encryption</Text>
-              <Text style={[styles.infoValue, { color: colors.onSurfaceVariant }]}>Messages are protected.</Text>
-            </View>
-          </View>
-        </Surface>
-
         {/* DANGER SECTION */}
-        <Surface elevation={1} style={[styles.card, { backgroundColor: colors.surface }]}>
+        <Surface
+          elevation={1}
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, marginTop: 18 },
+          ]}
+        >
           {isGroup ? (
             <Pressable
               style={styles.actionRow}
@@ -724,7 +1291,9 @@ export default function ChatInfoPage() {
               }
             >
               <Ionicons name="log-out-outline" size={24} color="#D9534F" />
-              <Text style={[styles.actionText, styles.dangerText]}>Exit Group</Text>
+              <Text style={[styles.actionText, styles.dangerText]}>
+                Exit Group
+              </Text>
             </Pressable>
           ) : (
             <>
@@ -737,22 +1306,36 @@ export default function ChatInfoPage() {
                     [
                       { text: "Cancel", style: "cancel" },
                       { text: "Block", style: "destructive", onPress: () => {} },
-                    ]
+                    ],
                   )
                 }
               >
                 <Ionicons name="ban-outline" size={24} color="#D9534F" />
-                <Text style={[styles.actionText, styles.dangerText]}>Block {displayName}</Text>
+                <Text style={[styles.actionText, styles.dangerText]}>
+                  Block {displayName}
+                </Text>
               </Pressable>
 
-              <View style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />
+              <View
+                style={[
+                  styles.separator,
+                  { backgroundColor: colors.outlineVariant },
+                ]}
+              />
 
               <Pressable
                 style={styles.actionRow}
-                onPress={() => Alert.alert("Report User", "Reporting will be connected to the backend later.")}
+                onPress={() =>
+                  Alert.alert(
+                    "Report User",
+                    "Reporting will be connected to the backend later.",
+                  )
+                }
               >
                 <Ionicons name="flag-outline" size={24} color="#D9534F" />
-                <Text style={[styles.actionText, styles.dangerText]}>Report User</Text>
+                <Text style={[styles.actionText, styles.dangerText]}>
+                  Report User
+                </Text>
               </Pressable>
             </>
           )}
@@ -764,129 +1347,479 @@ export default function ChatInfoPage() {
       </ScrollView>
 
       {/* CREATE NOTICE MODAL */}
-      <Modal visible={noticeModalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>New Notice</Text>
-            <TextInput
-              placeholder="Title"
-              placeholderTextColor={colors.onSurfaceVariant}
-              value={noticeTitle}
-              onChangeText={setNoticeTitle}
-              style={[styles.input, { color: colors.onSurface, borderColor: colors.outline }]}
-            />
-            <TextInput
-              placeholder="Notice details..."
-              placeholderTextColor={colors.onSurfaceVariant}
-              value={noticeContent}
-              onChangeText={setNoticeContent}
-              multiline
-              style={[styles.input, { color: colors.onSurface, borderColor: colors.outline, height: 80 }]}
-            />
+      <Modal
+        visible={noticeModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => !postingNotice && setNoticeModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[styles.modalContent, { backgroundColor: colors.surface }]}
+          >
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
+                New Notice & Announcement
+              </Text>
+              <TextInput
+                placeholder="Announcement Title"
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={noticeTitle}
+                onChangeText={setNoticeTitle}
+                style={[
+                  styles.input,
+                  { color: colors.onSurface, borderColor: colors.outline },
+                ]}
+              />
+              <TextInput
+                placeholder="Write your announcement details..."
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={noticeContent}
+                onChangeText={setNoticeContent}
+                multiline
+                style={[
+                  styles.input,
+                  {
+                    color: colors.onSurface,
+                    borderColor: colors.outline,
+                    height: 96,
+                    textAlignVertical: "top",
+                  },
+                ]}
+              />
 
-            <Button mode="outlined" icon="paperclip" onPress={() => pickDocument(setNoticeAttachment)}>
-              {noticeAttachment ? noticeAttachment.name : "Attach Document"}
-            </Button>
+              <View style={styles.attachBtnRow}>
+                <Button
+                  mode="outlined"
+                  icon="file-document-outline"
+                  style={{ flex: 1 }}
+                  onPress={() => pickFileToList(setNoticeAttachments)}
+                >
+                  Attach File
+                </Button>
+                <Button
+                  mode="outlined"
+                  icon="image-outline"
+                  style={{ flex: 1 }}
+                  onPress={() => pickMediaToList(setNoticeAttachments)}
+                >
+                  Photo / Video
+                </Button>
+              </View>
 
-            <View style={styles.modalButtons}>
-              <Button onPress={() => setNoticeModalVisible(false)}>Cancel</Button>
-              <Button mode="contained" onPress={handleCreateNotice}>Publish</Button>
-            </View>
+              {noticeAttachments.length > 0 && (
+                <View style={styles.selectedFilesBox}>
+                  {noticeAttachments.map((file, idx) => (
+                    <View
+                      key={`${file.name}-${idx}`}
+                      style={[
+                        styles.selectedFileChip,
+                        { backgroundColor: colors.secondaryContainer },
+                      ]}
+                    >
+                      <Ionicons
+                        name="attach"
+                        size={15}
+                        color={colors.onSecondaryContainer}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.selectedFileText,
+                          { color: colors.onSecondaryContainer },
+                        ]}
+                      >
+                        {file.name}
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          setNoticeAttachments((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                      >
+                        <Ionicons
+                          name="close-circle"
+                          size={17}
+                          color={colors.onSecondaryContainer}
+                        />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.modalButtons}>
+                <Button
+                  disabled={postingNotice}
+                  onPress={() => setNoticeModalVisible(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  mode="contained"
+                  loading={postingNotice}
+                  disabled={postingNotice}
+                  onPress={handleCreateNotice}
+                >
+                  Publish
+                </Button>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* CREATE ASSIGNMENT MODAL */}
-      <Modal visible={assignmentModalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>New Assignment</Text>
-            <TextInput
-              placeholder="Assignment Title"
-              placeholderTextColor={colors.onSurfaceVariant}
-              value={assignmentTitle}
-              onChangeText={setAssignmentTitle}
-              style={[styles.input, { color: colors.onSurface, borderColor: colors.outline }]}
-            />
-            <TextInput
-              placeholder="Instructions..."
-              placeholderTextColor={colors.onSurfaceVariant}
-              value={assignmentDesc}
-              onChangeText={setAssignmentDesc}
-              multiline
-              style={[styles.input, { color: colors.onSurface, borderColor: colors.outline, height: 80 }]}
-            />
+      <Modal
+        visible={assignmentModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() =>
+          !postingAssignment && setAssignmentModalVisible(false)
+        }
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[styles.modalContent, { backgroundColor: colors.surface }]}
+          >
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
+                New Assignment
+              </Text>
+              <TextInput
+                placeholder="Assignment Title"
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={assignmentTitle}
+                onChangeText={setAssignmentTitle}
+                style={[
+                  styles.input,
+                  { color: colors.onSurface, borderColor: colors.outline },
+                ]}
+              />
+              <TextInput
+                placeholder="Instructions..."
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={assignmentDesc}
+                onChangeText={setAssignmentDesc}
+                multiline
+                style={[
+                  styles.input,
+                  {
+                    color: colors.onSurface,
+                    borderColor: colors.outline,
+                    height: 96,
+                    textAlignVertical: "top",
+                  },
+                ]}
+              />
 
-            <View style={styles.modalButtons}>
-              <Button onPress={() => setAssignmentModalVisible(false)}>Cancel</Button>
-              <Button mode="contained" onPress={handleCreateAssignment}>Post</Button>
-            </View>
+              <View style={styles.attachBtnRow}>
+                <Button
+                  mode="outlined"
+                  icon="file-document-outline"
+                  style={{ flex: 1 }}
+                  onPress={() => pickFileToList(setAssignmentAttachments)}
+                >
+                  Attach PDF / File
+                </Button>
+                <Button
+                  mode="outlined"
+                  icon="image-outline"
+                  style={{ flex: 1 }}
+                  onPress={() => pickMediaToList(setAssignmentAttachments)}
+                >
+                  Photo / Video
+                </Button>
+              </View>
+
+              {assignmentAttachments.length > 0 && (
+                <View style={styles.selectedFilesBox}>
+                  {assignmentAttachments.map((file, idx) => (
+                    <View
+                      key={`${file.name}-${idx}`}
+                      style={[
+                        styles.selectedFileChip,
+                        { backgroundColor: colors.secondaryContainer },
+                      ]}
+                    >
+                      <Ionicons
+                        name="attach"
+                        size={15}
+                        color={colors.onSecondaryContainer}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.selectedFileText,
+                          { color: colors.onSecondaryContainer },
+                        ]}
+                      >
+                        {file.name}
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          setAssignmentAttachments((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                      >
+                        <Ionicons
+                          name="close-circle"
+                          size={17}
+                          color={colors.onSecondaryContainer}
+                        />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.modalButtons}>
+                <Button
+                  disabled={postingAssignment}
+                  onPress={() => setAssignmentModalVisible(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  mode="contained"
+                  loading={postingAssignment}
+                  disabled={postingAssignment}
+                  onPress={handleCreateAssignment}
+                >
+                  Post
+                </Button>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* SUBMIT ASSIGNMENT MODAL */}
-      <Modal visible={submissionModalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>Submit Assignment</Text>
-            <Text style={{ marginBottom: 10, color: colors.onSurfaceVariant }}>
-              {selectedAssignment?.title}
-            </Text>
+      <Modal
+        visible={submissionModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => !submitting && setSubmissionModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalOverlay}
+        >
+          <View
+            style={[styles.modalContent, { backgroundColor: colors.surface }]}
+          >
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
+                Submit Assignment
+              </Text>
+              <Text
+                style={{
+                  marginBottom: 12,
+                  color: colors.onSurfaceVariant,
+                  fontWeight: "600",
+                }}
+              >
+                {selectedAssignment?.title}
+              </Text>
 
-            <Button mode="outlined" icon="upload" onPress={() => pickDocument(setSubmissionFile)}>
-              {submissionFile ? submissionFile.name : "Select File"}
-            </Button>
+              <View style={styles.attachBtnRow}>
+                <Button
+                  mode="outlined"
+                  icon="upload"
+                  style={{ flex: 1 }}
+                  onPress={async () => {
+                    const picked = await pickDocumentFromDevice();
+                    if (picked) setSubmissionFile(picked);
+                  }}
+                >
+                  Select File
+                </Button>
+                <Button
+                  mode="outlined"
+                  icon="image-outline"
+                  style={{ flex: 1 }}
+                  onPress={async () => {
+                    const picked = await pickMediaFromGallery();
+                    if (picked) setSubmissionFile(picked);
+                  }}
+                >
+                  Photo / Video
+                </Button>
+              </View>
 
-            <TextInput
-              placeholder="Notes for instructor (optional)"
-              placeholderTextColor={colors.onSurfaceVariant}
-              value={submissionNote}
-              onChangeText={setSubmissionNote}
-              style={[styles.input, { color: colors.onSurface, borderColor: colors.outline, marginTop: 12 }]}
-            />
+              {submissionFile && (
+                <View
+                  style={[
+                    styles.selectedFileChip,
+                    {
+                      backgroundColor: colors.secondaryContainer,
+                      marginTop: 10,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="document-attach-outline"
+                    size={16}
+                    color={colors.onSecondaryContainer}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.selectedFileText,
+                      { color: colors.onSecondaryContainer },
+                    ]}
+                  >
+                    {submissionFile.name}
+                  </Text>
+                  <Pressable onPress={() => setSubmissionFile(null)}>
+                    <Ionicons
+                      name="close-circle"
+                      size={17}
+                      color={colors.onSecondaryContainer}
+                    />
+                  </Pressable>
+                </View>
+              )}
 
-            <View style={styles.modalButtons}>
-              <Button onPress={() => setSubmissionModalVisible(false)}>Cancel</Button>
-              <Button mode="contained" loading={submitting} onPress={handleSubmitAssignment}>
-                Submit
-              </Button>
-            </View>
+              <TextInput
+                placeholder="Notes for instructor (optional)"
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={submissionNote}
+                onChangeText={setSubmissionNote}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.onSurface,
+                    borderColor: colors.outline,
+                    marginTop: 12,
+                  },
+                ]}
+              />
+
+              <View style={styles.modalButtons}>
+                <Button
+                  disabled={submitting}
+                  onPress={() => setSubmissionModalVisible(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  mode="contained"
+                  loading={submitting}
+                  disabled={submitting}
+                  onPress={handleSubmitAssignment}
+                >
+                  Submit
+                </Button>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ADMIN SUBMISSIONS MODAL */}
-      <Modal visible={adminSubmissionsModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={adminSubmissionsModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAdminSubmissionsModalVisible(false)}
+      >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, maxHeight: "80%" }]}>
-            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>Student Submissions</Text>
+          <View
+            style={[
+              styles.modalContent,
+              { backgroundColor: colors.surface, maxHeight: "80%" },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
+              Student Submissions
+            </Text>
 
             {loadingSubmissions ? (
-              <ActivityIndicator style={{ marginVertical: 20 }} color={colors.primary} />
+              <ActivityIndicator
+                style={{ marginVertical: 20 }}
+                color={colors.primary}
+              />
             ) : currentSubmissions.length === 0 ? (
-              <Text style={{ marginVertical: 15, color: colors.onSurfaceVariant }}>
+              <Text
+                style={{ marginVertical: 15, color: colors.onSurfaceVariant }}
+              >
                 No submissions received yet.
               </Text>
             ) : (
               <ScrollView style={{ marginVertical: 10 }}>
                 {currentSubmissions.map((sub, idx) => (
-                  <View key={sub.submissionId || idx} style={{ marginBottom: 12 }}>
-                    {idx > 0 && <View style={[styles.separator, { backgroundColor: colors.outlineVariant, marginBottom: 8 }]} />}
-                    <Text style={{ fontWeight: "bold", color: colors.onSurface }}>
+                  <View
+                    key={sub.submissionId || idx}
+                    style={{ marginBottom: 12 }}
+                  >
+                    {idx > 0 && (
+                      <View
+                        style={[
+                          styles.separator,
+                          {
+                            backgroundColor: colors.outlineVariant,
+                            marginBottom: 8,
+                          },
+                        ]}
+                      />
+                    )}
+                    <Text
+                      style={{ fontWeight: "bold", color: colors.onSurface }}
+                    >
                       {sub.studentName || sub.userName || "Student"}
                     </Text>
                     {!!sub.note && (
-                      <Text style={{ fontSize: 12, color: colors.onSurfaceVariant, marginVertical: 2 }}>
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          color: colors.onSurfaceVariant,
+                          marginVertical: 2,
+                        }}
+                      >
                         Note: {sub.note}
                       </Text>
                     )}
                     <Pressable
-                      style={[styles.attachmentBadge, { marginTop: 4 }]}
-                      onPress={() => handleOpenFile(sub.fileUrl || sub.filePath, sub.fileName)}
+                      style={[styles.attachmentChip, { marginTop: 6 }]}
+                      onPress={() =>
+                        handleOpenFile(
+                          sub.fileUrl || sub.filePath,
+                          sub.fileName,
+                        )
+                      }
                     >
-                      <Ionicons name="download-outline" size={18} color={colors.primary} />
-                      <Text style={[styles.attachmentText, { color: colors.primary }]}>
+                      <Ionicons
+                        name="download-outline"
+                        size={18}
+                        color={colors.primary}
+                      />
+                      <Text
+                        style={[
+                          styles.attachmentChipText,
+                          { color: colors.primary },
+                        ]}
+                      >
                         {sub.fileName || "Download Submission"}
                       </Text>
                     </Pressable>
@@ -896,7 +1829,9 @@ export default function ChatInfoPage() {
             )}
 
             <View style={styles.modalButtons}>
-              <Button onPress={() => setAdminSubmissionsModalVisible(false)}>Close</Button>
+              <Button onPress={() => setAdminSubmissionsModalVisible(false)}>
+                Close
+              </Button>
             </View>
           </View>
         </View>
@@ -910,52 +1845,235 @@ const styles = StyleSheet.create({
   contentContainer: { paddingBottom: 40 },
   loadingContainer: { flex: 1, alignItems: "center", justifyContent: "center" },
   loadingText: { marginTop: 12, fontSize: 15 },
-  errorContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 30 },
+  errorContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 30,
+  },
   errorText: { fontSize: 16, textAlign: "center", marginTop: 15 },
   retryButton: { marginTop: 20, borderRadius: 20 },
   retryButtonContent: { height: 42 },
-  profileSection: { alignItems: "center", paddingTop: 25, paddingBottom: 25 },
-  profileImage: { width: 110, height: 110, borderRadius: 55, marginBottom: 12 },
-  name: { fontSize: 24, fontWeight: "600" },
+  profileSection: { alignItems: "center", paddingTop: 22, paddingBottom: 20 },
+  profileImage: { width: 104, height: 104, borderRadius: 52, marginBottom: 12 },
+  name: { fontSize: 24, fontWeight: "700" },
+  memberCountSubtitle: { fontSize: 14, fontWeight: "500", marginTop: 4 },
   username: { fontSize: 15, marginTop: 3 },
   phone: { fontSize: 15, marginTop: 5 },
   statusContainer: { flexDirection: "row", alignItems: "center", marginTop: 8 },
   statusDot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
   statusText: { fontSize: 13 },
-  sectionHeaderContainer: {
+
+  featuredHeaderRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingRight: 10,
-    paddingTop: 15,
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 10,
   },
-  sectionTitle: { fontSize: 14, paddingHorizontal: 18, paddingTop: 15, paddingBottom: 8 },
+  featuredHeaderButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginRight: 8,
+  },
+  featuredIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  featuredSectionTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    letterSpacing: 0.1,
+  },
+  featuredCard: {
+    marginHorizontal: 14,
+    borderRadius: 14,
+    borderLeftWidth: 4,
+    overflow: "hidden",
+  },
+  featuredEmptyBox: {
+    paddingHorizontal: 16,
+    paddingVertical: 18,
+  },
+  featuredEmptyText: {
+    fontSize: 14,
+    fontWeight: "500",
+    lineHeight: 20,
+  },
+  featuredItem: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  featuredItemTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  featuredItemTitle: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: "700",
+    lineHeight: 23,
+  },
+  featuredMetaText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  featuredItemBody: {
+    fontSize: 15,
+    fontWeight: "400",
+    lineHeight: 21,
+    marginTop: 6,
+  },
+  featuredSeparator: {
+    height: StyleSheet.hairlineWidth,
+  },
+  viewAllFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  viewAllText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  attachmentChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginTop: 10,
+  },
+  attachmentChipText: {
+    fontSize: 13,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  attachBtnRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  selectedFilesBox: {
+    marginTop: 10,
+    gap: 6,
+  },
+  selectedFileChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  selectedFileText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  submissionActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+  },
+  submissionInfo: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  submittedText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#34C759",
+  },
+
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 8,
+  },
   card: { marginHorizontal: 0, paddingHorizontal: 16, borderRadius: 0 },
-  infoRow: { minHeight: 65, flexDirection: "row", alignItems: "center" },
+  infoRow: { minHeight: 62, flexDirection: "row", alignItems: "center" },
   infoContent: { flex: 1, marginLeft: 15 },
   infoTitle: { fontSize: 16 },
   infoValue: { fontSize: 13, marginTop: 3 },
-  actionRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 15 },
+  actionRow: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 15,
+  },
   actionText: { flex: 1, fontSize: 16 },
   dangerText: { color: "#D9534F" },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+  memberRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+  },
+  memberAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
+  memberAvatarPlaceholder: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  memberInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  memberName: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  roleBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  roleBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
   footer: { textAlign: "center", fontSize: 12, marginTop: 25 },
-  emptyText: { paddingVertical: 12, fontStyle: "italic", fontSize: 13 },
-  itemContainer: { paddingVertical: 10 },
-  itemTitle: { fontSize: 16, fontWeight: "600" },
-  itemBody: { fontSize: 14, marginTop: 4 },
-  attachmentBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 },
-  attachmentText: { fontSize: 13, textDecorationLine: "underline" },
-  submissionInfo: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 },
-  submittedText: { fontSize: 13, color: "#34C759" },
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(0,0,0,0.55)",
     justifyContent: "center",
     padding: 20,
   },
-  modalContent: { borderRadius: 12, padding: 20 },
-  modalTitle: { fontSize: 18, fontWeight: "bold", marginBottom: 12 },
-  input: { borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 12 },
-  modalButtons: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 12 },
+  modalContent: {
+    borderRadius: 14,
+    padding: 20,
+    maxHeight: "88%",
+  },
+  modalTitle: { fontSize: 18, fontWeight: "700", marginBottom: 14 },
+  input: { borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 12 },
+  modalButtons: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 14,
+  },
 });

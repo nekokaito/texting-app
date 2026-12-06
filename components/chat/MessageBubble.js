@@ -6,6 +6,7 @@ import {
   Image,
   Platform,
   Pressable,
+  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -13,7 +14,6 @@ import {
 
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
 import { formatMessageTime } from "../../utils/messageUtils";
-import MediaViewerModal from "./MediaViewerModal";
 
 // Session-wide caches keyed by original media URL so each file keeps its own dimensions & local path
 const aspectRatioCache = new Map();
@@ -30,6 +30,42 @@ const IMAGE_EXT_REGEX =
   /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 const DOCUMENT_EXT_REGEX =
   /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
+
+function parseAnnouncementMessage(messageType, rawContent) {
+  const text = String(rawContent || "").trim();
+  const isNoticePrefix = /^📢\s*NOTICE:/i.test(text);
+  const isAssignmentPrefix = /^📝\s*ASSIGNMENT:/i.test(text);
+
+  if (messageType !== "ANNOUNCEMENT" && !isNoticePrefix && !isAssignmentPrefix) {
+    return null;
+  }
+
+  const kind = isAssignmentPrefix ? "ASSIGNMENT" : "NOTICE";
+  const lines = text.split("\n");
+  const firstLine = lines[0] || "";
+
+  const title = firstLine
+    .replace(/^📢\s*NOTICE:\s*/i, "")
+    .replace(/^📝\s*ASSIGNMENT:\s*/i, "")
+    .trim();
+
+  let dueText = "";
+  let bodyStartIndex = 1;
+
+  if (kind === "ASSIGNMENT" && lines[1] && /^Due:\s*/i.test(lines[1].trim())) {
+    dueText = lines[1].trim().replace(/^Due:\s*/i, "").trim();
+    bodyStartIndex = 2;
+  }
+
+  const body = lines.slice(bodyStartIndex).join("\n").trim();
+
+  return {
+    kind,
+    title: title || (kind === "ASSIGNMENT" ? "New Assignment" : "New Notice"),
+    dueText,
+    body,
+  };
+}
 
 function computeMediaDimensions(aspectRatio) {
   const safeRatio =
@@ -512,17 +548,10 @@ function MessageBubble({
   theme,
   styles,
   onLongPress,
+  onOpenMedia,
+  onOpenAnnouncement,
   isLastMessage,
 }) {
-  const [viewerVisible, setViewerVisible] = useState(false);
-  const [activeMedia, setActiveMedia] = useState({
-    url: "",
-    resolvedUri: "",
-    type: "image",
-    name: "",
-    aspectRatio: 16 / 9,
-  });
-
   const isMine =
     currentUserId != null &&
     String(message.sender_id) === String(currentUserId);
@@ -548,25 +577,236 @@ function MessageBubble({
     ? message.attachments
     : [];
 
-  const handleAttachmentPress = (
-    url,
-    isVideo,
-    isImage,
-    fileName,
-    aspectRatio = 16 / 9,
-    resolvedUri = "",
-  ) => {
-    if (isImage || isVideo) {
-      setActiveMedia({
-        url,
-        resolvedUri,
-        type: isVideo ? "video" : "image",
-        name: fileName,
-        aspectRatio,
-      });
-      setViewerVisible(true);
-    }
-  };
+  const announcement = useMemo(
+    () => parseAnnouncementMessage(messageType, message.content),
+    [messageType, message.content],
+  );
+
+  // High-visibility full-width card for Notices & Assignments
+  if (announcement) {
+    const isAssignment = announcement.kind === "ASSIGNMENT";
+    const accentColor = isAssignment
+      ? theme.colors.tertiary
+      : theme.colors.primary;
+    const badgeBg = isAssignment
+      ? theme.colors.tertiaryContainer
+      : theme.colors.primaryContainer;
+    const badgeFg = isAssignment
+      ? theme.colors.onTertiaryContainer
+      : theme.colors.onPrimaryContainer;
+
+    return (
+      <View style={announcementStyles.wrapper}>
+        <Pressable
+          onPress={() => onOpenAnnouncement?.(announcement.kind)}
+          onLongPress={() => onLongPress(message)}
+          delayLongPress={300}
+          style={[
+            announcementStyles.card,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.outlineVariant,
+              borderLeftColor: accentColor,
+            },
+          ]}
+        >
+          <View style={announcementStyles.topRow}>
+            <View style={[announcementStyles.badge, { backgroundColor: badgeBg }]}>
+              <Ionicons
+                name={isAssignment ? "document-text" : "megaphone"}
+                size={14}
+                color={badgeFg}
+              />
+              <Text style={[announcementStyles.badgeText, { color: badgeFg }]}>
+                {isAssignment ? "ASSIGNMENT" : "NOTICE & ANNOUNCEMENT"}
+              </Text>
+            </View>
+
+            {!!message.sender_name && (
+              <Text
+                numberOfLines={1}
+                style={[
+                  announcementStyles.senderText,
+                  { color: theme.colors.onSurfaceVariant },
+                ]}
+              >
+                {message.sender_name}
+              </Text>
+            )}
+          </View>
+
+          <Text
+            style={[
+              announcementStyles.title,
+              { color: theme.colors.onSurface },
+            ]}
+          >
+            {announcement.title}
+          </Text>
+
+          {!!announcement.dueText && (
+            <View
+              style={[
+                announcementStyles.duePill,
+                { backgroundColor: theme.colors.secondaryContainer },
+              ]}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={13}
+                color={theme.colors.onSecondaryContainer}
+              />
+              <Text
+                style={[
+                  announcementStyles.dueText,
+                  { color: theme.colors.onSecondaryContainer },
+                ]}
+              >
+                Due: {announcement.dueText}
+              </Text>
+            </View>
+          )}
+
+          {!!announcement.body && (
+            <Text
+              style={[
+                announcementStyles.body,
+                { color: theme.colors.onSurfaceVariant },
+              ]}
+            >
+              {announcement.body}
+            </Text>
+          )}
+
+          {attachments.map((attachment, index) => {
+            if (!attachment || typeof attachment !== "object") return null;
+
+            const rawUrl =
+              attachment.URL ??
+              attachment.url ??
+              attachment.FILE_URL ??
+              attachment.file_url ??
+              attachment.fileUrl ??
+              attachment.FILE_PATH ??
+              attachment.file_path ??
+              attachment.filePath ??
+              null;
+
+            const url = unwrapMediaUrl(rawUrl) || rawUrl;
+            if (!url) return null;
+
+            const fileName = getReadableFileName(
+              attachment.FILE_NAME ??
+                attachment.file_name ??
+                attachment.fileName ??
+                attachment.name,
+              url,
+            );
+
+            const rawType = String(
+              attachment.FILE_TYPE ??
+                attachment.file_type ??
+                attachment.fileType ??
+                attachment.MIME_TYPE ??
+                attachment.mimeType ??
+                "",
+            ).toLowerCase();
+
+            const urlStr = String(url);
+            const isVideo =
+              rawType.startsWith("video/") ||
+              /\/video\/upload\//i.test(urlStr) ||
+              VIDEO_EXT_REGEX.test(urlStr) ||
+              VIDEO_EXT_REGEX.test(fileName);
+
+            const isImage =
+              !isVideo &&
+              (rawType.startsWith("image/") ||
+                IMAGE_EXT_REGEX.test(urlStr) ||
+                IMAGE_EXT_REGEX.test(fileName));
+
+            if (isImage || isVideo) {
+              return (
+                <MediaAttachmentView
+                  key={
+                    attachment.ATTACHMENT_ID ??
+                    attachment.attachment_id ??
+                    `${message.message_id}-att-${index}`
+                  }
+                  url={url}
+                  isVideo={isVideo}
+                  isImage={isImage}
+                  fileName={fileName}
+                  initialWidth={attachment.WIDTH ?? null}
+                  initialHeight={attachment.HEIGHT ?? null}
+                  styles={styles}
+                  onOpenModal={(aspectRatio, resolvedUri) =>
+                    onOpenMedia?.({
+                      url,
+                      resolvedUri,
+                      type: isVideo ? "video" : "image",
+                      name: fileName,
+                      aspectRatio,
+                    })
+                  }
+                />
+              );
+            }
+
+            return (
+              <DocumentAttachmentView
+                key={
+                  attachment.ATTACHMENT_ID ??
+                  attachment.attachment_id ??
+                  `${message.message_id}-att-${index}`
+                }
+                url={url}
+                fileName={fileName}
+                isMine={false}
+                theme={theme}
+                styles={styles}
+              />
+            );
+          })}
+
+          <View
+            style={[
+              announcementStyles.footer,
+              { borderTopColor: theme.colors.outlineVariant },
+            ]}
+          >
+            <View style={announcementStyles.ctaRow}>
+              <Text
+                style={[announcementStyles.ctaText, { color: accentColor }]}
+              >
+                {isAssignment ? "View & Submit Assignment" : "View All Notices"}
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={15}
+                color={accentColor}
+              />
+            </View>
+
+            <Text
+              style={[
+                announcementStyles.timeText,
+                { color: theme.colors.onSurfaceVariant },
+              ]}
+            >
+              {formatMessageTime(message.created_at)}
+            </Text>
+          </View>
+        </Pressable>
+
+        {isMine && isLastMessage && (
+          <Text style={[styles.messageStatusText, { alignSelf: "flex-end", marginRight: 12 }]}>
+            {statusLabels[messageStatus] || "Sent"}
+          </Text>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View
@@ -696,14 +936,13 @@ function MessageBubble({
                   initialHeight={initialHeight}
                   styles={styles}
                   onOpenModal={(aspectRatio, resolvedUri) =>
-                    handleAttachmentPress(
+                    onOpenMedia?.({
                       url,
-                      isVideo,
-                      isImage,
-                      fileName,
-                      aspectRatio,
                       resolvedUri,
-                    )
+                      type: isVideo ? "video" : "image",
+                      name: fileName,
+                      aspectRatio,
+                    })
                   }
                 />
               );
@@ -765,16 +1004,6 @@ function MessageBubble({
         </View>
       </Pressable>
 
-      <MediaViewerModal
-        visible={viewerVisible}
-        mediaUrl={activeMedia.url}
-        resolvedUri={activeMedia.resolvedUri}
-        mediaType={activeMedia.type}
-        fileName={activeMedia.name}
-        aspectRatio={activeMedia.aspectRatio}
-        onClose={() => setViewerVisible(false)}
-      />
-
       {isMine && isLastMessage && (
         <Text style={styles.messageStatusText}>
           {statusLabels[messageStatus] || "Sent"}
@@ -783,5 +1012,96 @@ function MessageBubble({
     </View>
   );
 }
+
+const announcementStyles = StyleSheet.create({
+  wrapper: {
+    width: "100%",
+    paddingHorizontal: 10,
+    marginVertical: 8,
+  },
+  card: {
+    width: "100%",
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderLeftWidth: 4,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  senderText: {
+    fontSize: 12,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: "700",
+    lineHeight: 24,
+    marginTop: 9,
+  },
+  duePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginTop: 7,
+  },
+  dueText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  body: {
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 7,
+  },
+  footer: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 12,
+    paddingTop: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  ctaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  ctaText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  timeText: {
+    fontSize: 11,
+  },
+});
 
 export default memo(MessageBubble);

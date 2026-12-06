@@ -10,11 +10,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  ImageBackground,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -24,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
+import MediaViewerModal from "../../../components/chat/MediaViewerModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
@@ -31,6 +33,8 @@ import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
 import { getSocket } from "../../../services/socket";
 import { createChatStyles } from "../../../styles/chatStyles";
+
+const keyExtractor = (item, index) => String(item.message_id ?? index);
 
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
@@ -54,6 +58,21 @@ export default function ChatPage() {
   const [otherUserOnline, setOtherUserOnline] = useState(false);
   const [otherUserLastSeen, setOtherUserLastSeen] = useState(null);
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
+
+  // WhatsApp-style Pinned Banner state (latest notices & assignments)
+  const [pinnedItems, setPinnedItems] = useState([]);
+  const [pinnedIndex, setPinnedIndex] = useState(0);
+  const [pinnedDismissed, setPinnedDismissed] = useState(false);
+
+  // Single shared modal instance for images/videos across the whole list
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [activeMedia, setActiveMedia] = useState({
+    url: "",
+    resolvedUri: "",
+    type: "image",
+    name: "",
+    aspectRatio: 16 / 9,
+  });
 
   const {
     token,
@@ -97,16 +116,108 @@ export default function ChatPage() {
   const loading = sessionLoading || messagesLoading;
   const displayError = sessionError || error;
 
-  // Reset scroll tracking when switching chats
+  // Fetch active Notices & Assignments for the pinned banner
+  const loadPinnedAnnouncements = useCallback(async () => {
+    if (!chatId || !token) return;
+
+    try {
+      const [noticesRes, assignmentsRes] = await Promise.all([
+        fetch(`${API_URL}/api/chats/${chatId}/notices`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null),
+        fetch(`${API_URL}/api/chats/${chatId}/assignments`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null),
+      ]);
+
+      const combined = [];
+
+      if (noticesRes && noticesRes.ok) {
+        const nData = await noticesRes.json().catch(() => ({}));
+        for (const n of nData.notices || []) {
+          combined.push({
+            key: `notice-${n.noticeId}`,
+            kind: "NOTICE",
+            id: n.noticeId,
+            title: n.title,
+            preview: n.content || "Tap to view notice",
+            createdAt: n.createdAt ? new Date(n.createdAt).getTime() : 0,
+          });
+        }
+      }
+
+      if (assignmentsRes && assignmentsRes.ok) {
+        const aData = await assignmentsRes.json().catch(() => ({}));
+        for (const a of aData.assignments || []) {
+          const dueLabel = a.dueDate
+            ? `Due ${new Date(a.dueDate).toLocaleDateString([], {
+                day: "numeric",
+                month: "short",
+              })}`
+            : "";
+          combined.push({
+            key: `assignment-${a.assignmentId}`,
+            kind: "ASSIGNMENT",
+            id: a.assignmentId,
+            title: a.title,
+            preview:
+              a.description || dueLabel || "Tap to view & submit assignment",
+            createdAt: a.createdAt ? new Date(a.createdAt).getTime() : 0,
+          });
+        }
+      }
+
+      combined.sort((a, b) => b.createdAt - a.createdAt);
+      const topPinned = combined.slice(0, 3);
+
+      setPinnedItems(topPinned);
+      setPinnedIndex((prev) =>
+        topPinned.length === 0 ? 0 : Math.min(prev, topPinned.length - 1),
+      );
+    } catch (err) {
+      console.warn("[PinnedBanner] Failed to load pinned items:", err);
+    }
+  }, [chatId, token]);
+
+  // Fallback header metadata derived from messages if GET /api/chats fails
+  const resolvedChatInfo = useMemo(() => {
+    if (chatInfo) return chatInfo;
+    if (!Array.isArray(messages) || messages.length === 0) return null;
+
+    const otherMsg = messages.find(
+      (m) =>
+        m?.sender_id != null &&
+        currentUserId != null &&
+        String(m.sender_id) !== String(currentUserId),
+    );
+
+    if (!otherMsg) return null;
+
+    return {
+      CHAT_ID: Number(chatId),
+      OTHER_USER_ID: otherMsg.sender_id,
+      OTHER_FULL_NAME: otherMsg.sender_name || "User",
+      OTHER_USERNAME: otherMsg.sender_username || "",
+      OTHER_PROFILE_PICTURE: otherMsg.sender_avatar || null,
+    };
+  }, [chatInfo, messages, currentUserId, chatId]);
+
+  // Reset scroll & banner state when switching chats
   useEffect(() => {
     userHasScrolledRef.current = false;
     initialSettleDeadlineRef.current = 0;
     previousMessagesLengthRef.current = 0;
     isNearBottomRef.current = true;
     hasFocusedOnceRef.current = false;
+    setPinnedIndex(0);
+    setPinnedDismissed(false);
   }, [chatId]);
 
-  // Reload fresh messages whenever returning to an already-mounted chat screen
+  useEffect(() => {
+    loadPinnedAnnouncements();
+  }, [loadPinnedAnnouncements]);
+
+  // Reload fresh messages & pinned items whenever returning to an already-mounted chat screen
   useFocusEffect(
     useCallback(() => {
       if (!hasFocusedOnceRef.current) {
@@ -118,8 +229,9 @@ export default function ChatPage() {
         userHasScrolledRef.current = false;
         initialSettleDeadlineRef.current = Date.now() + 1200;
         fetchMessagesRef.current();
+        loadPinnedAnnouncements();
       }
-    }, [chatId, token]),
+    }, [chatId, token, loadPinnedAnnouncements]),
   );
 
   useEffect(() => {
@@ -165,6 +277,23 @@ export default function ChatPage() {
 
       addIncomingMessage(message);
 
+      const msgType = String(
+        message.MESSAGE_TYPE ?? message.message_type ?? "",
+      ).toUpperCase();
+      const msgText = String(
+        message.MESSAGE_TEXT ?? message.content ?? "",
+      ).trim();
+
+      if (
+        msgType === "ANNOUNCEMENT" ||
+        /^📢\s*NOTICE:/i.test(msgText) ||
+        /^📝\s*ASSIGNMENT:/i.test(msgText)
+      ) {
+        setPinnedDismissed(false);
+        setPinnedIndex(0);
+        loadPinnedAnnouncements();
+      }
+
       const messageId = message.MESSAGE_ID ?? message.message_id;
 
       const senderId = message.SENDER_ID ?? message.sender_id;
@@ -178,12 +307,30 @@ export default function ChatPage() {
       }
     };
 
+    const handlePinnedUpdate = (payload) => {
+      const incomingChatId = payload?.chatId ?? payload?.CHAT_ID;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+      setPinnedDismissed(false);
+      setPinnedIndex(0);
+      loadPinnedAnnouncements();
+    };
+
     socket.on("receive_message", handleReceiveMessage);
+    socket.on("group_pinned_update", handlePinnedUpdate);
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
+      socket.off("group_pinned_update", handlePinnedUpdate);
     };
-  }, [chatId, token, addIncomingMessage]);
+  }, [
+    chatId,
+    token,
+    currentUserId,
+    addIncomingMessage,
+    loadPinnedAnnouncements,
+  ]);
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -257,7 +404,7 @@ export default function ChatPage() {
           },
         });
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
 
         if (!response.ok) {
           throw new Error(
@@ -286,7 +433,7 @@ export default function ChatPage() {
           }
         }
       } catch (err) {
-        console.error("Failed to load chat header:", err);
+        console.warn("[Chat] Header fallback active:", err.message);
         if (!cancelled) {
           setChatInfo(null);
         }
@@ -305,7 +452,7 @@ export default function ChatPage() {
   }, [chatId, token]);
 
   useEffect(() => {
-    if (!chatId || !token || !chatInfo?.OTHER_USER_ID) {
+    if (!chatId || !token || !resolvedChatInfo?.OTHER_USER_ID) {
       return;
     }
 
@@ -316,7 +463,7 @@ export default function ChatPage() {
       return;
     }
 
-    const otherUserId = Number(chatInfo.OTHER_USER_ID);
+    const otherUserId = Number(resolvedChatInfo.OTHER_USER_ID);
 
     console.log("[Presence] Watching user:", otherUserId);
 
@@ -410,7 +557,7 @@ export default function ChatPage() {
     return () => {
       socket.off("user_status", handleUserStatus);
     };
-  }, [chatId, token, chatInfo?.OTHER_USER_ID]);
+  }, [chatId, token, resolvedChatInfo?.OTHER_USER_ID]);
 
   const scrollToEnd = useCallback((animated = true) => {
     requestAnimationFrame(() => {
@@ -525,13 +672,65 @@ export default function ChatPage() {
     [setReplyMessage],
   );
 
+  const handleOpenMedia = useCallback((mediaPayload) => {
+    setActiveMedia({
+      url: mediaPayload.url || "",
+      resolvedUri: mediaPayload.resolvedUri || "",
+      type: mediaPayload.type || "image",
+      name: mediaPayload.name || "media",
+      aspectRatio: mediaPayload.aspectRatio || 16 / 9,
+    });
+    setViewerVisible(true);
+  }, []);
+
+  const handleOpenAnnouncement = useCallback(
+    (kind) => {
+      if (!chatId) return;
+      if (kind === "ASSIGNMENT") {
+        router.push(`/chats/assignments/${chatId}`);
+      } else {
+        router.push(`/chats/notices/${chatId}`);
+      }
+    },
+    [chatId, router],
+  );
+
+  const renderMessageItem = useCallback(
+    ({ item, index }) => (
+      <MessageBubble
+        message={item}
+        currentUserId={currentUserId}
+        theme={theme}
+        styles={styles}
+        onLongPress={handleMessageLongPress}
+        onOpenMedia={handleOpenMedia}
+        onOpenAnnouncement={handleOpenAnnouncement}
+        isLastMessage={index === messages.length - 1}
+      />
+    ),
+    [
+      currentUserId,
+      theme,
+      styles,
+      handleMessageLongPress,
+      handleOpenMedia,
+      handleOpenAnnouncement,
+      messages.length,
+    ],
+  );
+
+  const activePinnedItem =
+    !pinnedDismissed && pinnedItems.length > 0
+      ? pinnedItems[pinnedIndex % pinnedItems.length]
+      : null;
+
   const screenHeader = (
     <Stack.Screen
       options={{
         headerTitle: () => (
           <ChatHeader
-            chat={chatInfo}
-            loading={chatInfoLoading}
+            chat={resolvedChatInfo}
+            loading={chatInfoLoading && !resolvedChatInfo}
             isOnline={otherUserOnline}
             lastSeen={otherUserLastSeen}
             styles={styles}
@@ -589,11 +788,176 @@ export default function ChatPage() {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={headerHeight}
       >
-        <ImageBackground
-          source={require("../../../assets/images/pattern.png")}
-          style={styles.chatBackground}
-          imageStyle={styles.backgroundImage}
-        >
+        <View style={styles.chatBackground}>
+          <Image
+            source={require("../../../assets/images/pattern.png")}
+            style={[
+              {
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                width: "100%",
+                height: "100%",
+              },
+              styles.backgroundImage,
+            ]}
+            resizeMode="repeat"
+            pointerEvents="none"
+          />
+
+          {/* WhatsApp-style Pinned Notice / Assignment Banner */}
+          {activePinnedItem && (
+            <View
+              style={[
+                pinnedStyles.banner,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderBottomColor: theme.colors.outlineVariant,
+                },
+              ]}
+            >
+              {/* Multi-pin indicator bars on left */}
+              {pinnedItems.length > 1 && (
+                <View style={pinnedStyles.indicatorColumn}>
+                  {pinnedItems.map((pItem, idx) => {
+                    const isCurrent =
+                      idx === pinnedIndex % pinnedItems.length;
+                    return (
+                      <View
+                        key={pItem.key}
+                        style={[
+                          pinnedStyles.indicatorPill,
+                          {
+                            backgroundColor: isCurrent
+                              ? activePinnedItem.kind === "ASSIGNMENT"
+                                ? theme.colors.tertiary
+                                : theme.colors.primary
+                              : theme.colors.outlineVariant,
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+              )}
+
+              <Pressable
+                style={pinnedStyles.bannerMain}
+                onPress={() => handleOpenAnnouncement(activePinnedItem.kind)}
+              >
+                <View
+                  style={[
+                    pinnedStyles.iconBox,
+                    {
+                      backgroundColor:
+                        activePinnedItem.kind === "ASSIGNMENT"
+                          ? theme.colors.tertiaryContainer
+                          : theme.colors.primaryContainer,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      activePinnedItem.kind === "ASSIGNMENT"
+                        ? "document-text"
+                        : "megaphone"
+                    }
+                    size={16}
+                    color={
+                      activePinnedItem.kind === "ASSIGNMENT"
+                        ? theme.colors.onTertiaryContainer
+                        : theme.colors.onPrimaryContainer
+                    }
+                  />
+                </View>
+
+                <View style={pinnedStyles.textColumn}>
+                  <View style={pinnedStyles.labelRow}>
+                    <Ionicons
+                      name="pin"
+                      size={11}
+                      color={
+                        activePinnedItem.kind === "ASSIGNMENT"
+                          ? theme.colors.tertiary
+                          : theme.colors.primary
+                      }
+                    />
+                    <Text
+                      style={[
+                        pinnedStyles.labelText,
+                        {
+                          color:
+                            activePinnedItem.kind === "ASSIGNMENT"
+                              ? theme.colors.tertiary
+                              : theme.colors.primary,
+                        },
+                      ]}
+                    >
+                      {activePinnedItem.kind === "ASSIGNMENT"
+                        ? "Pinned Assignment"
+                        : "Pinned Notice"}
+                      {pinnedItems.length > 1
+                        ? ` (${(pinnedIndex % pinnedItems.length) + 1}/${
+                            pinnedItems.length
+                          })`
+                        : ""}
+                    </Text>
+                  </View>
+
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      pinnedStyles.titleText,
+                      { color: theme.colors.onSurface },
+                    ]}
+                  >
+                    {activePinnedItem.title}
+                    <Text
+                      style={[
+                        pinnedStyles.previewText,
+                        { color: theme.colors.onSurfaceVariant },
+                      ]}
+                    >
+                      {activePinnedItem.preview
+                        ? ` — ${activePinnedItem.preview}`
+                        : ""}
+                    </Text>
+                  </Text>
+                </View>
+              </Pressable>
+
+              {pinnedItems.length > 1 && (
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    setPinnedIndex((prev) => (prev + 1) % pinnedItems.length)
+                  }
+                  style={pinnedStyles.actionIconBtn}
+                >
+                  <Ionicons
+                    name="chevron-down"
+                    size={18}
+                    color={theme.colors.onSurfaceVariant}
+                  />
+                </Pressable>
+              )}
+
+              <Pressable
+                hitSlop={8}
+                onPress={() => setPinnedDismissed(true)}
+                style={pinnedStyles.actionIconBtn}
+              >
+                <Ionicons
+                  name="close"
+                  size={18}
+                  color={theme.colors.onSurfaceVariant}
+                />
+              </Pressable>
+            </View>
+          )}
+
           {attachmentMenuVisible && (
             <AttachmentMenu
               styles={styles}
@@ -613,17 +977,8 @@ export default function ChatPage() {
           <FlatList
             ref={flatListRef}
             data={messages}
-            keyExtractor={(item, index) => String(item.message_id ?? index)}
-            renderItem={({ item, index }) => (
-              <MessageBubble
-                message={item}
-                currentUserId={currentUserId}
-                theme={theme}
-                styles={styles}
-                onLongPress={handleMessageLongPress}
-                isLastMessage={index === messages.length - 1}
-              />
-            )}
+            keyExtractor={keyExtractor}
+            renderItem={renderMessageItem}
             contentContainerStyle={styles.messageList}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -681,8 +1036,82 @@ export default function ChatPage() {
             sending={sending}
             uploading={uploading}
           />
-        </ImageBackground>
+        </View>
       </KeyboardAvoidingView>
+
+      <MediaViewerModal
+        visible={viewerVisible}
+        mediaUrl={activeMedia.url}
+        resolvedUri={activeMedia.resolvedUri}
+        mediaType={activeMedia.type}
+        fileName={activeMedia.name}
+        aspectRatio={activeMedia.aspectRatio}
+        onClose={() => setViewerVisible(false)}
+      />
     </View>
   );
 }
+
+const pinnedStyles = StyleSheet.create({
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    zIndex: 15,
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+  },
+  indicatorColumn: {
+    justifyContent: "center",
+    gap: 3,
+    marginRight: 8,
+  },
+  indicatorPill: {
+    width: 3,
+    height: 9,
+    borderRadius: 2,
+  },
+  bannerMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  iconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  textColumn: {
+    flex: 1,
+  },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  labelText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  titleText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    marginTop: 1,
+  },
+  previewText: {
+    fontSize: 13,
+    fontWeight: "400",
+  },
+  actionIconBtn: {
+    padding: 5,
+    marginLeft: 2,
+  },
+});

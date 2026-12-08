@@ -47,6 +47,7 @@ export default function ChatInfoPage() {
   const [members, setMembers] = useState([]);
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
+  const [isChatMuted, setIsChatMuted] = useState(false);
 
   // Notices & Assignments State
   const [notices, setNotices] = useState([]);
@@ -171,7 +172,11 @@ export default function ChatInfoPage() {
         }
       }
 
-      await Promise.all([fetchNotices(token), fetchAssignments(token)]);
+      await Promise.all([
+        fetchNotices(token),
+        fetchAssignments(token),
+        fetchMuteStatus(token),
+      ]);
     } catch (err) {
       setError(err.message || "Failed to load chat information.");
     } finally {
@@ -216,6 +221,71 @@ export default function ChatInfoPage() {
       console.error("Fetch assignments error:", err);
     }
   }
+
+  async function fetchMuteStatus(tokenOverride) {
+    try {
+      const storedSession = await getItem("user_session");
+      const token = tokenOverride || JSON.parse(storedSession)?.token;
+      const res = await fetch(`${API_URL}/api/notifications/mute/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setIsChatMuted(Boolean(data.isMuted));
+      }
+    } catch (err) {
+      console.error("Fetch mute status error:", err);
+    }
+  }
+
+  const handleMuteOptions = () => {
+    const applyMute = async (muteOption) => {
+      try {
+        const storedSession = await getItem("user_session");
+        const token = JSON.parse(storedSession)?.token;
+        const res = await fetch(`${API_URL}/api/notifications/mute`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ chatId: Number(id), muteOption }),
+        });
+        if (res.ok) {
+          setIsChatMuted(muteOption !== "unmute");
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          Alert.alert(
+            "Error",
+            errData.error || "Could not update mute settings.",
+          );
+        }
+      } catch {
+        Alert.alert("Error", "Could not update mute settings.");
+      }
+    };
+
+    if (isChatMuted) {
+      Alert.alert(
+        "Notifications Muted",
+        "Unmute notifications for this chat?",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Unmute", onPress: () => applyMute("unmute") },
+        ],
+      );
+      return;
+    }
+
+    Alert.alert("Mute Notifications", "Choose mute duration:", [
+      { text: "15 Minutes", onPress: () => applyMute("15m") },
+      { text: "1 Hour", onPress: () => applyMute("1h") },
+      { text: "2 Hours", onPress: () => applyMute("2h") },
+      { text: "6 Hours", onPress: () => applyMute("6h") },
+      { text: "Until I turn it back on", onPress: () => applyMute("off") },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
 
   const pickFileToList = async (setter) => {
     try {
@@ -1160,23 +1230,30 @@ export default function ChatInfoPage() {
           elevation={1}
           style={[styles.card, { backgroundColor: colors.surface }]}
         >
-          <Pressable
-            style={styles.actionRow}
-            onPress={() =>
-              Alert.alert(
-                "Notifications",
-                "Notification settings will be connected later.",
-              )
-            }
-          >
+          <Pressable style={styles.actionRow} onPress={handleMuteOptions}>
             <Ionicons
-              name="notifications-outline"
+              name={
+                isChatMuted
+                  ? "notifications-off-outline"
+                  : "notifications-outline"
+              }
               size={24}
               color={colors.primary}
             />
-            <Text style={[styles.actionText, { color: colors.onSurface }]}>
-              Notifications
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16, color: colors.onSurface }}>
+                Notifications
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: colors.onSurfaceVariant,
+                  marginTop: 2,
+                }}
+              >
+                {isChatMuted ? "Muted" : "On"}
+              </Text>
+            </View>
             <Ionicons
               name="chevron-forward"
               size={20}

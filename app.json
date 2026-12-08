@@ -50,10 +50,15 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {},
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
       "eas": {
-        "projectId": "48057f0e-ea68-4591-a5cf-ec54bbcbe9b2"
+        "projectId": "44452189-2b7b-43ce-94ed-ba5ea4965ff6"
       }
-    }
+    },
+    "owner": "villaincause"
   }
 }

@@ -14,68 +14,88 @@ let lastRegisteredKey = null;
 
 // Only configure native notification handler on iOS and Android
 if (Platform.OS !== "web") {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => {
-      const isForeground = AppState.currentState === "active";
-      if (isForeground) {
-        return {
-          shouldShowAlert: false,
-          shouldShowBanner: false,
-          shouldShowList: false,
-          shouldPlaySound: false,
-          shouldSetBadge: false,
-        };
-      }
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => {
+        const isForeground = AppState.currentState === "active";
+        if (isForeground) {
+          return {
+            shouldShowAlert: false,
+            shouldShowBanner: false,
+            shouldShowList: false,
+            shouldPlaySound: false,
+            shouldSetBadge: false,
+          };
+        }
 
-      return {
-        shouldShowAlert: true,
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: true,
-        shouldSetBadge: true,
-      };
-    },
-  });
+        return {
+          shouldShowAlert: true,
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: true,
+          shouldSetBadge: true,
+        };
+      },
+    });
+  } catch (err) {
+    console.warn("[Notifications] Handler setup skipped:", err?.message);
+  }
 }
 
 export async function setupNotificationCategories() {
   if (Platform.OS === "web") return;
 
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("messages", {
-      name: "Messages & Reminders",
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 200, 150, 200],
-      lightColor: "#0084FF",
-      sound: "default",
-    });
+    try {
+      await Notifications.setNotificationChannelAsync("messages", {
+        name: "Messages & Reminders",
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 200, 150, 200],
+        lightColor: "#0084FF",
+        sound: "default",
+      });
+    } catch (channelErr) {
+      console.warn(
+        "[Notifications] Android channel setup skipped:",
+        channelErr?.message,
+      );
+    }
   }
 
-  await Notifications.setNotificationCategoryAsync(MESSAGE_CATEGORY_ID, [
-    {
-      identifier: ACTION_REPLY,
-      buttonTitle: "Reply",
-      textInput: {
-        submitButtonTitle: "Send",
-        placeholder: "Type a reply...",
+  try {
+    await Notifications.setNotificationCategoryAsync(MESSAGE_CATEGORY_ID, [
+      {
+        identifier: ACTION_REPLY,
+        buttonTitle: "Reply",
+        textInput: {
+          submitButtonTitle: "Send",
+          placeholder: "Type a reply...",
+        },
+        options: {
+          opensAppToForeground: false,
+        },
       },
-      options: {
-        opensAppToForeground: false,
+      {
+        identifier: ACTION_MUTE,
+        buttonTitle: "Mute",
+        options: {
+          opensAppToForeground: false,
+        },
       },
-    },
-    {
-      identifier: ACTION_MUTE,
-      buttonTitle: "Mute",
-      options: {
-        opensAppToForeground: false,
-      },
-    },
-  ]);
+    ]);
+  } catch (catErr) {
+    console.warn("[Notifications] Category setup skipped:", catErr?.message);
+  }
 }
 
 export async function registerForPushNotificationsAsync() {
   try {
     if (Platform.OS === "web" || !Device.isDevice) {
+      return null;
+    }
+
+    // Remote FCM push tokens on Android require a development/EAS build, not Expo Go
+    if (Platform.OS === "android" && Constants.appOwnership === "expo") {
       return null;
     }
 
@@ -143,7 +163,7 @@ export async function registerForPushNotificationsAsync() {
 
     return pushToken;
   } catch (err) {
-    console.warn("[Notifications] Push registration skipped:", err.message);
+    console.warn("[Notifications] Push registration skipped:", err?.message);
     return null;
   }
 }
@@ -210,6 +230,6 @@ export async function handleNotificationResponse(response, router) {
       }
     }
   } catch (err) {
-    console.warn("[Notifications] Action handler error:", err.message);
+    console.warn("[Notifications] Action handler error:", err?.message);
   }
 }

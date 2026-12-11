@@ -1,5 +1,5 @@
-import { Stack, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -8,124 +8,216 @@ import {
   Text,
   View,
 } from "react-native";
-import { useTheme } from "react-native-paper";
+import { Searchbar, useTheme } from "react-native-paper";
 
 import ChatRow from "../../../components/ChatRow";
 import { API_URL } from "../../../constants/API";
 import { defaultStyles } from "../../../constants/Styles";
+import {
+  getCachedChats,
+  hydrateChatCache,
+  setCachedChats,
+} from "../../../services/chatCacheService";
+import {
+  handleSessionExpired,
+  isJwtTokenExpired,
+  isTokenExpiredError,
+} from "../../../utils/authSession";
 import { getItem } from "../../../utils/storage";
 
 const SESSION_KEY = "user_session";
+const PAGE_SIZE = 20;
 
 export default function ChatIndex() {
   const { colors } = useTheme();
+  const router = useRouter();
 
-  const [chats, setChats] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getCachedChats();
+  const [chats, setChats] = useState(initialCached);
+  const [loading, setLoading] = useState(initialCached.length === 0);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState("");
 
-  const fetchChats = useCallback(async () => {
-    try {
-      setError("");
+  const offsetRef = useRef(initialCached.length);
+  const isFetchingRef = useRef(false);
+  const isFirstSearchMountRef = useRef(true);
 
-      if (!API_URL) {
-        throw new Error("API URL is not configured.");
-      }
-
-      // Retrieve the saved authentication session.
-      const sessionData = await getItem(SESSION_KEY);
-
-      if (!sessionData) {
-        throw new Error("Your session has expired. Please log in again.");
-      }
-
-      let session;
+  const fetchChatsPage = useCallback(
+    async ({ reset = false, query = "" } = {}) => {
+      if (isFetchingRef.current && !reset) return;
+      isFetchingRef.current = true;
 
       try {
-        session = JSON.parse(sessionData);
-      } catch {
-        throw new Error("Your saved session is invalid. Please log in again.");
-      }
+        setError("");
 
-      if (!session?.token) {
-        throw new Error("Authentication token is missing.");
-      }
+        if (!API_URL) {
+          throw new Error("API URL is not configured.");
+        }
 
-      // Fetch the logged-in user's conversations.
-      const response = await fetch(`${API_URL}/api/chats`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${session.token}`,
-          "Content-Type": "application/json",
-        },
+        const sessionData = await getItem(SESSION_KEY);
+        if (!sessionData) {
+          await handleSessionExpired(router);
+          return;
+        }
+
+        let session;
+        try {
+          session = JSON.parse(sessionData);
+        } catch {
+          await handleSessionExpired(router);
+          return;
+        }
+
+        if (!session?.token || isJwtTokenExpired(session.token)) {
+          await handleSessionExpired(router);
+          return;
+        }
+
+        const currentOffset = reset ? 0 : offsetRef.current;
+        const params = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String(currentOffset),
+        });
+        if (query.trim()) {
+          params.set("search", query.trim());
+        }
+
+        const response = await fetch(
+          `${API_URL}/api/chats?${params.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${session.token}`,
+              "Content-Type": "application/json",
+            },
+          },
+        );
+
+        const responseText = await response.text();
+        let data = {};
+        try {
+          data = responseText ? JSON.parse(responseText) : {};
+        } catch {}
+
+        const apiErrorMessage = data.error || data.message || "";
+
+        if (!response.ok) {
+          if (isTokenExpiredError(response.status, apiErrorMessage)) {
+            await handleSessionExpired(router);
+            return;
+          }
+          throw new Error(
+            apiErrorMessage ||
+              `Failed to fetch conversations. HTTP ${response.status}`,
+          );
+        }
+
+        if (!Array.isArray(data.chats)) {
+          throw new Error(
+            "The server returned an invalid conversations response.",
+          );
+        }
+
+        const incoming = data.chats;
+        setHasMore(
+          data.hasMore !== undefined
+            ? Boolean(data.hasMore)
+            : incoming.length >= PAGE_SIZE,
+        );
+
+        if (reset) {
+          offsetRef.current = incoming.length;
+          setChats(incoming);
+          if (!query.trim()) {
+            setCachedChats(incoming);
+          }
+        } else {
+          setChats((prev) => {
+            const seen = new Set(
+              prev.map((c) => String(c.CHAT_ID ?? c.chat_id)),
+            );
+            const uniqueNew = incoming.filter(
+              (c) => !seen.has(String(c.CHAT_ID ?? c.chat_id)),
+            );
+            const combined = [...prev, ...uniqueNew];
+            offsetRef.current = combined.length;
+            return combined;
+          });
+        }
+      } catch (err) {
+        if (isTokenExpiredError(null, err?.message)) {
+          await handleSessionExpired(router);
+          return;
+        }
+        console.warn("Fetch chats warning:", err.message);
+        setError(err.message || "Something went wrong.");
+      } finally {
+        isFetchingRef.current = false;
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    if (getCachedChats().length === 0) {
+      hydrateChatCache().then(() => {
+        const hydrated = getCachedChats();
+        if (hydrated.length > 0) {
+          setChats(hydrated);
+          offsetRef.current = hydrated.length;
+          setLoading(false);
+        }
       });
-
-      const responseText = await response.text();
-
-      let data = {};
-
-      try {
-        data = responseText ? JSON.parse(responseText) : {};
-      } catch {
-        console.error("Chats API returned invalid JSON.");
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          data.error ||
-            data.message ||
-            `Failed to fetch conversations. HTTP ${response.status}`,
-        );
-      }
-
-      if (!Array.isArray(data.chats)) {
-        throw new Error(
-          "The server returned an invalid conversations response.",
-        );
-      }
-
-      setChats(data.chats);
-    } catch (err) {
-      console.error("Fetch chats error:", err);
-      setError(err.message || "Something went wrong.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
-  // Fetch chats whenever the screen becomes active.
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
-      fetchChats();
-    }, [fetchChats]),
+      if (getCachedChats().length === 0 && chats.length === 0) {
+        setLoading(true);
+      }
+      fetchChatsPage({ reset: true, query: searchQuery });
+    }, [fetchChatsPage, searchQuery]),
   );
+
+  useEffect(() => {
+    if (isFirstSearchMountRef.current) {
+      isFirstSearchMountRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setLoading(true);
+      fetchChatsPage({ reset: true, query: searchQuery });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery, fetchChatsPage]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchChats();
-  }, [fetchChats]);
+    fetchChatsPage({ reset: true, query: searchQuery });
+  }, [fetchChatsPage, searchQuery]);
 
-  const renderItem = ({ item }) => {
-    return <ChatRow chat={item} />;
-  };
+  const onLoadMore = useCallback(() => {
+    if (loading || refreshing || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    fetchChatsPage({ reset: false, query: searchQuery });
+  }, [loading, refreshing, loadingMore, hasMore, fetchChatsPage, searchQuery]);
+
+  const renderItem = ({ item }) => <ChatRow chat={item} />;
 
   const renderEmpty = () => {
-    if (loading) {
-      return null;
-    }
+    if (loading) return null;
 
     if (error) {
       return (
         <View style={styles.messageContainer}>
-          <Text
-            style={{
-              color: colors.error,
-              textAlign: "center",
-            }}
-          >
+          <Text style={{ color: colors.error, textAlign: "center" }}>
             {error}
           </Text>
         </View>
@@ -135,30 +227,36 @@ export default function ChatIndex() {
     return (
       <View style={styles.messageContainer}>
         <Text style={{ color: colors.onSurfaceVariant }}>
-          No conversations yet.
+          {searchQuery.trim()
+            ? "No matching conversations."
+            : "No conversations yet."}
         </Text>
       </View>
     );
   };
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.background,
-        },
-      ]}
-    >
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Stack.Screen
         options={{
           title: "Chats",
-          headerStyle: {
-            backgroundColor: colors.background,
-          },
+          headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onSurface,
         }}
       />
+
+      <View style={styles.searchContainer}>
+        <Searchbar
+          placeholder="Search chats..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          style={[
+            styles.searchbar,
+            { backgroundColor: colors.surfaceVariant },
+          ]}
+          inputStyle={styles.searchInput}
+        />
+      </View>
 
       {loading && chats.length === 0 ? (
         <View style={styles.loadingContainer}>
@@ -175,17 +273,13 @@ export default function ChatIndex() {
             <View
               style={[
                 defaultStyles.separator,
-                {
-                  marginLeft: 90,
-                  backgroundColor: colors.border,
-                },
+                { marginLeft: 90, backgroundColor: colors.border },
               ]}
             />
           )}
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingBottom: 40,
-          }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}
+          onEndReached={onLoadMore}
+          onEndReachedThreshold={0.3}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -193,6 +287,15 @@ export default function ChatIndex() {
               tintColor={colors.primary}
               colors={[colors.primary]}
             />
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator
+                size="small"
+                color={colors.primary}
+                style={{ paddingVertical: 16 }}
+              />
+            ) : null
           }
           ListEmptyComponent={renderEmpty}
         />
@@ -204,6 +307,20 @@ export default function ChatIndex() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  searchContainer: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 6,
+  },
+  searchbar: {
+    height: 42,
+    borderRadius: 12,
+    elevation: 0,
+  },
+  searchInput: {
+    minHeight: 42,
+    fontSize: 15,
   },
   loadingContainer: {
     flex: 1,

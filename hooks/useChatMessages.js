@@ -1,20 +1,58 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
-import { createMessage, fetchChatMessages } from "../services/chatService";
+import { API_URL } from "../constants/API";
+import {
+  getCachedRawMessages,
+  hydrateChatCache,
+  mergeRawChatMessages,
+  prepareMediaBatch,
+} from "../services/chatCacheService";
+import { createMessage } from "../services/chatService";
 import { uploadToCloudinary } from "../services/mediaService";
 import { getSocket } from "../services/socket";
+import {
+  handleSessionExpired,
+  isTokenExpiredError,
+} from "../utils/authSession";
 import { normalizeMessage } from "../utils/messageUtils";
 
+const INITIAL_BATCH_LIMIT = 25;
+const OLDER_PAGE_LIMIT = 20;
+
+function getInitialWindow(cachedEntry) {
+  if (!cachedEntry || !Array.isArray(cachedEntry.messages)) {
+    return { items: [], hasMore: true };
+  }
+  const latestSlice = cachedEntry.messages.slice(-INITIAL_BATCH_LIMIT);
+  const moreAvailable =
+    cachedEntry.messages.length > INITIAL_BATCH_LIMIT ||
+    Boolean(cachedEntry.hasMore);
+
+  return {
+    items: latestSlice.map(normalizeMessage),
+    hasMore: moreAvailable,
+  };
+}
+
 export function useChatMessages({ chatId, token, currentUserId }) {
-  const [messages, setMessages] = useState([]);
+  const initialCached = chatId ? getCachedRawMessages(chatId) : null;
+  const initialWindow = getInitialWindow(initialCached);
+
+  const [messages, setMessages] = useState(initialWindow.items);
   const [text, setText] = useState("");
   const [replyMessage, setReplyMessage] = useState(null);
   const [selectedAttachment, setSelectedAttachment] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialWindow.items.length === 0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [hasMore, setHasMore] = useState(initialWindow.hasMore);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const loadingOlderRef = useRef(false);
 
   const addMessageIfMissing = useCallback((message) => {
     setMessages((previousMessages) => {
@@ -30,17 +68,10 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     });
   }, []);
 
-  // ---------------------------------------------------------
-  // Mark a received message as DELIVERED
-  // ---------------------------------------------------------
-
   const markAsDelivered = useCallback(
     (message) => {
-      if (!message?.message_id || !chatId) {
-        return;
-      }
+      if (!message?.message_id || !chatId) return;
 
-      // Do not mark our own messages as delivered.
       if (
         currentUserId &&
         String(message.sender_id) === String(currentUserId)
@@ -49,43 +80,27 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       }
 
       const socket = getSocket();
-
-      if (!socket) {
-        console.log(
-          "[Chat] Socket unavailable - cannot mark message delivered",
-        );
-        return;
-      }
+      if (!socket) return;
 
       socket.emit("message_delivered", {
         messageId: message.message_id,
         chatId: Number(chatId),
       });
-
-      console.log(`[Chat] Message ${message.message_id} marked as delivered`);
     },
     [chatId, currentUserId],
   );
 
-  // ---------------------------------------------------------
-  // Add incoming real-time message
-  // ---------------------------------------------------------
-
   const addIncomingMessage = useCallback(
-    (message) => {
-      const normalizedMessage = normalizeMessage(message);
-
+    (rawMessage) => {
+      if (chatId) {
+        mergeRawChatMessages(chatId, [rawMessage]);
+      }
+      const normalizedMessage = normalizeMessage(rawMessage);
       addMessageIfMissing(normalizedMessage);
-
-      // Tell backend that this user's device received it.
       markAsDelivered(normalizedMessage);
     },
-    [addMessageIfMissing, markAsDelivered],
+    [chatId, addMessageIfMissing, markAsDelivered],
   );
-
-  // ---------------------------------------------------------
-  // Fetch messages
-  // ---------------------------------------------------------
 
   const fetchMessages = useCallback(async () => {
     if (!chatId || !token) return;
@@ -93,38 +108,179 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     try {
       setError("");
 
-      const data = await fetchChatMessages(chatId, token);
+      let cached = getCachedRawMessages(chatId);
+      if (!cached) {
+        await hydrateChatCache();
+        cached = getCachedRawMessages(chatId);
+      }
 
-      const fetchedMessages = Array.isArray(data.messages)
-        ? data.messages.map(normalizeMessage)
-        : [];
+      if (
+        cached &&
+        cached.messages.length > 0 &&
+        messagesRef.current.length === 0
+      ) {
+        const win = getInitialWindow(cached);
+        setMessages(win.items);
+        setHasMore(win.hasMore);
+        setLoading(false);
+      }
 
-      setMessages(fetchedMessages);
+      const currentItems = messagesRef.current;
+      const latestLoaded =
+        currentItems.length > 0
+          ? currentItems[currentItems.length - 1]
+          : cached?.messages?.[cached.messages.length - 1] || null;
+
+      const latestId = latestLoaded
+        ? Number(latestLoaded.message_id ?? latestLoaded.MESSAGE_ID)
+        : null;
+
+      const query = latestId
+        ? `afterId=${latestId}&limit=${INITIAL_BATCH_LIMIT}`
+        : `limit=${INITIAL_BATCH_LIMIT}`;
+
+      const response = await fetch(
+        `${API_URL}/api/messages/${chatId}?${query}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+        },
+      );
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (isTokenExpiredError(response.status, data.error)) {
+          await handleSessionExpired();
+          return;
+        }
+        throw new Error(data.error || "Unable to load messages.");
+      }
+
+      const rawFetched = Array.isArray(data.messages) ? data.messages : [];
+
+      if (latestId) {
+        if (rawFetched.length > 0) {
+          await prepareMediaBatch(rawFetched, 800);
+          mergeRawChatMessages(chatId, rawFetched);
+          const normalizedDelta = rawFetched.map(normalizeMessage);
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => String(m.message_id)));
+            const unique = normalizedDelta.filter(
+              (m) => !seen.has(String(m.message_id)),
+            );
+            return unique.length > 0 ? [...prev, ...unique] : prev;
+          });
+        }
+      } else {
+        await prepareMediaBatch(rawFetched, 1200);
+        const updatedCache = mergeRawChatMessages(chatId, rawFetched, {
+          hasMore: data.hasMore ?? rawFetched.length >= INITIAL_BATCH_LIMIT,
+        });
+        const win = getInitialWindow(updatedCache);
+        setMessages(win.items);
+        setHasMore(win.hasMore);
+      }
     } catch (err) {
+      if (isTokenExpiredError(null, err?.message)) {
+        await handleSessionExpired();
+        return;
+      }
       setError(err.message || "Unable to load messages.");
     } finally {
       setLoading(false);
     }
   }, [chatId, token]);
 
-  useEffect(() => {
-    fetchMessages();
-  }, [fetchMessages]);
+  const loadOlderMessages = useCallback(async () => {
+    if (
+      !chatId ||
+      !token ||
+      loading ||
+      loadingOlderRef.current ||
+      !hasMore ||
+      messagesRef.current.length === 0
+    ) {
+      return;
+    }
 
-  // ---------------------------------------------------------
-  // Send text message
-  // ---------------------------------------------------------
+    const oldestItem = messagesRef.current[0];
+    const oldestId = Number(oldestItem?.message_id ?? oldestItem?.MESSAGE_ID);
+    if (!oldestId) return;
+
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/messages/${chatId}?limit=${OLDER_PAGE_LIMIT}&beforeId=${oldestId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+        },
+      );
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (isTokenExpiredError(response.status, data.error)) {
+          await handleSessionExpired();
+        }
+        return;
+      }
+
+      const rawOlder = Array.isArray(data.messages) ? data.messages : [];
+      const moreAvailable =
+        data.hasMore !== undefined
+          ? Boolean(data.hasMore)
+          : rawOlder.length >= OLDER_PAGE_LIMIT;
+
+      if (rawOlder.length > 0) {
+        await prepareMediaBatch(rawOlder, 1000);
+        mergeRawChatMessages(chatId, rawOlder, { hasMore: moreAvailable });
+
+        const normalizedOlder = rawOlder.map(normalizeMessage);
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => String(m.message_id)));
+          const uniqueOlder = normalizedOlder.filter(
+            (m) => !seen.has(String(m.message_id)),
+          );
+          return uniqueOlder.length > 0 ? [...uniqueOlder, ...prev] : prev;
+        });
+      }
+
+      setHasMore(moreAvailable);
+    } catch (err) {
+      console.warn("[Chat] Older messages load skipped:", err.message);
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [chatId, token, loading, hasMore]);
+
+  useEffect(() => {
+    const cached = chatId ? getCachedRawMessages(chatId) : null;
+    if (cached && cached.messages.length > 0) {
+      const win = getInitialWindow(cached);
+      setMessages(win.items);
+      setHasMore(win.hasMore);
+      setLoading(false);
+    } else {
+      setMessages([]);
+      setHasMore(true);
+      setLoading(true);
+    }
+    fetchMessages();
+  }, [chatId, fetchMessages]);
 
   const sendMessage = async () => {
     const trimmedText = text.trim();
-
-    if (!trimmedText || sending) {
-      return false;
-    }
+    if (!trimmedText || sending) return false;
 
     if (!chatId || !token) {
       Alert.alert("Unable to send", "Your chat session is not ready.");
-
       return false;
     }
 
@@ -141,8 +297,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       });
 
       const payload = data.data || {};
-
-      const newMessage = normalizeMessage({
+      const rawMessage = {
         MESSAGE_ID: payload.MESSAGE_ID,
         CHAT_ID: payload.CHAT_ID ?? Number(chatId),
         SENDER_ID: payload.SENDER_ID ?? currentUserId,
@@ -153,35 +308,31 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
         REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
         ATTACHMENTS: payload.ATTACHMENTS ?? [],
-      });
+      };
 
-      addMessageIfMissing(newMessage);
+      mergeRawChatMessages(chatId, [rawMessage]);
+      addMessageIfMissing(normalizeMessage(rawMessage));
 
       setText("");
       setReplyMessage(null);
-
       return true;
     } catch (err) {
+      if (isTokenExpiredError(null, err?.message)) {
+        await handleSessionExpired();
+        return false;
+      }
       Alert.alert("Message not sent", err.message || "Please try again.");
-
       return false;
     } finally {
       setSending(false);
     }
   };
 
-  // ---------------------------------------------------------
-  // Send attachment
-  // ---------------------------------------------------------
-
   const sendAttachment = async () => {
-    if (!selectedAttachment || sending || uploading) {
-      return false;
-    }
+    if (!selectedAttachment || sending || uploading) return false;
 
     if (!chatId || !token) {
       Alert.alert("Unable to send", "Your chat session is not ready.");
-
       return false;
     }
 
@@ -219,11 +370,8 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         fileName:
           selectedAttachment.name ||
           (isVideoUpload ? "video.mp4" : "attachment"),
-
         url: cloudinaryResult.secure_url,
-
         fileType: resolvedMimeType,
-
         fileSize: selectedAttachment.size || cloudinaryResult.bytes || 0,
       };
 
@@ -243,8 +391,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       });
 
       const payload = data.data || {};
-
-      const newMessage = normalizeMessage({
+      const rawMessage = {
         MESSAGE_ID: payload.MESSAGE_ID,
         CHAT_ID: payload.CHAT_ID ?? Number(chatId),
         SENDER_ID: payload.SENDER_ID ?? currentUserId,
@@ -255,20 +402,23 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
         REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
         ATTACHMENTS: payload.ATTACHMENTS ?? [attachmentData],
-      });
+      };
 
-      addMessageIfMissing(newMessage);
+      await prepareMediaBatch([rawMessage], 800);
+      mergeRawChatMessages(chatId, [rawMessage]);
+      addMessageIfMissing(normalizeMessage(rawMessage));
 
       setSelectedAttachment(null);
       setText("");
       setReplyMessage(null);
-
       return true;
     } catch (err) {
-      console.error("Attachment send error:", err);
-
+      if (isTokenExpiredError(null, err?.message)) {
+        await handleSessionExpired();
+        return false;
+      }
+      console.warn("Attachment send warning:", err.message);
       Alert.alert("Attachment not sent", err.message || "Please try again.");
-
       return false;
     } finally {
       setUploading(false);
@@ -278,6 +428,9 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   return {
     messages,
     loading,
+    loadingOlder,
+    hasMore,
+    loadOlderMessages,
     error,
     setError,
     fetchMessages,

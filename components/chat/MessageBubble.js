@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system";
+import { Image as ExpoImage } from "expo-image";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
+  Image as RNImage,
   Platform,
   Pressable,
   StyleSheet,
@@ -12,11 +13,13 @@ import {
   View,
 } from "react-native";
 
+import {
+  getCachedAspectRatio,
+  setCachedAspectRatio,
+} from "../../services/chatCacheService";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
 import { formatMessageTime } from "../../utils/messageUtils";
 
-// Session-wide caches keyed by original media URL so each file keeps its own dimensions & local path
-const aspectRatioCache = new Map();
 const localVideoCache = new Map();
 
 const MAX_MEDIA_WIDTH = 240;
@@ -288,17 +291,20 @@ function MediaAttachmentView({
   const initialRatio = useMemo(() => {
     if (initialWidth && initialHeight && Number(initialHeight) > 0) {
       const r = Number(initialWidth) / Number(initialHeight);
-      aspectRatioCache.set(cacheKey, r);
+      setCachedAspectRatio(cacheKey, r);
       return r;
     }
-    if (aspectRatioCache.has(cacheKey)) {
-      return aspectRatioCache.get(cacheKey);
+    const cachedRatio = getCachedAspectRatio(cacheKey);
+    if (cachedRatio) {
+      return cachedRatio;
     }
     return isVideo ? 9 / 16 : 4 / 3;
   }, [cacheKey, initialWidth, initialHeight, isVideo]);
 
   const [aspectRatio, setAspectRatio] = useState(initialRatio);
-  const [isLoaded, setIsLoaded] = useState(aspectRatioCache.has(cacheKey));
+  const [isLoaded, setIsLoaded] = useState(
+    Boolean(getCachedAspectRatio(cacheKey)),
+  );
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
 
   const remoteVideoUrl = isVideo
@@ -325,18 +331,19 @@ function MediaAttachmentView({
   useEffect(() => {
     if (!displayUri) return;
 
-    if (aspectRatioCache.has(cacheKey)) {
-      setAspectRatio(aspectRatioCache.get(cacheKey));
+    const cachedRatio = getCachedAspectRatio(cacheKey);
+    if (cachedRatio) {
+      setAspectRatio(cachedRatio);
       setIsLoaded(true);
       return;
     }
 
-    Image.getSize(
+    RNImage.getSize(
       String(displayUri),
       (w, h) => {
         if (w && h && isMountedRef.current) {
           const ratio = w / h;
-          aspectRatioCache.set(cacheKey, ratio);
+          setCachedAspectRatio(cacheKey, ratio);
           setAspectRatio(ratio);
           setIsLoaded(true);
         }
@@ -423,13 +430,15 @@ function MediaAttachmentView({
         ]}
       >
         {!thumbnailFailed ? (
-          <Image
+          <ExpoImage
             source={{ uri: String(displayUri) }}
             style={[
               styles.chatAttachmentImageDynamic,
               !isLoaded && styles.imageLoading,
             ]}
-            resizeMode="cover"
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={120}
             onLoadEnd={() => setIsLoaded(true)}
             onError={() => {
               setThumbnailFailed(true);
@@ -582,7 +591,6 @@ function MessageBubble({
     [messageType, message.content],
   );
 
-  // High-visibility full-width card for Notices & Assignments
   if (announcement) {
     const isAssignment = announcement.kind === "ASSIGNMENT";
     const accentColor = isAssignment
@@ -800,7 +808,12 @@ function MessageBubble({
         </Pressable>
 
         {isMine && isLastMessage && (
-          <Text style={[styles.messageStatusText, { alignSelf: "flex-end", marginRight: 12 }]}>
+          <Text
+            style={[
+              styles.messageStatusText,
+              { alignSelf: "flex-end", marginRight: 12 },
+            ]}
+          >
             {statusLabels[messageStatus] || "Sent"}
           </Text>
         )}

@@ -6,11 +6,34 @@ import { Platform, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 
 import InAppNotificationBanner from "../components/InAppNotificationBanner";
+import { preloadTopChatsAndMedia } from "../services/chatCacheService";
 import {
   handleNotificationResponse,
   registerForPushNotificationsAsync,
   setupNotificationCategories,
 } from "../services/notificationService";
+import {
+  clearStoredSession,
+  isJwtTokenExpired,
+  onSessionExpired,
+} from "../utils/authSession";
+import { getItem } from "../utils/storage";
+
+const PROTECTED_PREFIXES = [
+  "/chats",
+  "/contacts",
+  "/calls",
+  "/settings",
+  "/profile",
+  "/(tabs)",
+];
+
+function isProtectedPath(pathname) {
+  if (!pathname) return false;
+  return PROTECTED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -21,15 +44,23 @@ export default function RootLayout() {
   const theme = isDark ? MD3DarkTheme : MD3LightTheme;
 
   useEffect(() => {
+    return onSessionExpired(() => {
+      router.replace("/welcome");
+    });
+  }, [router]);
+
+  useEffect(() => {
     if (Platform.OS === "web") return;
 
-    setupNotificationCategories();
+    setupNotificationCategories().catch(() => {});
 
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) {
-        handleNotificationResponse(response, router);
-      }
-    });
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) {
+          handleNotificationResponse(response, router);
+        }
+      })
+      .catch(() => {});
 
     const subscription =
       Notifications.addNotificationResponseReceivedListener((response) => {
@@ -42,9 +73,40 @@ export default function RootLayout() {
   }, [router]);
 
   useEffect(() => {
-    if (Platform.OS === "web") return;
-    registerForPushNotificationsAsync();
-  }, [pathname]);
+    let active = true;
+
+    const verifySessionAndPreload = async () => {
+      const rawSession = await getItem("user_session").catch(() => null);
+      let token = null;
+      try {
+        token = rawSession ? JSON.parse(rawSession)?.token : null;
+      } catch {
+        token = null;
+      }
+
+      if (!token || isJwtTokenExpired(token)) {
+        if (rawSession) {
+          await clearStoredSession();
+        }
+        if (active && isProtectedPath(pathname)) {
+          router.replace("/welcome");
+        }
+        return;
+      }
+
+      preloadTopChatsAndMedia();
+
+      if (Platform.OS !== "web") {
+        registerForPushNotificationsAsync().catch(() => {});
+      }
+    };
+
+    verifySessionAndPreload();
+
+    return () => {
+      active = false;
+    };
+  }, [pathname, router]);
 
   return (
     <PaperProvider theme={theme}>

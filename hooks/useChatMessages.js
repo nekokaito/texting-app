@@ -42,6 +42,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   const [messages, setMessages] = useState(initialWindow.items);
   const [text, setText] = useState("");
   const [replyMessage, setReplyMessage] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
   const [selectedAttachment, setSelectedAttachment] = useState(null);
   const [loading, setLoading] = useState(initialWindow.items.length === 0);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -261,6 +262,11 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   }, [chatId, token, loading, hasMore]);
 
   useEffect(() => {
+    setEditingMessage(null);
+    setReplyMessage(null);
+    setSelectedAttachment(null);
+    setText("");
+
     const cached = chatId ? getCachedRawMessages(chatId) : null;
     if (cached && cached.messages.length > 0) {
       const win = getInitialWindow(cached);
@@ -275,7 +281,389 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     fetchMessages();
   }, [chatId, fetchMessages]);
 
+  const startEditingMessage = useCallback((message) => {
+    if (!message) return;
+    setReplyMessage(null);
+    setSelectedAttachment(null);
+    setEditingMessage(message);
+    setText(String(message.content || ""));
+  }, []);
+
+  const cancelEditingMessage = useCallback(() => {
+    setEditingMessage(null);
+    setText("");
+  }, []);
+
+  const saveEditedMessage = async () => {
+    if (!editingMessage || sending) return false;
+
+    const trimmedText = text.trim();
+    if (!trimmedText) {
+      Alert.alert("Empty message", "Edited message cannot be empty.");
+      return false;
+    }
+
+    if (!chatId || !token) {
+      Alert.alert("Unable to edit", "Your chat session is not ready.");
+      return false;
+    }
+
+    if (trimmedText === String(editingMessage.content || "").trim()) {
+      cancelEditingMessage();
+      return true;
+    }
+
+    setSending(true);
+    setError("");
+
+    try {
+      const targetId = editingMessage.message_id;
+      const bodyPayload = JSON.stringify({
+        messageText: trimmedText,
+        text: trimmedText,
+        content: trimmedText,
+      });
+
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+
+      let response = await fetch(`${API_URL}/api/messages/${targetId}`, {
+        method: "PUT",
+        headers,
+        body: bodyPayload,
+      });
+
+      if (response.status === 404 || response.status === 405) {
+        response = await fetch(`${API_URL}/api/messages/${targetId}`, {
+          method: "PATCH",
+          headers,
+          body: bodyPayload,
+        });
+      }
+
+      if (response.status === 404 || response.status === 405) {
+        response = await fetch(`${API_URL}/api/messages/${targetId}/edit`, {
+          method: "PUT",
+          headers,
+          body: bodyPayload,
+        });
+      }
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (isTokenExpiredError(response.status, data.error)) {
+          await handleSessionExpired();
+          return false;
+        }
+        throw new Error(data.error || "Unable to edit message.");
+      }
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.message_id) === String(targetId)
+            ? { ...m, content: trimmedText, is_edited: true }
+            : m,
+        ),
+      );
+
+      mergeRawChatMessages(chatId, [
+        {
+          MESSAGE_ID: targetId,
+          CHAT_ID: Number(chatId),
+          MESSAGE_TEXT: trimmedText,
+          IS_EDITED: "Y",
+        },
+      ]);
+
+      setEditingMessage(null);
+      setText("");
+      return true;
+    } catch (err) {
+      Alert.alert("Edit failed", err.message || "Could not save changes.");
+      return false;
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const toggleStarMessage = useCallback(
+    async (message) => {
+      if (!message?.message_id || !token) return;
+
+      const targetId = message.message_id;
+      const previousStarred = Boolean(message.is_starred);
+      const optimisticStarred = !previousStarred;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.message_id) === String(targetId)
+            ? { ...m, is_starred: optimisticStarred }
+            : m,
+        ),
+      );
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/messages/${targetId}/star`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+          },
+        );
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (isTokenExpiredError(response.status, data.error)) {
+            await handleSessionExpired();
+            return;
+          }
+          throw new Error(data.error || "Could not update star.");
+        }
+
+        const confirmedStarred =
+          data.starred !== undefined
+            ? Boolean(data.starred)
+            : optimisticStarred;
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            String(m.message_id) === String(targetId)
+              ? { ...m, is_starred: confirmedStarred }
+              : m,
+          ),
+        );
+
+        if (chatId) {
+          mergeRawChatMessages(chatId, [
+            {
+              MESSAGE_ID: targetId,
+              CHAT_ID: Number(chatId),
+              IS_STARRED: confirmedStarred ? "Y" : "N",
+            },
+          ]);
+        }
+      } catch (err) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            String(m.message_id) === String(targetId)
+              ? { ...m, is_starred: previousStarred }
+              : m,
+          ),
+        );
+        Alert.alert("Error", err.message || "Could not update star status.");
+      }
+    },
+    [chatId, token],
+  );
+
+  const forwardMessage = useCallback(
+    async (message, targetChatIds = []) => {
+      if (!message?.message_id || !token || targetChatIds.length === 0) return;
+
+      try {
+        const headers = {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        };
+
+        let response = await fetch(`${API_URL}/api/messages/forward`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            messageId: message.message_id,
+            targetChatIds,
+            chatIds: targetChatIds,
+          }),
+        });
+
+        if (response.status === 404) {
+          response = await fetch(
+            `${API_URL}/api/messages/${message.message_id}/forward`,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                targetChatIds,
+                chatIds: targetChatIds,
+              }),
+            },
+          );
+        }
+
+        if (response.status === 404) {
+          const normalizedAttachments = (message.attachments || []).map(
+            (att) => ({
+              fileName: att.FILE_NAME ?? att.fileName ?? "attachment",
+              url: att.URL ?? att.url,
+              fileType:
+                att.FILE_TYPE ?? att.fileType ?? "application/octet-stream",
+              fileSize: att.FILE_SIZE ?? att.fileSize ?? 0,
+            }),
+          );
+
+          for (const targetChatId of targetChatIds) {
+            await createMessage({
+              token,
+              chatId: targetChatId,
+              messageText: message.content || null,
+              messageType: message.message_type || "TEXT",
+              attachments: normalizedAttachments,
+              isForwarded: true,
+            });
+          }
+        } else {
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            if (isTokenExpiredError(response.status, data.error)) {
+              await handleSessionExpired();
+              return;
+            }
+            throw new Error(data.error || "Failed to forward message.");
+          }
+        }
+
+        if (targetChatIds.some((id) => String(id) === String(chatId))) {
+          await fetchMessages();
+        }
+      } catch (err) {
+        Alert.alert(
+          "Forward Failed",
+          err.message || "Could not forward message.",
+        );
+      }
+    },
+    [chatId, token, fetchMessages],
+  );
+
+  const applyDeletedMessageLocally = useCallback(
+    (targetId, mode = "me") => {
+      if (!targetId) return;
+
+      if (mode === "me") {
+        setMessages((prev) =>
+          prev.filter((m) => String(m.message_id) !== String(targetId)),
+        );
+
+        if (chatId) {
+          try {
+            const cached = getCachedRawMessages(chatId);
+            if (cached && Array.isArray(cached.messages)) {
+              cached.messages = cached.messages.filter(
+                (m) =>
+                  String(m.MESSAGE_ID ?? m.message_id) !== String(targetId),
+              );
+            }
+          } catch {}
+        }
+        return;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.message_id) === String(targetId)
+            ? {
+                ...m,
+                content: "",
+                message_type: "TEXT",
+                attachments: [],
+                is_deleted: true,
+                deleted_for_all: true,
+                is_starred: false,
+              }
+            : m,
+        ),
+      );
+
+      if (chatId) {
+        mergeRawChatMessages(chatId, [
+          {
+            MESSAGE_ID: Number(targetId),
+            CHAT_ID: Number(chatId),
+            MESSAGE_TEXT: null,
+            MESSAGE_TYPE: "TEXT",
+            DELETED_FOR_ALL: "Y",
+            IS_STARRED: "N",
+            ATTACHMENTS: [],
+          },
+        ]);
+      }
+    },
+    [chatId],
+  );
+
+  const deleteMessage = useCallback(
+    async (message, mode = "me") => {
+      if (!message?.message_id || !token) return false;
+
+      const targetId = message.message_id;
+
+      try {
+        const response = await fetch(
+          `${API_URL}/api/messages/${targetId}?mode=${encodeURIComponent(mode)}`,
+          {
+            method: "DELETE",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ mode }),
+          },
+        );
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (isTokenExpiredError(response.status, data.error)) {
+            await handleSessionExpired();
+            return false;
+          }
+          throw new Error(data.error || "Unable to delete message.");
+        }
+
+        if (
+          editingMessage &&
+          String(editingMessage.message_id) === String(targetId)
+        ) {
+          cancelEditingMessage();
+        }
+        if (
+          replyMessage &&
+          String(replyMessage.message_id) === String(targetId)
+        ) {
+          setReplyMessage(null);
+        }
+
+        applyDeletedMessageLocally(targetId, mode);
+        return true;
+      } catch (err) {
+        Alert.alert(
+          "Delete Failed",
+          err.message || "Could not delete message.",
+        );
+        return false;
+      }
+    },
+    [
+      token,
+      editingMessage,
+      cancelEditingMessage,
+      replyMessage,
+      applyDeletedMessageLocally,
+    ],
+  );
+
   const sendMessage = async () => {
+    if (editingMessage) {
+      return saveEditedMessage();
+    }
+
     const trimmedText = text.trim();
     if (!trimmedText || sending) return false;
 
@@ -307,6 +695,10 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         MESSAGE_TYPE: payload.MESSAGE_TYPE ?? "TEXT",
         SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
         REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
+        IS_FORWARDED: payload.IS_FORWARDED ?? "N",
+        IS_EDITED: payload.IS_EDITED ?? "N",
+        IS_STARRED: payload.IS_STARRED ?? "N",
+        DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
         ATTACHMENTS: payload.ATTACHMENTS ?? [],
       };
 
@@ -401,6 +793,10 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         MESSAGE_TYPE: payload.MESSAGE_TYPE ?? messageType,
         SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
         REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
+        IS_FORWARDED: payload.IS_FORWARDED ?? "N",
+        IS_EDITED: payload.IS_EDITED ?? "N",
+        IS_STARRED: payload.IS_STARRED ?? "N",
+        DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
         ATTACHMENTS: payload.ATTACHMENTS ?? [attachmentData],
       };
 
@@ -440,6 +836,14 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     uploading,
     replyMessage,
     setReplyMessage,
+    editingMessage,
+    startEditingMessage,
+    cancelEditingMessage,
+    saveEditedMessage,
+    toggleStarMessage,
+    forwardMessage,
+    deleteMessage,
+    applyDeletedMessageLocally,
     selectedAttachment,
     setSelectedAttachment,
     text,

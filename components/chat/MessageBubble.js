@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system";
 import { Image as ExpoImage } from "expo-image";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   Image as RNImage,
   Platform,
   Pressable,
@@ -33,6 +35,77 @@ const IMAGE_EXT_REGEX =
   /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 const DOCUMENT_EXT_REGEX =
   /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
+
+const URL_SPLIT_REGEX = /((?:https?:\/\/|www\.)[^\s<>"'`]+)/gi;
+const TRAILING_PUNCTUATION_REGEX = /[.,!?;:\]]+$/;
+
+function stripTrailingPunctuation(rawCandidate) {
+  let clean = rawCandidate.replace(TRAILING_PUNCTUATION_REGEX, "");
+
+  while (clean.endsWith(")")) {
+    const openCount = (clean.match(/\(/g) || []).length;
+    const closeCount = (clean.match(/\)/g) || []).length;
+    if (closeCount > openCount) {
+      clean = clean.slice(0, -1);
+    } else {
+      break;
+    }
+  }
+
+  return {
+    cleanUrl: clean,
+    trailing: rawCandidate.slice(clean.length),
+  };
+}
+
+async function handleOpenUrl(rawUrl) {
+  if (!rawUrl) return;
+  const normalizedUrl = /^https?:\/\//i.test(rawUrl)
+    ? rawUrl
+    : `https://${rawUrl}`;
+
+  try {
+    await Linking.openURL(normalizedUrl);
+  } catch {
+    Alert.alert("Link Error", "Unable to open this link.");
+  }
+}
+
+function renderLinkedText(content, linkStyle, onLongPress) {
+  if (!content) return null;
+  const parts = String(content).split(URL_SPLIT_REGEX);
+
+  return parts.map((part, index) => {
+    if (index % 2 === 0) {
+      return part;
+    }
+
+    const { cleanUrl, trailing } = stripTrailingPunctuation(part);
+    if (!cleanUrl) return part;
+
+    return (
+      <Fragment key={`link-${index}`}>
+        <Text
+          style={linkStyle}
+          onPress={() => handleOpenUrl(cleanUrl)}
+          onLongPress={onLongPress}
+          suppressHighlighting={false}
+        >
+          {cleanUrl}
+        </Text>
+        {trailing}
+      </Fragment>
+    );
+  });
+}
+
+function toFlagBool(value) {
+  return (
+    value === true ||
+    value === 1 ||
+    String(value || "").toUpperCase() === "Y"
+  );
+}
 
 function parseAnnouncementMessage(messageType, rawContent) {
   const text = String(rawContent || "").trim();
@@ -103,6 +176,29 @@ function unwrapMediaUrl(rawUrl) {
     }
   }
   return str;
+}
+
+function toDisplayableImageUrl(rawUrl, fileName = "") {
+  const clean = unwrapMediaUrl(rawUrl) || String(rawUrl || "").trim();
+  if (!clean) return clean;
+
+  const isHeic = /\.(heic|heif)(\?|$)/i.test(`${clean} ${fileName}`);
+  if (
+    /res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(clean) &&
+    (Platform.OS === "web" || isHeic)
+  ) {
+    let transformed = clean;
+    if (!/\/image\/upload\/[^/]*f_(jpg|auto|png|webp)/i.test(transformed)) {
+      transformed = transformed.replace(
+        /\/image\/upload\//i,
+        "/image/upload/f_jpg,q_auto/",
+      );
+    }
+    transformed = transformed.replace(/\.(heic|heif)(\?|$)/i, ".jpg$2");
+    return transformed;
+  }
+
+  return clean;
 }
 
 function getReadableFileName(rawName, rawUrl) {
@@ -274,8 +370,12 @@ function MediaAttachmentView({
   initialHeight,
   styles,
   onOpenModal,
+  onLongPress,
 }) {
-  const canonicalUrl = unwrapMediaUrl(url) || url;
+  const rawCanonical = unwrapMediaUrl(url) || url;
+  const canonicalUrl = isVideo
+    ? rawCanonical
+    : toDisplayableImageUrl(rawCanonical, fileName);
   const thumbnailSourceUrl = isVideo
     ? getVideoThumbnailUrl(canonicalUrl)
     : canonicalUrl;
@@ -424,6 +524,8 @@ function MediaAttachmentView({
             : "View image"
         }
         onPress={handleMediaPress}
+        onLongPress={onLongPress}
+        delayLongPress={300}
         style={[
           styles.chatAttachmentMediaBox,
           { width: dimensions.width, height: dimensions.height },
@@ -482,7 +584,14 @@ function MediaAttachmentView({
   );
 }
 
-function DocumentAttachmentView({ url, fileName, isMine, theme, styles }) {
+function DocumentAttachmentView({
+  url,
+  fileName,
+  isMine,
+  theme,
+  styles,
+  onLongPress,
+}) {
   const [opening, setOpening] = useState(false);
 
   const isPdf = /\.pdf(\?|$)/i.test(`${fileName} ${url}`);
@@ -509,6 +618,8 @@ function DocumentAttachmentView({ url, fileName, isMine, theme, styles }) {
       accessibilityRole="button"
       accessibilityLabel={`Open ${fileName}`}
       onPress={handlePress}
+      onLongPress={onLongPress}
+      delayLongPress={300}
       style={styles.chatAttachment}
     >
       <View style={styles.chatAttachmentFile}>
@@ -553,6 +664,7 @@ function DocumentAttachmentView({ url, fileName, isMine, theme, styles }) {
 
 function MessageBubble({
   message,
+  replyPreview,
   currentUserId,
   theme,
   styles,
@@ -586,6 +698,104 @@ function MessageBubble({
     ? message.attachments
     : [];
 
+  const isDeleted = toFlagBool(
+    message.is_deleted ??
+      message.IS_DELETED ??
+      message.deleted_for_all ??
+      message.DELETED_FOR_ALL,
+  );
+  const isForwarded = toFlagBool(message.is_forwarded ?? message.IS_FORWARDED);
+  const isEdited = toFlagBool(message.is_edited ?? message.IS_EDITED);
+  const isStarred = toFlagBool(message.is_starred ?? message.IS_STARRED);
+
+  const metaColor = isMine
+    ? theme.colors.onPrimaryContainer
+    : theme.colors.onSurfaceVariant;
+
+  const bubbleLinkStyle = useMemo(
+    () => ({
+      color: isMine ? undefined : theme.colors.primary,
+      textDecorationLine: "underline",
+      fontWeight: "600",
+    }),
+    [isMine, theme.colors.primary],
+  );
+
+  const triggerLongPress = () => onLongPress(message);
+
+  const renderMetaFooter = (extraStyle) => (
+    <View style={[metaStyles.row, extraStyle]}>
+      {!isDeleted && isStarred && (
+        <Ionicons
+          name="star"
+          size={11}
+          color="#F59E0B"
+          style={metaStyles.starIcon}
+        />
+      )}
+      {!isDeleted && isEdited && (
+        <Text
+          style={[
+            styles.messageTime,
+            isMine ? styles.myMessageTime : styles.otherMessageTime,
+            metaStyles.inlineTimeText,
+            { fontStyle: "italic" },
+          ]}
+        >
+          Edited
+        </Text>
+      )}
+      <Text
+        style={[
+          styles.messageTime,
+          isMine ? styles.myMessageTime : styles.otherMessageTime,
+          metaStyles.inlineTimeText,
+        ]}
+      >
+        {formatMessageTime(message.created_at)}
+      </Text>
+    </View>
+  );
+
+  if (isDeleted) {
+    return (
+      <View
+        style={[
+          styles.messageRow,
+          isMine ? styles.myMessageRow : styles.otherMessageRow,
+        ]}
+      >
+        <Pressable onLongPress={triggerLongPress} delayLongPress={300}>
+          <View
+            style={[
+              styles.messageBubble,
+              isMine ? styles.myBubble : styles.otherBubble,
+              { opacity: 0.78 },
+            ]}
+          >
+            <View style={styles.messageContentRow}>
+              <View style={metaStyles.deletedRow}>
+                <Ionicons name="ban-outline" size={14} color={metaColor} />
+                <Text
+                  style={[
+                    styles.messageText,
+                    isMine ? styles.myMessageText : styles.otherMessageText,
+                    { fontStyle: "italic", color: metaColor },
+                  ]}
+                >
+                  {isMine
+                    ? "You deleted this message"
+                    : "This message was deleted"}
+                </Text>
+              </View>
+              {renderMetaFooter()}
+            </View>
+          </View>
+        </Pressable>
+      </View>
+    );
+  }
+
   const announcement = useMemo(
     () => parseAnnouncementMessage(messageType, message.content),
     [messageType, message.content],
@@ -607,7 +817,7 @@ function MessageBubble({
       <View style={announcementStyles.wrapper}>
         <Pressable
           onPress={() => onOpenAnnouncement?.(announcement.kind)}
-          onLongPress={() => onLongPress(message)}
+          onLongPress={triggerLongPress}
           delayLongPress={300}
           style={[
             announcementStyles.card,
@@ -682,7 +892,15 @@ function MessageBubble({
                 { color: theme.colors.onSurfaceVariant },
               ]}
             >
-              {announcement.body}
+              {renderLinkedText(
+                announcement.body,
+                {
+                  color: theme.colors.primary,
+                  textDecorationLine: "underline",
+                  fontWeight: "600",
+                },
+                triggerLongPress,
+              )}
             </Text>
           )}
 
@@ -748,6 +966,7 @@ function MessageBubble({
                   initialWidth={attachment.WIDTH ?? null}
                   initialHeight={attachment.HEIGHT ?? null}
                   styles={styles}
+                  onLongPress={triggerLongPress}
                   onOpenModal={(aspectRatio, resolvedUri) =>
                     onOpenMedia?.({
                       url,
@@ -773,6 +992,7 @@ function MessageBubble({
                 isMine={false}
                 theme={theme}
                 styles={styles}
+                onLongPress={triggerLongPress}
               />
             );
           })}
@@ -796,14 +1016,24 @@ function MessageBubble({
               />
             </View>
 
-            <Text
-              style={[
-                announcementStyles.timeText,
-                { color: theme.colors.onSurfaceVariant },
-              ]}
-            >
-              {formatMessageTime(message.created_at)}
-            </Text>
+            <View style={metaStyles.announcementMetaRow}>
+              {isStarred && (
+                <Ionicons
+                  name="star"
+                  size={12}
+                  color="#F59E0B"
+                  style={metaStyles.starIcon}
+                />
+              )}
+              <Text
+                style={[
+                  announcementStyles.timeText,
+                  { color: theme.colors.onSurfaceVariant },
+                ]}
+              >
+                {formatMessageTime(message.created_at)}
+              </Text>
+            </View>
           </View>
         </Pressable>
 
@@ -821,6 +1051,15 @@ function MessageBubble({
     );
   }
 
+  const isReplyDeleted =
+    replyPreview &&
+    toFlagBool(
+      replyPreview.is_deleted ??
+        replyPreview.IS_DELETED ??
+        replyPreview.deleted_for_all ??
+        replyPreview.DELETED_FOR_ALL,
+    );
+
   return (
     <View
       style={[
@@ -828,17 +1067,77 @@ function MessageBubble({
         isMine ? styles.myMessageRow : styles.otherMessageRow,
       ]}
     >
-      <Pressable onLongPress={() => onLongPress(message)} delayLongPress={300}>
+      <Pressable onLongPress={triggerLongPress} delayLongPress={300}>
         <View
           style={[
             styles.messageBubble,
             isMine ? styles.myBubble : styles.otherBubble,
           ]}
         >
+          {isForwarded && (
+            <View style={metaStyles.forwardedRow}>
+              <Ionicons name="arrow-redo-outline" size={12} color={metaColor} />
+              <Text style={[metaStyles.forwardedText, { color: metaColor }]}>
+                Forwarded
+              </Text>
+            </View>
+          )}
+
           {!isMine && (
             <Text style={styles.senderName}>
               {message.sender_name || "User"}
             </Text>
+          )}
+
+          {replyPreview && (
+            <View
+              style={[
+                metaStyles.replyQuote,
+                {
+                  borderLeftColor: isMine
+                    ? theme.colors.onPrimaryContainer
+                    : theme.colors.primary,
+                  backgroundColor: isMine
+                    ? "rgba(0,0,0,0.08)"
+                    : "rgba(0,0,0,0.05)",
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  metaStyles.replyQuoteSender,
+                  {
+                    color: isMine
+                      ? theme.colors.onPrimaryContainer
+                      : theme.colors.primary,
+                  },
+                ]}
+              >
+                {String(replyPreview.sender_id) === String(currentUserId)
+                  ? "You"
+                  : replyPreview.sender_name || "User"}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[
+                  metaStyles.replyQuoteBody,
+                  {
+                    color: metaColor,
+                    fontStyle: isReplyDeleted ? "italic" : "normal",
+                  },
+                ]}
+              >
+                {isReplyDeleted
+                  ? "This message was deleted"
+                  : replyPreview.content ||
+                    (replyPreview.message_type === "IMAGE"
+                      ? "Photo"
+                      : replyPreview.message_type === "VIDEO"
+                        ? "Video"
+                        : "Attachment")}
+              </Text>
+            </View>
           )}
 
           {attachments.map((attachment, index) => {
@@ -948,6 +1247,7 @@ function MessageBubble({
                   initialWidth={initialWidth}
                   initialHeight={initialHeight}
                   styles={styles}
+                  onLongPress={triggerLongPress}
                   onOpenModal={(aspectRatio, resolvedUri) =>
                     onOpenMedia?.({
                       url,
@@ -973,6 +1273,7 @@ function MessageBubble({
                 isMine={isMine}
                 theme={theme}
                 styles={styles}
+                onLongPress={triggerLongPress}
               />
             );
           })}
@@ -985,17 +1286,14 @@ function MessageBubble({
                   isMine ? styles.myMessageText : styles.otherMessageText,
                 ]}
               >
-                {message.content}
+                {renderLinkedText(
+                  message.content,
+                  bubbleLinkStyle,
+                  triggerLongPress,
+                )}
               </Text>
 
-              <Text
-                style={[
-                  styles.messageTime,
-                  isMine ? styles.myMessageTime : styles.otherMessageTime,
-                ]}
-              >
-                {formatMessageTime(message.created_at)}
-              </Text>
+              {renderMetaFooter()}
             </View>
           ) : (
             <View
@@ -1004,14 +1302,7 @@ function MessageBubble({
                 { justifyContent: "flex-end" },
               ]}
             >
-              <Text
-                style={[
-                  styles.messageTime,
-                  isMine ? styles.myMessageTime : styles.otherMessageTime,
-                ]}
-              >
-                {formatMessageTime(message.created_at)}
-              </Text>
+              {renderMetaFooter({ marginLeft: 0 })}
             </View>
           )}
         </View>
@@ -1025,6 +1316,60 @@ function MessageBubble({
     </View>
   );
 }
+
+const metaStyles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-end",
+    minHeight: 20,
+    marginLeft: 8,
+    gap: 4,
+  },
+  announcementMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  starIcon: {
+    marginTop: -1,
+  },
+  inlineTimeText: {
+    marginLeft: 0,
+  },
+  deletedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  forwardedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 3,
+    opacity: 0.85,
+  },
+  forwardedText: {
+    fontSize: 11.5,
+    fontStyle: "italic",
+    fontWeight: "500",
+  },
+  replyQuote: {
+    borderLeftWidth: 3,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginBottom: 6,
+  },
+  replyQuoteSender: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  replyQuoteBody: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+});
 
 const announcementStyles = StyleSheet.create({
   wrapper: {

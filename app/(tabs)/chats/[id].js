@@ -26,6 +26,7 @@ import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
 import MediaViewerModal from "../../../components/chat/MediaViewerModal";
+import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
@@ -33,6 +34,12 @@ import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
 import { getCachedChats } from "../../../services/chatCacheService";
 import { getSocket } from "../../../services/socket";
+import {
+  getChatWallpaper,
+  loadChatWallpaper,
+  onChatWallpaperChange,
+  syncChatWallpaperFromServer,
+} from "../../../services/wallpaperService";
 import { createChatStyles } from "../../../styles/chatStyles";
 
 const keyExtractor = (item, index) => String(item.message_id ?? index);
@@ -47,16 +54,23 @@ export default function ChatPage() {
   const chatId = Array.isArray(id) ? id[0] : id;
 
   const flatListRef = useRef(null);
+  const scrollOffsetRef = useRef(0);
+  const isRestoringScrollRef = useRef(false);
   const hasMessagesRef = useRef(false);
   const userHasScrolledRef = useRef(false);
-  const initialSettledRef = useRef(false);
-  const settleTimerRef = useRef(null);
-  const lastContentHeightRef = useRef(0);
+  const isUserDraggingRef = useRef(false);
   const previousMessagesLengthRef = useRef(0);
   const isNearBottomRef = useRef(true);
-  const hasFocusedOnceRef = useRef(false);
+  const isScreenFocusedRef = useRef(true);
 
-  const [isAtInitialBottom, setIsAtInitialBottom] = useState(false);
+  const [wallpaper, setWallpaper] = useState(() => getChatWallpaper(chatId));
+  const [actionMessage, setActionMessage] = useState(null);
+
+  useEffect(() => {
+    setWallpaper(getChatWallpaper(chatId));
+    loadChatWallpaper(chatId).then(setWallpaper);
+    return onChatWallpaperChange(chatId, setWallpaper);
+  }, [chatId]);
 
   const cachedHeaderChat = useMemo(
     () =>
@@ -110,6 +124,13 @@ export default function ChatPage() {
     uploading,
     replyMessage,
     setReplyMessage,
+    editingMessage,
+    startEditingMessage,
+    cancelEditingMessage,
+    toggleStarMessage,
+    forwardMessage,
+    deleteMessage,
+    applyDeletedMessageLocally,
     selectedAttachment,
     setSelectedAttachment,
     text,
@@ -122,9 +143,6 @@ export default function ChatPage() {
     currentUserId,
   });
 
-  const fetchMessagesRef = useRef(fetchMessages);
-  fetchMessagesRef.current = fetchMessages;
-
   const { pickMedia, pickDocument } = useChatAttachments({
     onAttachmentSelected: setSelectedAttachment,
     onCloseMenu: () => setAttachmentMenuVisible(false),
@@ -132,6 +150,12 @@ export default function ChatPage() {
 
   const loading = sessionLoading || messagesLoading;
   const displayError = sessionError || error;
+
+  // Newest-first order for inverted FlatList so offset 0 is natively the bottom
+  const invertedMessages = useMemo(
+    () => (Array.isArray(messages) ? [...messages].reverse() : []),
+    [messages],
+  );
 
   const loadPinnedAnnouncements = useCallback(async () => {
     if (!chatId || !token) return;
@@ -217,44 +241,97 @@ export default function ChatPage() {
     };
   }, [chatInfo, messages, currentUserId, chatId]);
 
-  useEffect(() => {
-    if (settleTimerRef.current) {
-      clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
+  const applySavedScrollOffset = useCallback(() => {
+    const savedOffset = scrollOffsetRef.current;
+    if (savedOffset <= 0) return;
+    flatListRef.current?.scrollToOffset({
+      offset: savedOffset,
+      animated: false,
+    });
+  }, []);
+
+  const prepareForNavigation = useCallback(() => {
+    isScreenFocusedRef.current = false;
+    if (scrollOffsetRef.current > 0) {
+      isRestoringScrollRef.current = true;
     }
+  }, []);
+
+  const scrollToAbsoluteBottom = useCallback((animated = true) => {
+    if (!isScreenFocusedRef.current || isRestoringScrollRef.current) return;
+    scrollOffsetRef.current = 0;
+    flatListRef.current?.scrollToOffset({
+      offset: 0,
+      animated,
+    });
+  }, []);
+
+  useEffect(() => {
+    scrollOffsetRef.current = 0;
+    isRestoringScrollRef.current = false;
     userHasScrolledRef.current = false;
-    initialSettledRef.current = false;
-    lastContentHeightRef.current = 0;
-    setIsAtInitialBottom(false);
+    isUserDraggingRef.current = false;
     previousMessagesLengthRef.current = 0;
     isNearBottomRef.current = true;
-    hasFocusedOnceRef.current = false;
     setPinnedIndex(0);
     setPinnedDismissed(false);
-
-    return () => {
-      if (settleTimerRef.current) {
-        clearTimeout(settleTimerRef.current);
-      }
-    };
+    setActionMessage(null);
   }, [chatId]);
-
-  useEffect(() => {
-    loadPinnedAnnouncements();
-  }, [loadPinnedAnnouncements]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!hasFocusedOnceRef.current) {
-        hasFocusedOnceRef.current = true;
-        return;
+      isScreenFocusedRef.current = true;
+      const savedOffset = scrollOffsetRef.current;
+      let outerRaf = null;
+      let innerRaf = null;
+
+      if (savedOffset > 0) {
+        isRestoringScrollRef.current = true;
+        userHasScrolledRef.current = true;
+        isNearBottomRef.current = false;
+        applySavedScrollOffset();
+
+        outerRaf = requestAnimationFrame(() => {
+          applySavedScrollOffset();
+          innerRaf = requestAnimationFrame(() => {
+            applySavedScrollOffset();
+            isRestoringScrollRef.current = false;
+          });
+        });
       }
 
-      if (chatId && token && typeof fetchMessagesRef.current === "function") {
-        fetchMessagesRef.current();
-        loadPinnedAnnouncements();
+      if (chatId) {
+        loadChatWallpaper(chatId).then(setWallpaper);
       }
-    }, [chatId, token, loadPinnedAnnouncements]),
+      loadPinnedAnnouncements();
+
+      return () => {
+        if (outerRaf !== null) cancelAnimationFrame(outerRaf);
+        if (innerRaf !== null) cancelAnimationFrame(innerRaf);
+        prepareForNavigation();
+      };
+    }, [
+      chatId,
+      loadPinnedAnnouncements,
+      applySavedScrollOffset,
+      prepareForNavigation,
+    ]),
+  );
+
+  const markMessageAsSeen = useCallback(
+    (message) => {
+      if (!message?.message_id || !chatId || !currentUserId) return;
+      if (String(message.sender_id) === String(currentUserId)) return;
+
+      const socket = getSocket();
+      if (!socket) return;
+
+      socket.emit("message_seen", {
+        messageId: message.message_id,
+        chatId: Number(chatId),
+      });
+    },
+    [chatId, currentUserId],
   );
 
   useEffect(() => {
@@ -314,6 +391,46 @@ export default function ChatPage() {
       }
     };
 
+    const handleMessageEdited = (payload) => {
+      const incomingChatId =
+        payload?.chatId ?? payload?.CHAT_ID ?? payload?.chat_id;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+
+      const targetId =
+        payload?.messageId ?? payload?.MESSAGE_ID ?? payload?.message_id;
+      const updatedText =
+        payload?.messageText ??
+        payload?.MESSAGE_TEXT ??
+        payload?.content ??
+        payload?.text;
+
+      if (!targetId || updatedText === undefined) return;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.message_id) === String(targetId)
+            ? { ...m, content: String(updatedText), is_edited: true }
+            : m,
+        ),
+      );
+    };
+
+    const handleMessageDeleted = (payload) => {
+      const incomingChatId =
+        payload?.chatId ?? payload?.CHAT_ID ?? payload?.chat_id;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+
+      const targetId =
+        payload?.messageId ?? payload?.MESSAGE_ID ?? payload?.message_id;
+      if (!targetId) return;
+
+      applyDeletedMessageLocally(targetId, payload?.mode || "everyone");
+    };
+
     const handlePinnedUpdate = (payload) => {
       const incomingChatId = payload?.chatId ?? payload?.CHAT_ID;
       if (incomingChatId && String(incomingChatId) !== String(chatId)) {
@@ -324,19 +441,38 @@ export default function ChatPage() {
       loadPinnedAnnouncements();
     };
 
+    const handleWallpaperUpdated = (payload) => {
+      const incomingChatId = payload?.chatId ?? payload?.CHAT_ID;
+      if (!incomingChatId || String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+      if ("wallpaper" in payload) {
+        syncChatWallpaperFromServer(chatId, payload.wallpaper).then(setWallpaper);
+      }
+    };
+
     socket.on("receive_message", handleReceiveMessage);
+    socket.on("message_edited", handleMessageEdited);
+    socket.on("message_deleted", handleMessageDeleted);
     socket.on("group_pinned_update", handlePinnedUpdate);
+    socket.on("chat_wallpaper_updated", handleWallpaperUpdated);
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
+      socket.off("message_edited", handleMessageEdited);
+      socket.off("message_deleted", handleMessageDeleted);
       socket.off("group_pinned_update", handlePinnedUpdate);
+      socket.off("chat_wallpaper_updated", handleWallpaperUpdated);
     };
   }, [
     chatId,
     token,
     currentUserId,
     addIncomingMessage,
+    applyDeletedMessageLocally,
     loadPinnedAnnouncements,
+    markMessageAsSeen,
+    setMessages,
   ]);
 
   useEffect(() => {
@@ -418,6 +554,12 @@ export default function ChatPage() {
 
         if (!cancelled && selectedChat) {
           setChatInfo(selectedChat);
+          if ("WALLPAPER" in selectedChat) {
+            syncChatWallpaperFromServer(
+              chatId,
+              selectedChat.WALLPAPER || null,
+            ).then(setWallpaper);
+          }
           const initialOnline =
             selectedChat.OTHER_IS_ONLINE === "Y" ||
             selectedChat.OTHER_IS_ONLINE === true;
@@ -426,7 +568,7 @@ export default function ChatPage() {
             setOtherUserLastSeen(null);
           }
         }
-      } catch (err) {
+      } catch {
         if (!cancelled && !cachedHeaderChat) {
           setChatInfo(null);
         }
@@ -521,76 +663,13 @@ export default function ChatPage() {
     };
   }, [chatId, token, resolvedChatInfo?.OTHER_USER_ID]);
 
-  const scrollToAbsoluteBottom = useCallback((animated = true, knownHeight = 0) => {
-    const targetOffset = knownHeight || lastContentHeightRef.current;
-    if (targetOffset > 0) {
-      flatListRef.current?.scrollToOffset({
-        offset: targetOffset,
-        animated,
-      });
-    }
-    flatListRef.current?.scrollToEnd({ animated });
-  }, []);
-
-  const scheduleInitialSettle = useCallback(() => {
-    if (settleTimerRef.current) {
-      clearTimeout(settleTimerRef.current);
-    }
-    settleTimerRef.current = setTimeout(() => {
-      if (!userHasScrolledRef.current && lastContentHeightRef.current > 0) {
-        flatListRef.current?.scrollToOffset({
-          offset: lastContentHeightRef.current,
-          animated: false,
-        });
-        flatListRef.current?.scrollToEnd({ animated: false });
-      }
-      initialSettledRef.current = true;
-      setIsAtInitialBottom(true);
-    }, 120);
-  }, []);
-
-  // Follow every content-size expansion during initial open so multi-line messages never clip
-  const handleContentSizeChange = useCallback(
-    (_, contentHeight) => {
-      if (!contentHeight || contentHeight <= 0) return;
-      lastContentHeightRef.current = contentHeight;
-
-      if (loading || messages.length === 0 || userHasScrolledRef.current) {
-        return;
-      }
-
-      if (!initialSettledRef.current) {
-        flatListRef.current?.scrollToOffset({
-          offset: contentHeight,
-          animated: false,
-        });
-        flatListRef.current?.scrollToEnd({ animated: false });
-        scheduleInitialSettle();
-      } else if (isNearBottomRef.current && !loadingOlder) {
-        requestAnimationFrame(() => {
-          flatListRef.current?.scrollToOffset({
-            offset: lastContentHeightRef.current,
-            animated: true,
-          });
-        });
-      }
-    },
-    [loading, messages.length, loadingOlder, scheduleInitialSettle],
-  );
-
-  // Fallback settle timer if a short conversation triggers only a single layout pass
   useEffect(() => {
     hasMessagesRef.current = messages.length > 0;
-    if (loading || messages.length === 0 || isAtInitialBottom) return;
-
-    scheduleInitialSettle();
-  }, [loading, messages.length, isAtInitialBottom, scheduleInitialSettle]);
-
-  // Auto-scroll when a NEW message arrives at the bottom (not when older messages prepend)
-  useEffect(() => {
     const previousLength = previousMessagesLengthRef.current;
 
     if (
+      isScreenFocusedRef.current &&
+      !isRestoringScrollRef.current &&
       previousLength > 0 &&
       messages.length > previousLength &&
       !loadingOlder &&
@@ -606,7 +685,13 @@ export default function ChatPage() {
 
   useEffect(() => {
     const handleKeyboardShow = () => {
-      if (!hasMessagesRef.current) return;
+      if (
+        !isScreenFocusedRef.current ||
+        isRestoringScrollRef.current ||
+        !hasMessagesRef.current
+      ) {
+        return;
+      }
       if (isNearBottomRef.current || !userHasScrolledRef.current) {
         setTimeout(() => {
           scrollToAbsoluteBottom(true);
@@ -630,10 +715,13 @@ export default function ChatPage() {
   }, [scrollToAbsoluteBottom]);
 
   const handleSendMessage = async () => {
+    const wasEditing = Boolean(editingMessage);
     const success = await sendMessage();
-    if (success) {
+    if (success && !wasEditing) {
+      isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
       isNearBottomRef.current = true;
+      scrollOffsetRef.current = 0;
       requestAnimationFrame(() => {
         scrollToAbsoluteBottom(true);
       });
@@ -643,8 +731,10 @@ export default function ChatPage() {
   const handleSendAttachment = async () => {
     const success = await sendAttachment();
     if (success) {
+      isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
       isNearBottomRef.current = true;
+      scrollOffsetRef.current = 0;
       requestAnimationFrame(() => {
         scrollToAbsoluteBottom(true);
       });
@@ -656,25 +746,19 @@ export default function ChatPage() {
     fetchMessages();
   };
 
-  const markMessageAsSeen = (message) => {
-    if (!message?.message_id || !chatId || !currentUserId) return;
-    if (String(message.sender_id) === String(currentUserId)) return;
+  const messageByIdMap = useMemo(() => {
+    const map = new Map();
+    for (const m of messages) {
+      if (m?.message_id != null) {
+        map.set(String(m.message_id), m);
+      }
+    }
+    return map;
+  }, [messages]);
 
-    const socket = getSocket();
-    if (!socket) return;
-
-    socket.emit("message_seen", {
-      messageId: message.message_id,
-      chatId: Number(chatId),
-    });
-  };
-
-  const handleMessageLongPress = useCallback(
-    (message) => {
-      setReplyMessage(message);
-    },
-    [setReplyMessage],
-  );
+  const handleMessageLongPress = useCallback((message) => {
+    setActionMessage(message);
+  }, []);
 
   const handleOpenMedia = useCallback((mediaPayload) => {
     setActiveMedia({
@@ -690,36 +774,42 @@ export default function ChatPage() {
   const handleOpenAnnouncement = useCallback(
     (kind) => {
       if (!chatId) return;
+      prepareForNavigation();
       if (kind === "ASSIGNMENT") {
         router.push(`/chats/assignments/${chatId}`);
       } else {
         router.push(`/chats/notices/${chatId}`);
       }
     },
-    [chatId, router],
+    [chatId, router, prepareForNavigation],
   );
 
   const renderMessageItem = useCallback(
     ({ item, index }) => (
       <MessageBubble
         message={item}
+        replyPreview={
+          item.reply_to
+            ? messageByIdMap.get(String(item.reply_to)) || null
+            : null
+        }
         currentUserId={currentUserId}
         theme={theme}
         styles={styles}
         onLongPress={handleMessageLongPress}
         onOpenMedia={handleOpenMedia}
         onOpenAnnouncement={handleOpenAnnouncement}
-        isLastMessage={index === messages.length - 1}
+        isLastMessage={index === 0}
       />
     ),
     [
+      messageByIdMap,
       currentUserId,
       theme,
       styles,
       handleMessageLongPress,
       handleOpenMedia,
       handleOpenAnnouncement,
-      messages.length,
     ],
   );
 
@@ -731,6 +821,10 @@ export default function ChatPage() {
   const screenHeader = (
     <Stack.Screen
       options={{
+        headerStyle: {
+          backgroundColor: theme.colors.background,
+          height: insets.top + 56,
+        },
         headerTitle: () => (
           <ChatHeader
             chat={resolvedChatInfo}
@@ -742,8 +836,12 @@ export default function ChatPage() {
         ),
         headerRight: () => (
           <Pressable
-            onPress={() => router.push(`/chats/info/${chatId}`)}
-            style={{ padding: 5 }}
+            onPress={() => {
+              prepareForNavigation();
+              router.push(`/chats/info/${chatId}`);
+            }}
+            hitSlop={10}
+            style={{ padding: 5, marginRight: 6 }}
           >
             <Ionicons
               name="information-circle-outline"
@@ -793,10 +891,10 @@ export default function ChatPage() {
         keyboardVerticalOffset={headerHeight}
       >
         <View style={styles.chatBackground}>
-          <Image
-            source={require("../../../assets/images/pattern.png")}
-            style={[
-              {
+          {wallpaper?.type === "image" && wallpaper?.uri ? (
+            <Image
+              source={{ uri: wallpaper.uri }}
+              style={{
                 position: "absolute",
                 top: 0,
                 left: 0,
@@ -804,12 +902,42 @@ export default function ChatPage() {
                 bottom: 0,
                 width: "100%",
                 height: "100%",
-              },
-              styles.backgroundImage,
-            ]}
-            resizeMode="repeat"
-            pointerEvents="none"
-          />
+                opacity: theme.dark ? 0.45 : 0.85,
+              }}
+              resizeMode="cover"
+              pointerEvents="none"
+            />
+          ) : wallpaper?.type === "color" && wallpaper?.color ? (
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: wallpaper.color,
+              }}
+              pointerEvents="none"
+            />
+          ) : (
+            <Image
+              source={require("../../../assets/images/pattern.png")}
+              style={[
+                {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  width: "100%",
+                  height: "100%",
+                },
+                styles.backgroundImage,
+              ]}
+              resizeMode="repeat"
+              pointerEvents="none"
+            />
+          )}
 
           {activePinnedItem && (
             <View
@@ -978,70 +1106,89 @@ export default function ChatPage() {
 
           <FlatList
             ref={flatListRef}
-            data={messages}
+            data={invertedMessages}
+            inverted={invertedMessages.length > 0}
             keyExtractor={keyExtractor}
             renderItem={renderMessageItem}
             initialNumToRender={25}
             maxToRenderPerBatch={25}
             windowSize={11}
-            style={{
-              opacity: messages.length === 0 || isAtInitialBottom ? 1 : 0,
-            }}
             contentContainerStyle={[
               styles.messageList,
-              { paddingBottom: 18 },
+              { paddingTop: 18, paddingBottom: 18 },
             ]}
             showsVerticalScrollIndicator={false}
+            scrollsToTop={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            maintainVisibleContentPosition={
-              isAtInitialBottom ? { minIndexForVisible: 0 } : undefined
-            }
+            contentInsetAdjustmentBehavior="never"
+            automaticallyAdjustContentInsets={false}
+            removeClippedSubviews={false}
             onLayout={() => {
-              if (
-                !loading &&
-                messages.length > 0 &&
-                !userHasScrolledRef.current &&
-                lastContentHeightRef.current > 0
-              ) {
-                flatListRef.current?.scrollToOffset({
-                  offset: lastContentHeightRef.current,
-                  animated: false,
-                });
-                flatListRef.current?.scrollToEnd({ animated: false });
+              if (isRestoringScrollRef.current) {
+                applySavedScrollOffset();
               }
             }}
-            onContentSizeChange={handleContentSizeChange}
+            onContentSizeChange={() => {
+              if (isRestoringScrollRef.current) {
+                applySavedScrollOffset();
+              }
+            }}
             onScrollBeginDrag={() => {
+              isRestoringScrollRef.current = false;
+              isUserDraggingRef.current = true;
               userHasScrolledRef.current = true;
-              initialSettledRef.current = true;
-              setIsAtInitialBottom(true);
+            }}
+            onScrollEndDrag={() => {
+              isUserDraggingRef.current = false;
+            }}
+            onMomentumScrollEnd={() => {
+              isUserDraggingRef.current = false;
             }}
             onScroll={({ nativeEvent }) => {
-              const distanceFromBottom =
+              const distanceFromBottom = nativeEvent.contentOffset.y;
+
+              if (isRestoringScrollRef.current) {
+                if (
+                  scrollOffsetRef.current > 0 &&
+                  Math.abs(distanceFromBottom - scrollOffsetRef.current) > 2
+                ) {
+                  applySavedScrollOffset();
+                }
+                return;
+              }
+
+              if (!isScreenFocusedRef.current) {
+                return;
+              }
+
+              scrollOffsetRef.current = distanceFromBottom;
+
+              const distanceFromTop =
                 nativeEvent.contentSize.height -
                 nativeEvent.layoutMeasurement.height -
                 nativeEvent.contentOffset.y;
 
-              const nearBottom = distanceFromBottom < 120;
-              isNearBottomRef.current = nearBottom;
-
-              if (distanceFromBottom < 20) {
+              if (distanceFromBottom > 8) {
+                userHasScrolledRef.current = true;
+                isNearBottomRef.current = distanceFromBottom <= 24;
+              } else {
                 userHasScrolledRef.current = false;
+                isNearBottomRef.current = true;
               }
 
-              // Load 20 older messages when user scrolls near the top
               if (
                 userHasScrolledRef.current &&
                 hasMore &&
                 !loadingOlder &&
-                nativeEvent.contentOffset.y < 140
+                distanceFromTop < 140
               ) {
                 loadOlderMessages();
               }
             }}
             scrollEventThrottle={16}
-            ListHeaderComponent={
+            ListHeaderComponent={<View style={{ height: 14 }} />}
+            ListFooterComponent={
               loadingOlder ? (
                 <View style={{ paddingVertical: 12, alignItems: "center" }}>
                   <ActivityIndicator
@@ -1051,7 +1198,6 @@ export default function ChatPage() {
                 </View>
               ) : null
             }
-            ListFooterComponent={<View style={{ height: 14 }} />}
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
@@ -1067,13 +1213,19 @@ export default function ChatPage() {
             replyMessage={replyMessage}
             currentUserId={currentUserId}
             onClearReply={() => setReplyMessage(null)}
+            editingMessage={editingMessage}
+            onCancelEdit={cancelEditingMessage}
             selectedAttachment={selectedAttachment}
             onRemoveAttachment={() => setSelectedAttachment(null)}
             attachmentMenuVisible={attachmentMenuVisible}
             onToggleAttachmentMenu={() =>
               setAttachmentMenuVisible((previous) => !previous)
             }
-            onSend={selectedAttachment ? handleSendAttachment : handleSendMessage}
+            onSend={
+              selectedAttachment && !editingMessage
+                ? handleSendAttachment
+                : handleSendMessage
+            }
             sending={sending}
             uploading={uploading}
           />
@@ -1088,6 +1240,25 @@ export default function ChatPage() {
         fileName={activeMedia.name}
         aspectRatio={activeMedia.aspectRatio}
         onClose={() => setViewerVisible(false)}
+      />
+
+      <MessageActionsModal
+        visible={Boolean(actionMessage)}
+        message={actionMessage}
+        currentUserId={currentUserId}
+        token={token}
+        theme={theme}
+        onClose={() => setActionMessage(null)}
+        onReply={(msg) => {
+          cancelEditingMessage();
+          setReplyMessage(msg);
+        }}
+        onEdit={(msg) => startEditingMessage(msg)}
+        onToggleStar={(msg) => toggleStarMessage(msg)}
+        onForwardToChats={(msg, targetChatIds) =>
+          forwardMessage(msg, targetChatIds)
+        }
+        onDelete={(msg, mode) => deleteMessage(msg, mode)}
       />
     </View>
   );

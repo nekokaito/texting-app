@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Searchbar, useTheme } from "react-native-paper";
+import { useTheme } from "react-native-paper";
 
 import ChatRow from "../../../components/ChatRow";
 import { API_URL } from "../../../constants/API";
@@ -209,6 +209,24 @@ export default function ChatIndex() {
     fetchChatsPage({ reset: false, query: searchQuery });
   }, [loading, refreshing, loadingMore, hasMore, fetchChatsPage, searchQuery]);
 
+  const headerSearchBarOptions = useMemo(
+    () => ({
+      placeholder: "Search chats...",
+      textColor: colors.onSurface,
+      hintTextColor: colors.onSurfaceVariant,
+      headerIconColor: colors.primary,
+      barTintColor: colors.surfaceVariant,
+      onChangeText: (event) => {
+        const nextQuery =
+          typeof event === "string" ? event : (event?.nativeEvent?.text ?? "");
+        setSearchQuery(nextQuery);
+      },
+      onCancelButtonPress: () => setSearchQuery(""),
+      onClose: () => setSearchQuery(""),
+    }),
+    [colors],
+  );
+
   const renderItem = ({ item }) => <ChatRow chat={item} />;
 
   const renderEmpty = () => {
@@ -240,23 +258,18 @@ export default function ChatIndex() {
       <Stack.Screen
         options={{
           title: "Chats",
+          headerTitleAlign: "left",
+          headerShadowVisible: false,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onSurface,
+          headerTitleStyle: {
+            fontSize: 28,
+            fontWeight: "700",
+            color: colors.onSurface,
+          },
+          headerSearchBarOptions,
         }}
       />
-
-      <View style={styles.searchContainer}>
-        <Searchbar
-          placeholder="Search chats..."
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          style={[
-            styles.searchbar,
-            { backgroundColor: colors.surfaceVariant },
-          ]}
-          inputStyle={styles.searchInput}
-        />
-      </View>
 
       {loading && chats.length === 0 ? (
         <View style={styles.loadingContainer}>
@@ -307,20 +320,6 @@ export default function ChatIndex() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  searchContainer: {
-    paddingHorizontal: 14,
-    paddingTop: 8,
-    paddingBottom: 6,
-  },
-  searchbar: {
-    height: 42,
-    borderRadius: 12,
-    elevation: 0,
-  },
-  searchInput: {
-    minHeight: 42,
-    fontSize: 15,
   },
   loadingContainer: {
     flex: 1,

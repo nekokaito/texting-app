@@ -91,16 +91,13 @@ export default function AppleStyleSwipeableRow({ children }) {
 }
 
 const styles = StyleSheet.create({
-  actionText: {
-    color: "white",
-    fontSize: 16,
-    backgroundColor: "transparent",
-    padding: 10,
-  },
-
   rightAction: {
     alignItems: "center",
     flex: 1,
     justifyContent: "center",
+  },
+  actionText: {
+    color: "#FFFFFF",
+    marginTop: 4,
   },
 });

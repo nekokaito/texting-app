@@ -720,8 +720,11 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     }
   };
 
-  const sendAttachment = async () => {
-    if (!selectedAttachment || sending || uploading) return false;
+// Replace the sendAttachment function inside hooks/useChatMessages.js with:
+
+  const sendAttachment = async (attachmentOverride = null) => {
+    const targetAttachment = attachmentOverride || selectedAttachment;
+    if (!targetAttachment || sending || uploading) return false;
 
     if (!chatId || !token) {
       Alert.alert("Unable to send", "Your chat session is not ready.");
@@ -733,50 +736,67 @@ export function useChatMessages({ chatId, token, currentUserId }) {
 
     try {
       const cloudinaryResult = await uploadToCloudinary(
-        selectedAttachment,
+        targetAttachment,
         token,
       );
 
+      const isAudioUpload =
+        targetAttachment.kind === "audio" ||
+        cloudinaryResult.is_audio === true ||
+        String(targetAttachment.mimeType || "").startsWith("audio/");
+
       const isVideoUpload =
-        selectedAttachment.kind === "video" ||
-        cloudinaryResult.resource_type === "video" ||
-        String(selectedAttachment.mimeType || "").startsWith("video/");
+        !isAudioUpload &&
+        (targetAttachment.kind === "video" ||
+          cloudinaryResult.resource_type === "video" ||
+          String(targetAttachment.mimeType || "").startsWith("video/"));
 
       const isImageUpload =
+        !isAudioUpload &&
         !isVideoUpload &&
-        (selectedAttachment.kind === "image" ||
+        (targetAttachment.kind === "image" ||
           cloudinaryResult.resource_type === "image" ||
-          String(selectedAttachment.mimeType || "").startsWith("image/"));
+          String(targetAttachment.mimeType || "").startsWith("image/"));
 
       const resolvedMimeType =
-        selectedAttachment.mimeType &&
-        selectedAttachment.mimeType.includes("/")
-          ? selectedAttachment.mimeType
-          : isVideoUpload
-            ? "video/mp4"
-            : isImageUpload
-              ? "image/jpeg"
-              : "application/octet-stream";
+        targetAttachment.mimeType &&
+        targetAttachment.mimeType.includes("/")
+          ? targetAttachment.mimeType
+          : isAudioUpload
+            ? "audio/mp4"
+            : isVideoUpload
+              ? "video/mp4"
+              : isImageUpload
+                ? "image/jpeg"
+                : "application/octet-stream";
 
       const attachmentData = {
         fileName:
-          selectedAttachment.name ||
-          (isVideoUpload ? "video.mp4" : "attachment"),
+          targetAttachment.name ||
+          (isAudioUpload
+            ? "voice-message.m4a"
+            : isVideoUpload
+              ? "video.mp4"
+              : "attachment"),
         url: cloudinaryResult.secure_url,
         fileType: resolvedMimeType,
-        fileSize: selectedAttachment.size || cloudinaryResult.bytes || 0,
+        fileSize: targetAttachment.size || cloudinaryResult.bytes || 0,
       };
 
-      const messageType = isImageUpload
-        ? "IMAGE"
-        : isVideoUpload
-          ? "VIDEO"
-          : "DOCUMENT";
+      const messageType = isAudioUpload
+        ? "AUDIO"
+        : isImageUpload
+          ? "IMAGE"
+          : isVideoUpload
+            ? "VIDEO"
+            : "DOCUMENT";
+
+      const captionText = isAudioUpload ? null : text.trim() || null;
 
       const data = await createMessage({
         token,
         chatId,
-        messageText: text.trim() || null,
+        messageText: captionText,
         messageType,
         replyTo: replyMessage?.message_id ?? null,
         attachments: [attachmentData],
@@ -789,7 +809,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         SENDER_ID: payload.SENDER_ID ?? currentUserId,
         SENDER_FULL_NAME: payload.SENDER_FULL_NAME,
         SENDER_USERNAME: payload.SENDER_USERNAME,
-        MESSAGE_TEXT: payload.MESSAGE_TEXT ?? text.trim(),
+        MESSAGE_TEXT: payload.MESSAGE_TEXT ?? captionText,
         MESSAGE_TYPE: payload.MESSAGE_TYPE ?? messageType,
         SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
         REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
@@ -800,12 +820,16 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         ATTACHMENTS: payload.ATTACHMENTS ?? [attachmentData],
       };
 
-      await prepareMediaBatch([rawMessage], 800);
+      if (!isAudioUpload) {
+        await prepareMediaBatch([rawMessage], 800);
+      }
       mergeRawChatMessages(chatId, [rawMessage]);
       addMessageIfMissing(normalizeMessage(rawMessage));
 
-      setSelectedAttachment(null);
-      setText("");
+      if (!attachmentOverride) {
+        setSelectedAttachment(null);
+        setText("");
+      }
       setReplyMessage(null);
       return true;
     } catch (err) {

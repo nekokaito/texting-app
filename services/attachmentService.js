@@ -1,5 +1,62 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
+import { Platform } from "react-native";
+
+async function ensureCameraPermission() {
+  if (Platform.OS === "web") return;
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) {
+    throw new Error("Camera permission is required to capture photos or videos.");
+  }
+}
+
+export async function capturePhotoFromCamera() {
+  await ensureCameraPermission();
+
+  const result = await ImagePicker.launchCameraAsync({
+    mediaTypes: ["images"],
+    allowsEditing: false,
+    quality: 1,
+  });
+
+  if (result.canceled) return null;
+
+  const asset = result.assets?.[0];
+  if (!asset) return null;
+
+  return {
+    uri: asset.uri,
+    name: asset.fileName || `photo_${Date.now()}.jpg`,
+    mimeType: asset.mimeType || "image/jpeg",
+    size: asset.fileSize || 0,
+    kind: "image",
+    file: asset.file || null,
+  };
+}
+
+export async function recordVideoFromCamera() {
+  await ensureCameraPermission();
+
+  const result = await ImagePicker.launchCameraAsync({
+    mediaTypes: ["videos"],
+    allowsEditing: false,
+    quality: 1,
+  });
+
+  if (result.canceled) return null;
+
+  const asset = result.assets?.[0];
+  if (!asset) return null;
+
+  return {
+    uri: asset.uri,
+    name: asset.fileName || `video_${Date.now()}.mp4`,
+    mimeType: asset.mimeType || "video/mp4",
+    size: asset.fileSize || 0,
+    kind: "video",
+    file: asset.file || null,
+  };
+}
 
 export async function pickMediaFromGallery() {
   const result = await ImagePicker.launchImageLibraryAsync({
@@ -17,10 +74,8 @@ export async function pickMediaFromGallery() {
 
   return {
     uri: asset.uri,
-    name:
-      asset.fileName || (isVideo ? "video.mp4" : "image.jpg"),
-    mimeType:
-      asset.mimeType || (isVideo ? "video/mp4" : "image/jpeg"),
+    name: asset.fileName || (isVideo ? "video.mp4" : "image.jpg"),
+    mimeType: asset.mimeType || (isVideo ? "video/mp4" : "image/jpeg"),
     size: asset.fileSize || 0,
     kind: isVideo ? "video" : "image",
     file: asset.file || null,

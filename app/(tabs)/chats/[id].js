@@ -143,10 +143,11 @@ export default function ChatPage() {
     currentUserId,
   });
 
-  const { pickMedia, pickDocument } = useChatAttachments({
-    onAttachmentSelected: setSelectedAttachment,
-    onCloseMenu: () => setAttachmentMenuVisible(false),
-  });
+  const { capturePhoto, recordVideo, pickMedia, pickDocument } =
+    useChatAttachments({
+      onAttachmentSelected: setSelectedAttachment,
+      onCloseMenu: () => setAttachmentMenuVisible(false),
+    });
 
   const loading = sessionLoading || messagesLoading;
   const displayError = sessionError || error;
@@ -728,8 +729,8 @@ export default function ChatPage() {
     }
   };
 
-  const handleSendAttachment = async () => {
-    const success = await sendAttachment();
+  const handleSendAttachment = async (attachmentOverride = null) => {
+    const success = await sendAttachment(attachmentOverride);
     if (success) {
       isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
@@ -1091,6 +1092,8 @@ export default function ChatPage() {
           {attachmentMenuVisible && (
             <AttachmentMenu
               styles={styles}
+              onTakePhotoPress={capturePhoto}
+              onRecordVideoPress={recordVideo}
               onMediaPress={pickMedia}
               onDocumentPress={pickDocument}
             />
@@ -1221,10 +1224,15 @@ export default function ChatPage() {
             onToggleAttachmentMenu={() =>
               setAttachmentMenuVisible((previous) => !previous)
             }
+            onTakePhoto={capturePhoto}
+            onRecordVideo={recordVideo}
             onSend={
               selectedAttachment && !editingMessage
-                ? handleSendAttachment
+                ? () => handleSendAttachment()
                 : handleSendMessage
+            }
+            onSendVoiceMessage={(audioAttachment) =>
+              handleSendAttachment(audioAttachment)
             }
             sending={sending}
             uploading={uploading}

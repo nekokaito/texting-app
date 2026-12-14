@@ -1,13 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   Text,
   TextInput,
   View,
 } from "react-native";
+import {
+  formatAudioDuration,
+  useVoiceRecorder,
+} from "../../hooks/useVoiceRecorder";
 
 export default function ChatComposer({
   styles,
@@ -23,11 +27,33 @@ export default function ChatComposer({
   onRemoveAttachment,
   attachmentMenuVisible,
   onToggleAttachmentMenu,
+  onTakePhoto,
+  onRecordVideo,
   onSend,
+  onSendVoiceMessage,
   sending,
   uploading,
 }) {
+  const [cameraOptionsVisible, setCameraOptionsVisible] = useState(false);
+
+  const {
+    isRecording,
+    isPreparing,
+    durationSeconds,
+    startRecording,
+    cancelRecording,
+    stopAndGetRecording,
+  } = useVoiceRecorder();
+
   const busy = sending || uploading;
+
+  const handleStopAndSendVoice = async () => {
+    if (busy) return;
+    const audioAttachment = await stopAndGetRecording();
+    if (audioAttachment) {
+      await onSendVoiceMessage?.(audioAttachment);
+    }
+  };
 
   return (
     <View style={styles.composerContainer}>
@@ -77,7 +103,9 @@ export default function ChatComposer({
                   ? "Photo"
                   : replyMessage.message_type === "VIDEO"
                     ? "Video"
-                    : "Attachment")}
+                    : replyMessage.message_type === "AUDIO"
+                      ? "Voice message"
+                      : "Attachment")}
             </Text>
           </View>
 
@@ -118,9 +146,9 @@ export default function ChatComposer({
 
             <Text style={styles.attachmentPreviewType}>
               {selectedAttachment.kind === "image"
-                ? "Image"
+                ? "Image • Add a caption below"
                 : selectedAttachment.kind === "video"
-                  ? "Video"
+                  ? "Video • Add a caption below"
                   : "Document"}
             </Text>
           </View>
@@ -139,79 +167,173 @@ export default function ChatComposer({
         </View>
       )}
 
-      <View style={styles.inputContainer}>
-        {!editingMessage && (
-          <Pressable style={styles.addButton} onPress={onToggleAttachmentMenu}>
-            <Ionicons
-              name={attachmentMenuVisible ? "close" : "add"}
-              size={27}
-              color={theme.colors.primary}
-            />
-          </Pressable>
-        )}
-
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          placeholder={editingMessage ? "Edit message" : "Message"}
-          placeholderTextColor={theme.colors.onSurfaceVariant}
-          multiline
-          textAlignVertical="center"
-          style={styles.textInput}
-        />
-
-        {!editingMessage && text.trim().length === 0 && !selectedAttachment ? (
-          <>
-            <Pressable
-              style={styles.inputIcon}
-              onPress={() =>
-                Alert.alert("Camera", "Camera will be added later.")
-              }
-            >
-              <Ionicons
-                name="camera-outline"
-                size={27}
-                color={theme.colors.primary}
-              />
-            </Pressable>
-
-            <Pressable
-              style={styles.inputIcon}
-              onPress={() =>
-                Alert.alert("Voice", "Voice recording will be added later.")
-              }
-            >
-              <Ionicons
-                name="mic-outline"
-                size={27}
-                color={theme.colors.primary}
-              />
-            </Pressable>
-          </>
-        ) : (
+      {cameraOptionsVisible && !isRecording && (
+        <View style={styles.cameraQuickMenu}>
           <Pressable
-            style={[
-              styles.sendButton,
-              sending && styles.sendButtonDisabled,
-            ]}
-            onPress={onSend}
-            disabled={busy || (editingMessage && text.trim().length === 0)}
+            style={styles.attachmentOption}
+            onPress={() => {
+              setCameraOptionsVisible(false);
+              onTakePhoto?.();
+            }}
+          >
+            <View style={styles.cameraIconContainer}>
+              <Ionicons name="camera-outline" size={20} color="#FFFFFF" />
+            </View>
+            <Text style={styles.attachmentOptionText}>Picture</Text>
+          </Pressable>
+
+          <Pressable
+            style={styles.attachmentOption}
+            onPress={() => {
+              setCameraOptionsVisible(false);
+              onRecordVideo?.();
+            }}
+          >
+            <View style={styles.videoCaptureIconContainer}>
+              <Ionicons name="videocam-outline" size={20} color="#FFFFFF" />
+            </View>
+            <Text style={styles.attachmentOptionText}>Video</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {isRecording ? (
+        <View style={styles.recordingContainer}>
+          <Pressable
+            style={styles.cancelRecordingButton}
+            onPress={cancelRecording}
+            disabled={busy}
+          >
+            <Ionicons name="trash-outline" size={24} color="#EF4444" />
+          </Pressable>
+
+          <View style={styles.recordingStatusBox}>
+            <View style={styles.recordingDot} />
+            <Text style={styles.recordingTimerText}>
+              {formatAudioDuration(durationSeconds)}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={styles.recordingHintText}
+            >
+              Recording voice...
+            </Text>
+          </View>
+
+          <Pressable
+            style={[styles.sendButton, busy && styles.sendButtonDisabled]}
+            onPress={handleStopAndSendVoice}
+            disabled={busy}
           >
             {busy ? (
-              <ActivityIndicator
-                size="small"
-                color={theme.colors.onPrimary}
-              />
+              <ActivityIndicator size="small" color={theme.colors.onPrimary} />
             ) : (
               <Ionicons
-                name={editingMessage ? "checkmark" : "send"}
-                size={22}
+                name="send"
+                size={21}
                 color={theme.colors.onPrimary}
               />
             )}
           </Pressable>
-        )}
-      </View>
+        </View>
+      ) : (
+        <View style={styles.inputContainer}>
+          {!editingMessage && (
+            <Pressable
+              style={styles.addButton}
+              onPress={() => {
+                setCameraOptionsVisible(false);
+                onToggleAttachmentMenu();
+              }}
+            >
+              <Ionicons
+                name={attachmentMenuVisible ? "close" : "add"}
+                size={27}
+                color={theme.colors.primary}
+              />
+            </Pressable>
+          )}
+
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder={
+              editingMessage
+                ? "Edit message"
+                : selectedAttachment
+                  ? "Add a caption..."
+                  : "Message"
+            }
+            placeholderTextColor={theme.colors.onSurfaceVariant}
+            multiline
+            textAlignVertical="center"
+            style={styles.textInput}
+          />
+
+          {!editingMessage &&
+          text.trim().length === 0 &&
+          !selectedAttachment ? (
+            <>
+              <Pressable
+                style={styles.inputIcon}
+                disabled={busy}
+                onPress={() => {
+                  if (attachmentMenuVisible) onToggleAttachmentMenu();
+                  setCameraOptionsVisible((prev) => !prev);
+                }}
+              >
+                <Ionicons
+                  name={cameraOptionsVisible ? "close-circle-outline" : "camera-outline"}
+                  size={27}
+                  color={theme.colors.primary}
+                />
+              </Pressable>
+
+              <Pressable
+                style={styles.inputIcon}
+                disabled={busy || isPreparing}
+                onPress={() => {
+                  setCameraOptionsVisible(false);
+                  if (attachmentMenuVisible) onToggleAttachmentMenu();
+                  startRecording();
+                }}
+              >
+                {uploading ? (
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                ) : (
+                  <Ionicons
+                    name="mic-outline"
+                    size={27}
+                    color={theme.colors.primary}
+                  />
+                )}
+              </Pressable>
+            </>
+          ) : (
+            <Pressable
+              style={[
+                styles.sendButton,
+                sending && styles.sendButtonDisabled,
+              ]}
+              onPress={onSend}
+              disabled={busy || (editingMessage && text.trim().length === 0)}
+            >
+              {busy ? (
+                <ActivityIndicator
+                  size="small"
+                  color={theme.colors.onPrimary}
+                />
+              ) : (
+                <Ionicons
+                  name={editingMessage ? "checkmark" : "send"}
+                  size={22}
+                  color={theme.colors.onPrimary}
+                />
+              )}
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   );
 }

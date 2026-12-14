@@ -12,12 +12,13 @@ import {
 export default function ChatComposer({
   styles,
   theme,
-  bottom,
   text,
   setText,
   replyMessage,
   currentUserId,
   onClearReply,
+  editingMessage,
+  onCancelEdit,
   selectedAttachment,
   onRemoveAttachment,
   attachmentMenuVisible,
@@ -29,8 +30,37 @@ export default function ChatComposer({
   const busy = sending || uploading;
 
   return (
-    <View style={[styles.composerContainer, { bottom }]}>
-      {replyMessage && (
+    <View style={styles.composerContainer}>
+      {editingMessage && (
+        <View style={styles.replyBar}>
+          <View style={styles.replyIndicator} />
+
+          <View style={styles.replyContent}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <Ionicons
+                name="pencil"
+                size={13}
+                color={theme.colors.primary}
+              />
+              <Text style={styles.replyTitle}>Editing message</Text>
+            </View>
+
+            <Text numberOfLines={1} style={styles.replyText}>
+              {editingMessage.content || "Message"}
+            </Text>
+          </View>
+
+          <Pressable onPress={onCancelEdit} style={styles.closeReplyButton}>
+            <Ionicons
+              name="close-circle"
+              size={27}
+              color={theme.colors.onSurfaceVariant}
+            />
+          </Pressable>
+        </View>
+      )}
+
+      {!editingMessage && replyMessage && (
         <View style={styles.replyBar}>
           <View style={styles.replyIndicator} />
 
@@ -42,7 +72,12 @@ export default function ChatComposer({
             </Text>
 
             <Text numberOfLines={1} style={styles.replyText}>
-              {replyMessage.content}
+              {replyMessage.content ||
+                (replyMessage.message_type === "IMAGE"
+                  ? "Photo"
+                  : replyMessage.message_type === "VIDEO"
+                    ? "Video"
+                    : "Attachment")}
             </Text>
           </View>
 
@@ -56,7 +91,7 @@ export default function ChatComposer({
         </View>
       )}
 
-      {selectedAttachment && (
+      {!editingMessage && selectedAttachment && (
         <View style={styles.attachmentPreview}>
           {selectedAttachment.kind === "image" ? (
             <Image
@@ -105,25 +140,27 @@ export default function ChatComposer({
       )}
 
       <View style={styles.inputContainer}>
-        <Pressable style={styles.addButton} onPress={onToggleAttachmentMenu}>
-          <Ionicons
-            name={attachmentMenuVisible ? "close" : "add"}
-            size={27}
-            color={theme.colors.primary}
-          />
-        </Pressable>
+        {!editingMessage && (
+          <Pressable style={styles.addButton} onPress={onToggleAttachmentMenu}>
+            <Ionicons
+              name={attachmentMenuVisible ? "close" : "add"}
+              size={27}
+              color={theme.colors.primary}
+            />
+          </Pressable>
+        )}
 
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="Message"
+          placeholder={editingMessage ? "Edit message" : "Message"}
           placeholderTextColor={theme.colors.onSurfaceVariant}
           multiline
           textAlignVertical="center"
           style={styles.textInput}
         />
 
-        {text.trim().length === 0 && !selectedAttachment ? (
+        {!editingMessage && text.trim().length === 0 && !selectedAttachment ? (
           <>
             <Pressable
               style={styles.inputIcon}
@@ -158,7 +195,7 @@ export default function ChatComposer({
               sending && styles.sendButtonDisabled,
             ]}
             onPress={onSend}
-            disabled={busy}
+            disabled={busy || (editingMessage && text.trim().length === 0)}
           >
             {busy ? (
               <ActivityIndicator
@@ -167,7 +204,7 @@ export default function ChatComposer({
               />
             ) : (
               <Ionicons
-                name="send"
+                name={editingMessage ? "checkmark" : "send"}
                 size={22}
                 color={theme.colors.onPrimary}
               />

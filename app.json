@@ -7,7 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "textingapp",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true
     },
@@ -18,7 +17,6 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "edgeToEdgeEnabled": false,
       "predictiveBackGestureEnabled": false,
       "package": "com.ius.textingapp"
     },
@@ -43,17 +41,24 @@
       "expo-font",
       "expo-secure-store",
       "expo-web-browser",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-image",
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
     },
     "extra": {
-      "router": {},
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
       "eas": {
-        "projectId": "48057f0e-ea68-4591-a5cf-ec54bbcbe9b2"
+        "projectId": "44452189-2b7b-43ce-94ed-ba5ea4965ff6"
       }
-    }
+    },
+    "owner": "villaincause"
   }
 }

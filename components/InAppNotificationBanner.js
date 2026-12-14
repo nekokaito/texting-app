@@ -1,0 +1,245 @@
+import { Ionicons } from "@expo/vector-icons";
+import { usePathname, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useTheme } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { connectSocket, getSocket } from "../services/socket";
+
+export default function InAppNotificationBanner() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+
+  const [banner, setBanner] = useState(null);
+  const translateY = useRef(new Animated.Value(-140)).current;
+  const hideTimerRef = useRef(null);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const dismissBanner = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+
+    Animated.timing(translateY, {
+      toValue: -140,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(() => {
+      setBanner(null);
+    });
+  }, [translateY]);
+
+  const showBanner = useCallback(
+    (payload) => {
+      if (AppState.currentState !== "active") return;
+      if (!payload?.chatId) return;
+
+      // Do not show banner if user is already inside this chat
+      const activeChatPath = `/chats/${payload.chatId}`;
+      if (pathnameRef.current === activeChatPath) {
+        return;
+      }
+
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+      }
+
+      setBanner(payload);
+      translateY.setValue(-140);
+
+      Animated.spring(translateY, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 75,
+        friction: 11,
+      }).start();
+
+      hideTimerRef.current = setTimeout(() => {
+        dismissBanner();
+      }, 4200);
+    },
+    [dismissBanner, translateY],
+  );
+
+  useEffect(() => {
+    let active = true;
+    let boundSocket = null;
+
+    const handleIncomingNotif = (payload) => {
+      if (!active) return;
+      showBanner(payload);
+    };
+
+    const bindListener = async () => {
+      const sock = getSocket() || (await connectSocket());
+      if (!active || !sock) return;
+      boundSocket = sock;
+      sock.off("notification:new", handleIncomingNotif);
+      sock.on("notification:new", handleIncomingNotif);
+    };
+
+    bindListener();
+    const interval = setInterval(() => {
+      if (!getSocket()?.connected) {
+        bindListener();
+      } else if (boundSocket !== getSocket()) {
+        bindListener();
+      }
+    }, 3000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      if (boundSocket) {
+        boundSocket.off("notification:new", handleIncomingNotif);
+      }
+    };
+  }, [showBanner]);
+
+  if (!banner) return null;
+
+  const isReminder =
+    banner.type === "ASSIGNMENT_REMINDER" || banner.type === "ASSIGNMENT";
+  const isNotice = banner.type === "NOTICE";
+
+  const bannerIcon =
+    banner.type === "ASSIGNMENT_REMINDER"
+      ? "alarm"
+      : banner.type === "ASSIGNMENT"
+        ? "document-text"
+        : isNotice
+          ? "megaphone"
+          : "chatbubble-ellipses";
+
+  const iconBgColor = isReminder
+    ? theme.colors.tertiaryContainer
+    : isNotice
+      ? theme.colors.secondaryContainer
+      : theme.colors.primaryContainer;
+
+  const iconColor = isReminder
+    ? theme.colors.onTertiaryContainer
+    : isNotice
+      ? theme.colors.onSecondaryContainer
+      : theme.colors.onPrimaryContainer;
+
+  const handlePress = () => {
+    const targetChatId = banner.chatId;
+    const targetAssignmentId = banner.assignmentId;
+    dismissBanner();
+
+    if (targetAssignmentId) {
+      router.push(`/chats/assignments/${targetChatId}`);
+    } else {
+      router.push(`/chats/${targetChatId}`);
+    }
+  };
+
+  return (
+    <Animated.View
+      style={[
+        styles.wrapper,
+        {
+          top: Math.max(insets.top + 6, 14),
+          transform: [{ translateY }],
+        },
+      ]}
+    >
+      <Pressable
+        onPress={handlePress}
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.colors.elevation?.level3 || theme.colors.surface,
+            borderColor: theme.colors.outlineVariant,
+          },
+        ]}
+      >
+        <View style={[styles.iconCircle, { backgroundColor: iconBgColor }]}>
+          <Ionicons name={bannerIcon} size={20} color={iconColor} />
+        </View>
+
+        <View style={styles.textContainer}>
+          <Text
+            numberOfLines={1}
+            style={[styles.title, { color: theme.colors.onSurface }]}
+          >
+            {banner.title || "New Notification"}
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={[styles.body, { color: theme.colors.onSurfaceVariant }]}
+          >
+            {banner.body}
+          </Text>
+        </View>
+
+        <Pressable hitSlop={10} onPress={dismissBanner} style={styles.closeBtn}>
+          <Ionicons
+            name="close"
+            size={18}
+            color={theme.colors.onSurfaceVariant}
+          />
+        </Pressable>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    zIndex: 9999,
+    elevation: 12,
+  },
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    gap: 12,
+  },
+  iconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  textContainer: {
+    flex: 1,
+  },
+  title: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  body: {
+    fontSize: 13.5,
+    marginTop: 2,
+    lineHeight: 18,
+  },
+  closeBtn: {
+    padding: 4,
+  },
+});

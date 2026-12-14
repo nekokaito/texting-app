@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Link, Stack } from "expo-router";
+import { Link } from "expo-router";
+import { Stack } from "expo-router/js-stack";
 import { useEffect } from "react";
 import { TouchableOpacity, View, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
@@ -20,24 +21,25 @@ export default function ChatsLayout() {
   return (
     <PaperProvider theme={theme}>
       <Stack
+        detachInactiveScreens={false}
         screenOptions={{
-          statusBarStyle: isDark ? "light" : "dark",
-          statusBarColor: colors.background,
-          navigationBarColor: colors.background,
+          cardStyle: {
+            backgroundColor: colors.background,
+          },
         }}
       >
         <Stack.Screen
           name="index"
           options={{
             title: "Chats",
-            headerLargeTitle: true,
-            headerTransparent: false,
+            headerTitleAlign: "left",
+            headerShadowVisible: false,
             headerStyle: {
               backgroundColor: colors.background,
             },
             headerTintColor: colors.onSurface,
-            headerLargeTitleStyle: {
-              fontSize: 34,
+            headerTitleStyle: {
+              fontSize: 28,
               fontWeight: "700",
               color: colors.onSurface,
             },
@@ -45,14 +47,15 @@ export default function ChatsLayout() {
               <View
                 style={{
                   flexDirection: "row",
-                  gap: 30,
+                  alignItems: "center",
+                  gap: 24,
                 }}
               >
                 <TouchableOpacity>
                   <Ionicons
                     name="camera-outline"
                     color={colors.primary}
-                    size={30}
+                    size={28}
                   />
                 </TouchableOpacity>
 
@@ -61,18 +64,18 @@ export default function ChatsLayout() {
                     <Ionicons
                       name="add-circle"
                       color={colors.primary}
-                      size={30}
+                      size={28}
                     />
                   </TouchableOpacity>
                 </Link>
               </View>
             ),
             headerSearchBarOptions: {
-              placeholder: "Search",
+              placeholder: "Search chats...",
               textColor: colors.onSurface,
               hintTextColor: colors.onSurfaceVariant,
               headerIconColor: colors.primary,
-              barTintColor: colors.surface,
+              barTintColor: colors.surfaceVariant,
             },
           }}
         />

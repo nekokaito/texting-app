@@ -2,6 +2,7 @@ import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
+import { clearStoredSession, isJwtTokenExpired } from "../utils/authSession";
 import { getItem } from "../utils/storage";
 
 const SESSION_KEY = "user_session";
@@ -16,15 +17,19 @@ export default function Index() {
 
   const checkSession = async () => {
     try {
-      const session = await getItem(SESSION_KEY);
+      const raw = await getItem(SESSION_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      const token = parsed?.token;
 
-      if (session) {
+      if (token && !isJwtTokenExpired(token)) {
         setHasSession(true);
       } else {
+        if (raw) {
+          await clearStoredSession();
+        }
         setHasSession(false);
       }
-    } catch (error) {
-      console.log("Session check failed:", error);
+    } catch {
       setHasSession(false);
     } finally {
       setLoading(false);

@@ -1,42 +1,106 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useHeaderHeight } from "@react-navigation/elements";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  ImageBackground,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { useTheme } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
+import MediaViewerModal from "../../../components/chat/MediaViewerModal";
+import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
-import { useKeyboardHeight } from "../../../hooks/useKeyboardHeight";
+import { getCachedChats } from "../../../services/chatCacheService";
 import { getSocket } from "../../../services/socket";
+import {
+  getChatWallpaper,
+  loadChatWallpaper,
+  onChatWallpaperChange,
+  syncChatWallpaperFromServer,
+} from "../../../services/wallpaperService";
 import { createChatStyles } from "../../../styles/chatStyles";
+
+const keyExtractor = (item, index) => String(item.message_id ?? index);
 
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const styles = useMemo(() => createChatStyles(theme), [theme]);
   const chatId = Array.isArray(id) ? id[0] : id;
 
   const flatListRef = useRef(null);
-  const [chatInfo, setChatInfo] = useState(null);
-  const [chatInfoLoading, setChatInfoLoading] = useState(true);
-  const [otherUserOnline, setOtherUserOnline] = useState(false);
+  const scrollOffsetRef = useRef(0);
+  const isRestoringScrollRef = useRef(false);
+  const hasMessagesRef = useRef(false);
+  const userHasScrolledRef = useRef(false);
+  const isUserDraggingRef = useRef(false);
+  const previousMessagesLengthRef = useRef(0);
+  const isNearBottomRef = useRef(true);
+  const isScreenFocusedRef = useRef(true);
+
+  const [wallpaper, setWallpaper] = useState(() => getChatWallpaper(chatId));
+  const [actionMessage, setActionMessage] = useState(null);
+
+  useEffect(() => {
+    setWallpaper(getChatWallpaper(chatId));
+    loadChatWallpaper(chatId).then(setWallpaper);
+    return onChatWallpaperChange(chatId, setWallpaper);
+  }, [chatId]);
+
+  const cachedHeaderChat = useMemo(
+    () =>
+      getCachedChats().find(
+        (item) => String(item.CHAT_ID ?? item.chat_id) === String(chatId),
+      ) || null,
+    [chatId],
+  );
+
+  const [chatInfo, setChatInfo] = useState(cachedHeaderChat);
+  const [chatInfoLoading, setChatInfoLoading] = useState(!cachedHeaderChat);
+  const [otherUserOnline, setOtherUserOnline] = useState(
+    cachedHeaderChat?.OTHER_IS_ONLINE === "Y" ||
+      cachedHeaderChat?.OTHER_IS_ONLINE === true,
+  );
   const [otherUserLastSeen, setOtherUserLastSeen] = useState(null);
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
+
+  const [pinnedItems, setPinnedItems] = useState([]);
+  const [pinnedIndex, setPinnedIndex] = useState(0);
+  const [pinnedDismissed, setPinnedDismissed] = useState(false);
+
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [activeMedia, setActiveMedia] = useState({
+    url: "",
+    resolvedUri: "",
+    type: "image",
+    name: "",
+    aspectRatio: 16 / 9,
+  });
 
   const {
     token,
@@ -48,6 +112,9 @@ export default function ChatPage() {
   const {
     messages,
     loading: messagesLoading,
+    loadingOlder,
+    hasMore,
+    loadOlderMessages,
     setMessages,
     error,
     setError,
@@ -57,6 +124,13 @@ export default function ChatPage() {
     uploading,
     replyMessage,
     setReplyMessage,
+    editingMessage,
+    startEditingMessage,
+    cancelEditingMessage,
+    toggleStarMessage,
+    forwardMessage,
+    deleteMessage,
+    applyDeletedMessageLocally,
     selectedAttachment,
     setSelectedAttachment,
     text,
@@ -69,8 +143,6 @@ export default function ChatPage() {
     currentUserId,
   });
 
-  const { keyboardHeight } = useKeyboardHeight();
-
   const { pickMedia, pickDocument } = useChatAttachments({
     onAttachmentSelected: setSelectedAttachment,
     onCloseMenu: () => setAttachmentMenuVisible(false),
@@ -79,24 +151,199 @@ export default function ChatPage() {
   const loading = sessionLoading || messagesLoading;
   const displayError = sessionError || error;
 
+  // Newest-first order for inverted FlatList so offset 0 is natively the bottom
+  const invertedMessages = useMemo(
+    () => (Array.isArray(messages) ? [...messages].reverse() : []),
+    [messages],
+  );
+
+  const loadPinnedAnnouncements = useCallback(async () => {
+    if (!chatId || !token) return;
+
+    try {
+      const [noticesRes, assignmentsRes] = await Promise.all([
+        fetch(`${API_URL}/api/chats/${chatId}/notices`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null),
+        fetch(`${API_URL}/api/chats/${chatId}/assignments`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null),
+      ]);
+
+      const combined = [];
+
+      if (noticesRes && noticesRes.ok) {
+        const nData = await noticesRes.json().catch(() => ({}));
+        for (const n of nData.notices || []) {
+          combined.push({
+            key: `notice-${n.noticeId}`,
+            kind: "NOTICE",
+            id: n.noticeId,
+            title: n.title,
+            preview: n.content || "Tap to view notice",
+            createdAt: n.createdAt ? new Date(n.createdAt).getTime() : 0,
+          });
+        }
+      }
+
+      if (assignmentsRes && assignmentsRes.ok) {
+        const aData = await assignmentsRes.json().catch(() => ({}));
+        for (const a of aData.assignments || []) {
+          const dueLabel = a.dueDate
+            ? `Due ${new Date(a.dueDate).toLocaleDateString([], {
+                day: "numeric",
+                month: "short",
+              })}`
+            : "";
+          combined.push({
+            key: `assignment-${a.assignmentId}`,
+            kind: "ASSIGNMENT",
+            id: a.assignmentId,
+            title: a.title,
+            preview:
+              a.description || dueLabel || "Tap to view & submit assignment",
+            createdAt: a.createdAt ? new Date(a.createdAt).getTime() : 0,
+          });
+        }
+      }
+
+      combined.sort((a, b) => b.createdAt - a.createdAt);
+      const topPinned = combined.slice(0, 3);
+
+      setPinnedItems(topPinned);
+      setPinnedIndex((prev) =>
+        topPinned.length === 0 ? 0 : Math.min(prev, topPinned.length - 1),
+      );
+    } catch (err) {
+      console.warn("[PinnedBanner] Failed to load pinned items:", err);
+    }
+  }, [chatId, token]);
+
+  const resolvedChatInfo = useMemo(() => {
+    if (chatInfo) return chatInfo;
+    if (!Array.isArray(messages) || messages.length === 0) return null;
+
+    const otherMsg = messages.find(
+      (m) =>
+        m?.sender_id != null &&
+        currentUserId != null &&
+        String(m.sender_id) !== String(currentUserId),
+    );
+
+    if (!otherMsg) return null;
+
+    return {
+      CHAT_ID: Number(chatId),
+      OTHER_USER_ID: otherMsg.sender_id,
+      OTHER_FULL_NAME: otherMsg.sender_name || "User",
+      OTHER_USERNAME: otherMsg.sender_username || "",
+      OTHER_PROFILE_PICTURE: otherMsg.sender_avatar || null,
+    };
+  }, [chatInfo, messages, currentUserId, chatId]);
+
+  const applySavedScrollOffset = useCallback(() => {
+    const savedOffset = scrollOffsetRef.current;
+    if (savedOffset <= 0) return;
+    flatListRef.current?.scrollToOffset({
+      offset: savedOffset,
+      animated: false,
+    });
+  }, []);
+
+  const prepareForNavigation = useCallback(() => {
+    isScreenFocusedRef.current = false;
+    if (scrollOffsetRef.current > 0) {
+      isRestoringScrollRef.current = true;
+    }
+  }, []);
+
+  const scrollToAbsoluteBottom = useCallback((animated = true) => {
+    if (!isScreenFocusedRef.current || isRestoringScrollRef.current) return;
+    scrollOffsetRef.current = 0;
+    flatListRef.current?.scrollToOffset({
+      offset: 0,
+      animated,
+    });
+  }, []);
+
+  useEffect(() => {
+    scrollOffsetRef.current = 0;
+    isRestoringScrollRef.current = false;
+    userHasScrolledRef.current = false;
+    isUserDraggingRef.current = false;
+    previousMessagesLengthRef.current = 0;
+    isNearBottomRef.current = true;
+    setPinnedIndex(0);
+    setPinnedDismissed(false);
+    setActionMessage(null);
+  }, [chatId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      isScreenFocusedRef.current = true;
+      const savedOffset = scrollOffsetRef.current;
+      let outerRaf = null;
+      let innerRaf = null;
+
+      if (savedOffset > 0) {
+        isRestoringScrollRef.current = true;
+        userHasScrolledRef.current = true;
+        isNearBottomRef.current = false;
+        applySavedScrollOffset();
+
+        outerRaf = requestAnimationFrame(() => {
+          applySavedScrollOffset();
+          innerRaf = requestAnimationFrame(() => {
+            applySavedScrollOffset();
+            isRestoringScrollRef.current = false;
+          });
+        });
+      }
+
+      if (chatId) {
+        loadChatWallpaper(chatId).then(setWallpaper);
+      }
+      loadPinnedAnnouncements();
+
+      return () => {
+        if (outerRaf !== null) cancelAnimationFrame(outerRaf);
+        if (innerRaf !== null) cancelAnimationFrame(innerRaf);
+        prepareForNavigation();
+      };
+    }, [
+      chatId,
+      loadPinnedAnnouncements,
+      applySavedScrollOffset,
+      prepareForNavigation,
+    ]),
+  );
+
+  const markMessageAsSeen = useCallback(
+    (message) => {
+      if (!message?.message_id || !chatId || !currentUserId) return;
+      if (String(message.sender_id) === String(currentUserId)) return;
+
+      const socket = getSocket();
+      if (!socket) return;
+
+      socket.emit("message_seen", {
+        messageId: message.message_id,
+        chatId: Number(chatId),
+      });
+    },
+    [chatId, currentUserId],
+  );
+
   useEffect(() => {
     if (!chatId || !token) return;
 
     const socket = getSocket();
-
-    if (!socket) {
-      console.log("[Chat] Socket is not available");
-      return;
-    }
+    if (!socket) return;
 
     socket.emit("join_chat", { chatId });
 
-    console.log("[Chat] Joined chat room:", chatId);
-
     return () => {
       socket.emit("leave_chat", { chatId });
-
-      console.log("[Chat] Left chat room:", chatId);
     };
   }, [chatId, token]);
 
@@ -104,15 +351,9 @@ export default function ChatPage() {
     if (!chatId || !token) return;
 
     const socket = getSocket();
-
-    if (!socket) {
-      console.log("[Chat] Socket is not available for messages");
-      return;
-    }
+    if (!socket) return;
 
     const handleReceiveMessage = (message) => {
-      console.log("[Chat] Live message received:", message);
-
       const incomingChatId =
         message.CHAT_ID ?? message.chat_id ?? message.chatId;
 
@@ -122,11 +363,26 @@ export default function ChatPage() {
 
       addIncomingMessage(message);
 
-      const messageId = message.MESSAGE_ID ?? message.message_id;
+      const msgType = String(
+        message.MESSAGE_TYPE ?? message.message_type ?? "",
+      ).toUpperCase();
+      const msgText = String(
+        message.MESSAGE_TEXT ?? message.content ?? "",
+      ).trim();
 
+      if (
+        msgType === "ANNOUNCEMENT" ||
+        /^📢\s*NOTICE:/i.test(msgText) ||
+        /^📝\s*ASSIGNMENT:/i.test(msgText)
+      ) {
+        setPinnedDismissed(false);
+        setPinnedIndex(0);
+        loadPinnedAnnouncements();
+      }
+
+      const messageId = message.MESSAGE_ID ?? message.message_id;
       const senderId = message.SENDER_ID ?? message.sender_id;
 
-      // Only mark messages from OTHER users as seen.
       if (messageId && senderId && String(senderId) !== String(currentUserId)) {
         markMessageAsSeen({
           message_id: messageId,
@@ -135,26 +391,97 @@ export default function ChatPage() {
       }
     };
 
+    const handleMessageEdited = (payload) => {
+      const incomingChatId =
+        payload?.chatId ?? payload?.CHAT_ID ?? payload?.chat_id;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+
+      const targetId =
+        payload?.messageId ?? payload?.MESSAGE_ID ?? payload?.message_id;
+      const updatedText =
+        payload?.messageText ??
+        payload?.MESSAGE_TEXT ??
+        payload?.content ??
+        payload?.text;
+
+      if (!targetId || updatedText === undefined) return;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.message_id) === String(targetId)
+            ? { ...m, content: String(updatedText), is_edited: true }
+            : m,
+        ),
+      );
+    };
+
+    const handleMessageDeleted = (payload) => {
+      const incomingChatId =
+        payload?.chatId ?? payload?.CHAT_ID ?? payload?.chat_id;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+
+      const targetId =
+        payload?.messageId ?? payload?.MESSAGE_ID ?? payload?.message_id;
+      if (!targetId) return;
+
+      applyDeletedMessageLocally(targetId, payload?.mode || "everyone");
+    };
+
+    const handlePinnedUpdate = (payload) => {
+      const incomingChatId = payload?.chatId ?? payload?.CHAT_ID;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+      setPinnedDismissed(false);
+      setPinnedIndex(0);
+      loadPinnedAnnouncements();
+    };
+
+    const handleWallpaperUpdated = (payload) => {
+      const incomingChatId = payload?.chatId ?? payload?.CHAT_ID;
+      if (!incomingChatId || String(incomingChatId) !== String(chatId)) {
+        return;
+      }
+      if ("wallpaper" in payload) {
+        syncChatWallpaperFromServer(chatId, payload.wallpaper).then(setWallpaper);
+      }
+    };
+
     socket.on("receive_message", handleReceiveMessage);
+    socket.on("message_edited", handleMessageEdited);
+    socket.on("message_deleted", handleMessageDeleted);
+    socket.on("group_pinned_update", handlePinnedUpdate);
+    socket.on("chat_wallpaper_updated", handleWallpaperUpdated);
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
+      socket.off("message_edited", handleMessageEdited);
+      socket.off("message_deleted", handleMessageDeleted);
+      socket.off("group_pinned_update", handlePinnedUpdate);
+      socket.off("chat_wallpaper_updated", handleWallpaperUpdated);
     };
-  }, [chatId, token, addIncomingMessage]);
+  }, [
+    chatId,
+    token,
+    currentUserId,
+    addIncomingMessage,
+    applyDeletedMessageLocally,
+    loadPinnedAnnouncements,
+    markMessageAsSeen,
+    setMessages,
+  ]);
 
   useEffect(() => {
     if (!chatId || !token) return;
 
     const socket = getSocket();
-
-    if (!socket) {
-      console.log("[Chat] Socket is not available for message status");
-      return;
-    }
+    if (!socket) return;
 
     const handleMessageStatus = (statusUpdate) => {
-      console.log("[Chat] Message status update:", statusUpdate);
-
       const incomingChatId =
         statusUpdate.chatId ?? statusUpdate.CHAT_ID ?? statusUpdate.chat_id;
 
@@ -172,16 +499,13 @@ export default function ChatPage() {
         statusUpdate.STATUS ??
         statusUpdate.message_status;
 
-      if (!messageId || !status) {
-        return;
-      }
+      if (!messageId || !status) return;
 
       setMessages((previousMessages) =>
         previousMessages.map((message) => {
           if (String(message.message_id) !== String(messageId)) {
             return message;
           }
-
           return {
             ...message,
             message_status: String(status).toUpperCase(),
@@ -195,7 +519,7 @@ export default function ChatPage() {
     return () => {
       socket.off("message_status", handleMessageStatus);
     };
-  }, [chatId, token]);
+  }, [chatId, token, setMessages]);
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -204,9 +528,11 @@ export default function ChatPage() {
 
     const loadChatInfo = async () => {
       try {
-        setChatInfoLoading(true);
+        if (!cachedHeaderChat) {
+          setChatInfoLoading(true);
+        }
 
-        const response = await fetch(`${API_URL}/api/chats`, {
+        const response = await fetch(`${API_URL}/api/chats?limit=50&offset=0`, {
           method: "GET",
           headers: {
             Authorization: `Bearer ${token}`,
@@ -214,8 +540,7 @@ export default function ChatPage() {
           },
         });
 
-        const data = await response.json();
-
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) {
           throw new Error(
             data.message || data.error || "Failed to load chat details.",
@@ -227,24 +552,24 @@ export default function ChatPage() {
           (item) => String(item.CHAT_ID ?? item.chat_id) === String(chatId),
         );
 
-        if (!cancelled) {
-          setChatInfo(selectedChat || null);
-
-          if (selectedChat) {
-            const initialOnline =
-              selectedChat.OTHER_IS_ONLINE === "Y" ||
-              selectedChat.OTHER_IS_ONLINE === true;
-
-            setOtherUserOnline(initialOnline);
-
-            if (initialOnline) {
-              setOtherUserLastSeen(null);
-            }
+        if (!cancelled && selectedChat) {
+          setChatInfo(selectedChat);
+          if ("WALLPAPER" in selectedChat) {
+            syncChatWallpaperFromServer(
+              chatId,
+              selectedChat.WALLPAPER || null,
+            ).then(setWallpaper);
+          }
+          const initialOnline =
+            selectedChat.OTHER_IS_ONLINE === "Y" ||
+            selectedChat.OTHER_IS_ONLINE === true;
+          setOtherUserOnline(initialOnline);
+          if (initialOnline) {
+            setOtherUserLastSeen(null);
           }
         }
-      } catch (err) {
-        console.error("Failed to load chat header:", err);
-        if (!cancelled) {
+      } catch {
+        if (!cancelled && !cachedHeaderChat) {
           setChatInfo(null);
         }
       } finally {
@@ -259,37 +584,24 @@ export default function ChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [chatId, token]);
+  }, [chatId, token, cachedHeaderChat]);
 
   useEffect(() => {
-    if (!chatId || !token || !chatInfo?.OTHER_USER_ID) {
+    if (!chatId || !token || !resolvedChatInfo?.OTHER_USER_ID) {
       return;
     }
 
     const socket = getSocket();
+    if (!socket) return;
 
-    if (!socket) {
-      console.log("[Presence] Socket is not available");
-      return;
-    }
-
-    const otherUserId = Number(chatInfo.OTHER_USER_ID);
-
-    console.log("[Presence] Watching user:", otherUserId);
+    const otherUserId = Number(resolvedChatInfo.OTHER_USER_ID);
 
     const formatLastSeen = (lastSeen) => {
-      if (!lastSeen) {
-        return null;
-      }
-
+      if (!lastSeen) return null;
       const date = new Date(lastSeen);
-
-      if (Number.isNaN(date.getTime())) {
-        return null;
-      }
+      if (Number.isNaN(date.getTime())) return null;
 
       const now = new Date();
-
       const isToday =
         date.getFullYear() === now.getFullYear() &&
         date.getMonth() === now.getMonth() &&
@@ -304,7 +616,6 @@ export default function ChatPage() {
 
       const yesterday = new Date(now);
       yesterday.setDate(now.getDate() - 1);
-
       const isYesterday =
         date.getFullYear() === yesterday.getFullYear() &&
         date.getMonth() === yesterday.getMonth() &&
@@ -328,16 +639,10 @@ export default function ChatPage() {
     };
 
     const handleUserStatus = (statusUpdate) => {
-      console.log("[Presence] User status update:", statusUpdate);
-
       const incomingUserId =
         statusUpdate?.userId ?? statusUpdate?.USER_ID ?? statusUpdate?.user_id;
 
-      if (!incomingUserId) {
-        return;
-      }
-
-      if (String(incomingUserId) !== String(otherUserId)) {
+      if (!incomingUserId || String(incomingUserId) !== String(otherUserId)) {
         return;
       }
 
@@ -346,52 +651,93 @@ export default function ChatPage() {
       ).toUpperCase();
 
       const online = status === "ONLINE";
-
       setOtherUserOnline(online);
-
-      if (online) {
-        setOtherUserLastSeen(null);
-      } else {
-        setOtherUserLastSeen(formatLastSeen(statusUpdate?.lastSeen));
-      }
+      setOtherUserLastSeen(online ? null : formatLastSeen(statusUpdate?.lastSeen));
     };
 
     socket.on("user_status", handleUserStatus);
-
-    socket.emit("get_user_status", {
-      userId: otherUserId,
-    });
-
-    console.log("[Presence] Requested status for user:", otherUserId);
+    socket.emit("get_user_status", { userId: otherUserId });
 
     return () => {
       socket.off("user_status", handleUserStatus);
     };
-  }, [chatId, token, chatInfo?.OTHER_USER_ID]);
+  }, [chatId, token, resolvedChatInfo?.OTHER_USER_ID]);
 
-  const scrollToEnd = (animated = true) => {
-    requestAnimationFrame(() => {
+  useEffect(() => {
+    hasMessagesRef.current = messages.length > 0;
+    const previousLength = previousMessagesLengthRef.current;
+
+    if (
+      isScreenFocusedRef.current &&
+      !isRestoringScrollRef.current &&
+      previousLength > 0 &&
+      messages.length > previousLength &&
+      !loadingOlder &&
+      (isNearBottomRef.current || !userHasScrolledRef.current)
+    ) {
       requestAnimationFrame(() => {
-        flatListRef.current?.scrollToEnd({
-          animated,
-        });
+        scrollToAbsoluteBottom(true);
       });
-    });
-  };
+    }
+
+    previousMessagesLengthRef.current = messages.length;
+  }, [messages.length, loadingOlder, scrollToAbsoluteBottom]);
+
+  useEffect(() => {
+    const handleKeyboardShow = () => {
+      if (
+        !isScreenFocusedRef.current ||
+        isRestoringScrollRef.current ||
+        !hasMessagesRef.current
+      ) {
+        return;
+      }
+      if (isNearBottomRef.current || !userHasScrolledRef.current) {
+        setTimeout(() => {
+          scrollToAbsoluteBottom(true);
+        }, 60);
+      }
+    };
+
+    const subscriptions = [
+      Keyboard.addListener("keyboardDidShow", handleKeyboardShow),
+    ];
+
+    if (Platform.OS === "ios") {
+      subscriptions.push(
+        Keyboard.addListener("keyboardWillShow", handleKeyboardShow),
+      );
+    }
+
+    return () => {
+      subscriptions.forEach((sub) => sub.remove());
+    };
+  }, [scrollToAbsoluteBottom]);
 
   const handleSendMessage = async () => {
+    const wasEditing = Boolean(editingMessage);
     const success = await sendMessage();
-
-    if (success) {
-      scrollToEnd();
+    if (success && !wasEditing) {
+      isRestoringScrollRef.current = false;
+      userHasScrolledRef.current = false;
+      isNearBottomRef.current = true;
+      scrollOffsetRef.current = 0;
+      requestAnimationFrame(() => {
+        scrollToAbsoluteBottom(true);
+      });
     }
   };
 
   const handleSendAttachment = async () => {
     const success = await sendAttachment();
-
     if (success) {
-      scrollToEnd();
+      isRestoringScrollRef.current = false;
+      userHasScrolledRef.current = false;
+      isNearBottomRef.current = true;
+      scrollOffsetRef.current = 0;
+      requestAnimationFrame(() => {
+        scrollToAbsoluteBottom(true);
+      });
     }
   };
 
@@ -400,45 +746,89 @@ export default function ChatPage() {
     fetchMessages();
   };
 
-  const markMessageAsSeen = (message) => {
-    if (!message?.message_id || !chatId || !currentUserId) {
-      return;
+  const messageByIdMap = useMemo(() => {
+    const map = new Map();
+    for (const m of messages) {
+      if (m?.message_id != null) {
+        map.set(String(m.message_id), m);
+      }
     }
+    return map;
+  }, [messages]);
 
-    // Don't mark our own messages as seen
-    if (String(message.sender_id) === String(currentUserId)) {
-      return;
-    }
+  const handleMessageLongPress = useCallback((message) => {
+    setActionMessage(message);
+  }, []);
 
-    const socket = getSocket();
-
-    if (!socket) {
-      console.log("[Chat] Socket is not available for seen status");
-      return;
-    }
-
-    socket.emit("message_seen", {
-      messageId: message.message_id,
-      chatId: Number(chatId),
+  const handleOpenMedia = useCallback((mediaPayload) => {
+    setActiveMedia({
+      url: mediaPayload.url || "",
+      resolvedUri: mediaPayload.resolvedUri || "",
+      type: mediaPayload.type || "image",
+      name: mediaPayload.name || "media",
+      aspectRatio: mediaPayload.aspectRatio || 16 / 9,
     });
+    setViewerVisible(true);
+  }, []);
 
-    console.log(`[Chat] Message ${message.message_id} marked as seen`);
-  };
+  const handleOpenAnnouncement = useCallback(
+    (kind) => {
+      if (!chatId) return;
+      prepareForNavigation();
+      if (kind === "ASSIGNMENT") {
+        router.push(`/chats/assignments/${chatId}`);
+      } else {
+        router.push(`/chats/notices/${chatId}`);
+      }
+    },
+    [chatId, router, prepareForNavigation],
+  );
 
-  const handleMessageLongPress = (message) => {
-    setReplyMessage(message);
-  };
+  const renderMessageItem = useCallback(
+    ({ item, index }) => (
+      <MessageBubble
+        message={item}
+        replyPreview={
+          item.reply_to
+            ? messageByIdMap.get(String(item.reply_to)) || null
+            : null
+        }
+        currentUserId={currentUserId}
+        theme={theme}
+        styles={styles}
+        onLongPress={handleMessageLongPress}
+        onOpenMedia={handleOpenMedia}
+        onOpenAnnouncement={handleOpenAnnouncement}
+        isLastMessage={index === 0}
+      />
+    ),
+    [
+      messageByIdMap,
+      currentUserId,
+      theme,
+      styles,
+      handleMessageLongPress,
+      handleOpenMedia,
+      handleOpenAnnouncement,
+    ],
+  );
 
-  const composerBottom =
-    Platform.OS === "android" ? keyboardHeight + 20 : keyboardHeight;
+  const activePinnedItem =
+    !pinnedDismissed && pinnedItems.length > 0
+      ? pinnedItems[pinnedIndex % pinnedItems.length]
+      : null;
 
   const screenHeader = (
     <Stack.Screen
       options={{
+        headerStyle: {
+          backgroundColor: theme.colors.background,
+          height: insets.top + 56,
+        },
         headerTitle: () => (
           <ChatHeader
-            chat={chatInfo}
-            loading={chatInfoLoading}
+            chat={resolvedChatInfo}
+            loading={chatInfoLoading && !resolvedChatInfo}
             isOnline={otherUserOnline}
             lastSeen={otherUserLastSeen}
             styles={styles}
@@ -446,8 +836,12 @@ export default function ChatPage() {
         ),
         headerRight: () => (
           <Pressable
-            onPress={() => router.push(`/chats/info/${chatId}`)}
-            style={{ padding: 5 }}
+            onPress={() => {
+              prepareForNavigation();
+              router.push(`/chats/info/${chatId}`);
+            }}
+            hitSlop={10}
+            style={{ padding: 5, marginRight: 6 }}
           >
             <Ionicons
               name="information-circle-outline"
@@ -488,78 +882,448 @@ export default function ChatPage() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
       {screenHeader}
 
-      <ImageBackground
-        source={require("../../../assets/images/pattern.png")}
-        style={styles.chatBackground}
-        imageStyle={styles.backgroundImage}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={headerHeight}
       >
-        {attachmentMenuVisible && (
-          <AttachmentMenu
-            styles={styles}
-            onMediaPress={pickMedia}
-            onDocumentPress={pickDocument}
-          />
-        )}
-
-        {displayError ? (
-          <Pressable style={styles.inlineError} onPress={handleRetry}>
-            <Text style={styles.inlineErrorText}>
-              {displayError} Tap to retry.
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          keyExtractor={(item, index) => String(item.message_id ?? index)}
-          renderItem={({ item, index }) => (
-            <MessageBubble
-              message={item}
-              currentUserId={currentUserId}
-              theme={theme}
-              styles={styles}
-              onLongPress={handleMessageLongPress}
-              isLastMessage={index === messages.length - 1}
+        <View style={styles.chatBackground}>
+          {wallpaper?.type === "image" && wallpaper?.uri ? (
+            <Image
+              source={{ uri: wallpaper.uri }}
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                width: "100%",
+                height: "100%",
+                opacity: theme.dark ? 0.45 : 0.85,
+              }}
+              resizeMode="cover"
+              pointerEvents="none"
+            />
+          ) : wallpaper?.type === "color" && wallpaper?.color ? (
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: wallpaper.color,
+              }}
+              pointerEvents="none"
+            />
+          ) : (
+            <Image
+              source={require("../../../assets/images/pattern.png")}
+              style={[
+                {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  width: "100%",
+                  height: "100%",
+                },
+                styles.backgroundImage,
+              ]}
+              resizeMode="repeat"
+              pointerEvents="none"
             />
           )}
-          contentContainerStyle={styles.messageList}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          onContentSizeChange={() => {
-            scrollToEnd(true);
-          }}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
-            </View>
-          }
-        />
 
-        <ChatComposer
-          styles={styles}
-          theme={theme}
-          bottom={composerBottom}
-          text={text}
-          setText={setText}
-          replyMessage={replyMessage}
-          currentUserId={currentUserId}
-          onClearReply={() => setReplyMessage(null)}
-          selectedAttachment={selectedAttachment}
-          onRemoveAttachment={() => setSelectedAttachment(null)}
-          attachmentMenuVisible={attachmentMenuVisible}
-          onToggleAttachmentMenu={() =>
-            setAttachmentMenuVisible((previous) => !previous)
-          }
-          onSend={selectedAttachment ? handleSendAttachment : handleSendMessage}
-          sending={sending}
-          uploading={uploading}
-        />
-      </ImageBackground>
+          {activePinnedItem && (
+            <View
+              style={[
+                pinnedStyles.banner,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderBottomColor: theme.colors.outlineVariant,
+                },
+              ]}
+            >
+              {pinnedItems.length > 1 && (
+                <View style={pinnedStyles.indicatorColumn}>
+                  {pinnedItems.map((pItem, idx) => {
+                    const isCurrent =
+                      idx === pinnedIndex % pinnedItems.length;
+                    return (
+                      <View
+                        key={pItem.key}
+                        style={[
+                          pinnedStyles.indicatorPill,
+                          {
+                            backgroundColor: isCurrent
+                              ? activePinnedItem.kind === "ASSIGNMENT"
+                                ? theme.colors.tertiary
+                                : theme.colors.primary
+                              : theme.colors.outlineVariant,
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+              )}
+
+              <Pressable
+                style={pinnedStyles.bannerMain}
+                onPress={() => handleOpenAnnouncement(activePinnedItem.kind)}
+              >
+                <View
+                  style={[
+                    pinnedStyles.iconBox,
+                    {
+                      backgroundColor:
+                        activePinnedItem.kind === "ASSIGNMENT"
+                          ? theme.colors.tertiaryContainer
+                          : theme.colors.primaryContainer,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      activePinnedItem.kind === "ASSIGNMENT"
+                        ? "document-text"
+                        : "megaphone"
+                    }
+                    size={16}
+                    color={
+                      activePinnedItem.kind === "ASSIGNMENT"
+                        ? theme.colors.onTertiaryContainer
+                        : theme.colors.onPrimaryContainer
+                    }
+                  />
+                </View>
+
+                <View style={pinnedStyles.textColumn}>
+                  <View style={pinnedStyles.labelRow}>
+                    <Ionicons
+                      name="pin"
+                      size={11}
+                      color={
+                        activePinnedItem.kind === "ASSIGNMENT"
+                          ? theme.colors.tertiary
+                          : theme.colors.primary
+                      }
+                    />
+                    <Text
+                      style={[
+                        pinnedStyles.labelText,
+                        {
+                          color:
+                            activePinnedItem.kind === "ASSIGNMENT"
+                              ? theme.colors.tertiary
+                              : theme.colors.primary,
+                        },
+                      ]}
+                    >
+                      {activePinnedItem.kind === "ASSIGNMENT"
+                        ? "Pinned Assignment"
+                        : "Pinned Notice"}
+                      {pinnedItems.length > 1
+                        ? ` (${(pinnedIndex % pinnedItems.length) + 1}/${
+                            pinnedItems.length
+                          })`
+                        : ""}
+                    </Text>
+                  </View>
+
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      pinnedStyles.titleText,
+                      { color: theme.colors.onSurface },
+                    ]}
+                  >
+                    {activePinnedItem.title}
+                    <Text
+                      style={[
+                        pinnedStyles.previewText,
+                        { color: theme.colors.onSurfaceVariant },
+                      ]}
+                    >
+                      {activePinnedItem.preview
+                        ? ` — ${activePinnedItem.preview}`
+                        : ""}
+                    </Text>
+                  </Text>
+                </View>
+              </Pressable>
+
+              {pinnedItems.length > 1 && (
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    setPinnedIndex((prev) => (prev + 1) % pinnedItems.length)
+                  }
+                  style={pinnedStyles.actionIconBtn}
+                >
+                  <Ionicons
+                    name="chevron-down"
+                    size={18}
+                    color={theme.colors.onSurfaceVariant}
+                  />
+                </Pressable>
+              )}
+
+              <Pressable
+                hitSlop={8}
+                onPress={() => setPinnedDismissed(true)}
+                style={pinnedStyles.actionIconBtn}
+              >
+                <Ionicons
+                  name="close"
+                  size={18}
+                  color={theme.colors.onSurfaceVariant}
+                />
+              </Pressable>
+            </View>
+          )}
+
+          {attachmentMenuVisible && (
+            <AttachmentMenu
+              styles={styles}
+              onMediaPress={pickMedia}
+              onDocumentPress={pickDocument}
+            />
+          )}
+
+          {displayError ? (
+            <Pressable style={styles.inlineError} onPress={handleRetry}>
+              <Text style={styles.inlineErrorText}>
+                {displayError} Tap to retry.
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <FlatList
+            ref={flatListRef}
+            data={invertedMessages}
+            inverted={invertedMessages.length > 0}
+            keyExtractor={keyExtractor}
+            renderItem={renderMessageItem}
+            initialNumToRender={25}
+            maxToRenderPerBatch={25}
+            windowSize={11}
+            contentContainerStyle={[
+              styles.messageList,
+              { paddingTop: 18, paddingBottom: 18 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            scrollsToTop={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentInsetAdjustmentBehavior="never"
+            automaticallyAdjustContentInsets={false}
+            removeClippedSubviews={false}
+            onLayout={() => {
+              if (isRestoringScrollRef.current) {
+                applySavedScrollOffset();
+              }
+            }}
+            onContentSizeChange={() => {
+              if (isRestoringScrollRef.current) {
+                applySavedScrollOffset();
+              }
+            }}
+            onScrollBeginDrag={() => {
+              isRestoringScrollRef.current = false;
+              isUserDraggingRef.current = true;
+              userHasScrolledRef.current = true;
+            }}
+            onScrollEndDrag={() => {
+              isUserDraggingRef.current = false;
+            }}
+            onMomentumScrollEnd={() => {
+              isUserDraggingRef.current = false;
+            }}
+            onScroll={({ nativeEvent }) => {
+              const distanceFromBottom = nativeEvent.contentOffset.y;
+
+              if (isRestoringScrollRef.current) {
+                if (
+                  scrollOffsetRef.current > 0 &&
+                  Math.abs(distanceFromBottom - scrollOffsetRef.current) > 2
+                ) {
+                  applySavedScrollOffset();
+                }
+                return;
+              }
+
+              if (!isScreenFocusedRef.current) {
+                return;
+              }
+
+              scrollOffsetRef.current = distanceFromBottom;
+
+              const distanceFromTop =
+                nativeEvent.contentSize.height -
+                nativeEvent.layoutMeasurement.height -
+                nativeEvent.contentOffset.y;
+
+              if (distanceFromBottom > 8) {
+                userHasScrolledRef.current = true;
+                isNearBottomRef.current = distanceFromBottom <= 24;
+              } else {
+                userHasScrolledRef.current = false;
+                isNearBottomRef.current = true;
+              }
+
+              if (
+                userHasScrolledRef.current &&
+                hasMore &&
+                !loadingOlder &&
+                distanceFromTop < 140
+              ) {
+                loadOlderMessages();
+              }
+            }}
+            scrollEventThrottle={16}
+            ListHeaderComponent={<View style={{ height: 14 }} />}
+            ListFooterComponent={
+              loadingOlder ? (
+                <View style={{ paddingVertical: 12, alignItems: "center" }}>
+                  <ActivityIndicator
+                    size="small"
+                    color={theme.colors.primary}
+                  />
+                </View>
+              ) : null
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+              </View>
+            }
+          />
+
+          <ChatComposer
+            styles={styles}
+            theme={theme}
+            text={text}
+            setText={setText}
+            replyMessage={replyMessage}
+            currentUserId={currentUserId}
+            onClearReply={() => setReplyMessage(null)}
+            editingMessage={editingMessage}
+            onCancelEdit={cancelEditingMessage}
+            selectedAttachment={selectedAttachment}
+            onRemoveAttachment={() => setSelectedAttachment(null)}
+            attachmentMenuVisible={attachmentMenuVisible}
+            onToggleAttachmentMenu={() =>
+              setAttachmentMenuVisible((previous) => !previous)
+            }
+            onSend={
+              selectedAttachment && !editingMessage
+                ? handleSendAttachment
+                : handleSendMessage
+            }
+            sending={sending}
+            uploading={uploading}
+          />
+        </View>
+      </KeyboardAvoidingView>
+
+      <MediaViewerModal
+        visible={viewerVisible}
+        mediaUrl={activeMedia.url}
+        resolvedUri={activeMedia.resolvedUri}
+        mediaType={activeMedia.type}
+        fileName={activeMedia.name}
+        aspectRatio={activeMedia.aspectRatio}
+        onClose={() => setViewerVisible(false)}
+      />
+
+      <MessageActionsModal
+        visible={Boolean(actionMessage)}
+        message={actionMessage}
+        currentUserId={currentUserId}
+        token={token}
+        theme={theme}
+        onClose={() => setActionMessage(null)}
+        onReply={(msg) => {
+          cancelEditingMessage();
+          setReplyMessage(msg);
+        }}
+        onEdit={(msg) => startEditingMessage(msg)}
+        onToggleStar={(msg) => toggleStarMessage(msg)}
+        onForwardToChats={(msg, targetChatIds) =>
+          forwardMessage(msg, targetChatIds)
+        }
+        onDelete={(msg, mode) => deleteMessage(msg, mode)}
+      />
     </View>
   );
 }
+
+const pinnedStyles = StyleSheet.create({
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    zIndex: 15,
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+  },
+  indicatorColumn: {
+    justifyContent: "center",
+    gap: 3,
+    marginRight: 8,
+  },
+  indicatorPill: {
+    width: 3,
+    height: 9,
+    borderRadius: 2,
+  },
+  bannerMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  iconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  textColumn: {
+    flex: 1,
+  },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  labelText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  titleText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    marginTop: 1,
+  },
+  previewText: {
+    fontSize: 13,
+    fontWeight: "400",
+  },
+  actionIconBtn: {
+    padding: 5,
+    marginLeft: 2,
+  },
+});

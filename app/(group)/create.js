@@ -1,10 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import {
-  Contact,
-  ContactField,
-  ContactsSortOrder,
-  requestPermissionsAsync,
-} from "expo-contacts";
+import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -47,10 +42,56 @@ const GROUP_TYPES = [
   },
 ];
 
-const normalizePhone = (phone) => {
-  if (!phone) return "";
-  return phone.replace(/[^\d+]/g, "").replace(/^00/, "+");
-};
+function getPhoneVariants(phone) {
+  if (!phone) return [];
+
+  let cleaned = String(phone)
+    .trim()
+    .replace(/[^\d+]/g, "");
+
+  if (!cleaned) return [];
+  cleaned = cleaned.replace(/^00/, "+");
+
+  const variants = new Set([cleaned]);
+  const digitsOnly = cleaned.replace(/\D/g, "");
+
+  if (digitsOnly) {
+    variants.add(digitsOnly);
+    variants.add(`+${digitsOnly}`);
+  }
+
+  if (/^01\d{9}$/.test(digitsOnly)) {
+    variants.add(`+88${digitsOnly}`);
+    variants.add(`88${digitsOnly}`);
+  } else if (/^8801\d{9}$/.test(digitsOnly)) {
+    variants.add(`+${digitsOnly}`);
+    variants.add(`0${digitsOnly.slice(3)}`);
+  }
+
+  return Array.from(variants);
+}
+
+async function readDeviceContacts() {
+  const { Contact, ContactField, ContactsSortOrder, getContactsAsync, Fields, SortTypes } =
+    ContactsModule;
+
+  if (Contact && typeof Contact.getAllDetails === "function") {
+    return await Contact.getAllDetails(
+      [ContactField.FULL_NAME, ContactField.PHONES, ContactField.IMAGE],
+      { sortOrder: ContactsSortOrder.GivenName },
+    );
+  }
+
+  if (typeof getContactsAsync === "function") {
+    const res = await getContactsAsync({
+      fields: [Fields.Name, Fields.PhoneNumbers, Fields.Image],
+      sort: SortTypes.FirstName,
+    });
+    return res?.data || [];
+  }
+
+  return [];
+}
 
 export default function CreateGroupPage() {
   const theme = useTheme();
@@ -101,27 +142,35 @@ export default function CreateGroupPage() {
       // Sync device contacts first if permission is granted (matching Contacts tab)
       const phoneNameMap = new Map();
       try {
-        const { status } = await requestPermissionsAsync();
+        const { status } = await ContactsModule.requestPermissionsAsync();
         if (status === "granted") {
-          const phoneContacts = await Contact.getAllDetails(
-            [ContactField.FULL_NAME, ContactField.PHONES, ContactField.IMAGE],
-            { sortOrder: ContactsSortOrder.GivenName },
-          );
+          const phoneContacts = await readDeviceContacts();
+          const deviceContacts = [];
 
-          const deviceContacts = phoneContacts
-            .filter((c) => c.phones && c.phones.length > 0)
-            .map((c) => {
-              const phone = c.phones?.[0]?.number || "";
-              const norm = normalizePhone(phone);
-              if (norm && c.fullName) {
-                phoneNameMap.set(norm, c.fullName);
+          phoneContacts.forEach((c) => {
+            const rawPhones = c.phones || c.phoneNumbers || [];
+            const displayName =
+              c.fullName ||
+              c.name ||
+              [c.firstName, c.lastName].filter(Boolean).join(" ") ||
+              "Unknown";
+
+            rawPhones.forEach((p) => {
+              const phone = (p?.number || "").trim();
+              if (!phone) return;
+
+              if (displayName && displayName !== "Unknown") {
+                getPhoneVariants(phone).forEach((v) =>
+                  phoneNameMap.set(v, displayName),
+                );
               }
-              return {
+
+              deviceContacts.push({
                 phoneNumber: phone,
-                savedName: c.fullName || "Unknown",
-              };
-            })
-            .filter((c) => c.phoneNumber);
+                savedName: displayName,
+              });
+            });
+          });
 
           if (deviceContacts.length > 0) {
             await fetch(`${API_URL}/api/contacts/sync`, {
@@ -169,8 +218,13 @@ export default function CreateGroupPage() {
         if (seenIds.has(strId)) continue;
         seenIds.add(strId);
 
-        const normPhone = normalizePhone(item.PHONE_NUMBER || item.phoneNumber);
-        const deviceSavedName = normPhone ? phoneNameMap.get(normPhone) : null;
+        let deviceSavedName = null;
+        for (const v of getPhoneVariants(item.PHONE_NUMBER || item.phoneNumber)) {
+          if (phoneNameMap.has(v)) {
+            deviceSavedName = phoneNameMap.get(v);
+            break;
+          }
+        }
 
         normalized.push({
           id: strId,

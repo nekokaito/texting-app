@@ -21,6 +21,7 @@ import {
 } from "../../services/chatCacheService";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
 import { formatMessageTime } from "../../utils/messageUtils";
+import VoiceMessagePlayer from "./VoiceMessagePlayer";
 
 const localVideoCache = new Map();
 
@@ -35,6 +36,8 @@ const IMAGE_EXT_REGEX =
   /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 const DOCUMENT_EXT_REGEX =
   /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
+const AUDIO_EXT_REGEX =
+  /\.(m4a|mp3|wav|aac|ogg|opus|flac|caf|amr|weba)(\?|$)/i;
 
 const URL_SPLIT_REGEX = /((?:https?:\/\/|www\.)[^\s<>"'`]+)/gi;
 const TRAILING_PUNCTUATION_REGEX = /[.,!?;:\]]+$/;
@@ -1135,7 +1138,9 @@ function MessageBubble({
                       ? "Photo"
                       : replyPreview.message_type === "VIDEO"
                         ? "Video"
-                        : "Attachment")}
+                        : replyPreview.message_type === "AUDIO"
+                          ? "Voice message"
+                          : "Attachment")}
               </Text>
             </View>
           )}
@@ -1197,16 +1202,27 @@ function MessageBubble({
             const urlStr = String(url || "");
             const fileNameStr = String(fileName || "");
 
-            const isVideo =
-              (attachments.length === 1 && messageType === "VIDEO") ||
+            const isAudio =
+              (attachments.length === 1 && messageType === "AUDIO") ||
               rawTypeCandidates.some(
-                (t) => t.startsWith("video/") || t === "video",
+                (t) =>
+                  t.startsWith("audio/") || t === "audio" || t === "voice",
               ) ||
-              /\/video\/upload\//i.test(urlStr) ||
-              VIDEO_EXT_REGEX.test(urlStr) ||
-              VIDEO_EXT_REGEX.test(fileNameStr);
+              AUDIO_EXT_REGEX.test(urlStr) ||
+              AUDIO_EXT_REGEX.test(fileNameStr);
+
+            const isVideo =
+              !isAudio &&
+              ((attachments.length === 1 && messageType === "VIDEO") ||
+                rawTypeCandidates.some(
+                  (t) => t.startsWith("video/") || t === "video",
+                ) ||
+                /\/video\/upload\//i.test(urlStr) ||
+                VIDEO_EXT_REGEX.test(urlStr) ||
+                VIDEO_EXT_REGEX.test(fileNameStr));
 
             const isDocument =
+              !isAudio &&
               !isVideo &&
               ((attachments.length === 1 && messageType === "DOCUMENT") ||
                 rawTypeCandidates.some(
@@ -1220,6 +1236,7 @@ function MessageBubble({
                 DOCUMENT_EXT_REGEX.test(fileNameStr));
 
             const isImage =
+              !isAudio &&
               !isVideo &&
               !isDocument &&
               ((attachments.length === 1 && messageType === "IMAGE") ||
@@ -1231,6 +1248,23 @@ function MessageBubble({
                 IMAGE_EXT_REGEX.test(fileNameStr));
 
             if (!url) return null;
+
+            if (isAudio) {
+              return (
+                <VoiceMessagePlayer
+                  key={
+                    attachment.ATTACHMENT_ID ??
+                    attachment.attachment_id ??
+                    `${message.message_id}-${index}`
+                  }
+                  url={url}
+                  fileName={fileName}
+                  isMine={isMine}
+                  theme={theme}
+                  onLongPress={triggerLongPress}
+                />
+              );
+            }
 
             if (isImage || isVideo) {
               return (

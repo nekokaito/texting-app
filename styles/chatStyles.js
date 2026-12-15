@@ -525,4 +525,92 @@ export const createChatStyles = (theme) =>
       textAlign: "right",
       opacity: 0.65,
     },
+    cameraIconContainer: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: "#EC4899",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    videoCaptureIconContainer: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: "#F59E0B",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    cameraQuickMenu: {
+      position: "absolute",
+      bottom: 64,
+      right: 46,
+      zIndex: 1000,
+      elevation: 8,
+      backgroundColor: theme.colors.surface,
+      borderRadius: 18,
+      paddingVertical: 6,
+      paddingHorizontal: 8,
+      minWidth: 165,
+      borderWidth: 1,
+      borderColor: theme.colors.outlineVariant,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.18,
+      shadowRadius: 8,
+    },
+
+    recordingContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      minHeight: 56,
+      backgroundColor: theme.colors.surface,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.outlineVariant,
+    },
+
+    cancelRecordingButton: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    recordingStatusBox: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: theme.colors.background,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: theme.colors.outlineVariant,
+      paddingHorizontal: 14,
+      height: 42,
+      marginHorizontal: 6,
+      gap: 8,
+    },
+
+    recordingDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: "#EF4444",
+    },
+
+    recordingTimerText: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: theme.colors.onSurface,
+    },
+
+    recordingHintText: {
+      fontSize: 13,
+      color: theme.colors.onSurfaceVariant,
+      flexShrink: 1,
+    },
   });

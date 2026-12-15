@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { useTheme } from "react-native-paper";
+import { Searchbar, useTheme } from "react-native-paper";
 
 import ChatRow from "../../../components/ChatRow";
 import { API_URL } from "../../../constants/API";
@@ -27,6 +28,7 @@ import { getItem } from "../../../utils/storage";
 
 const SESSION_KEY = "user_session";
 const PAGE_SIZE = 20;
+const isWeb = Platform.OS === "web";
 
 export default function ChatIndex() {
   const { colors } = useTheme();
@@ -267,9 +269,26 @@ export default function ChatIndex() {
             fontWeight: "700",
             color: colors.onSurface,
           },
-          headerSearchBarOptions,
+          ...(!isWeb ? { headerSearchBarOptions } : {}),
         }}
       />
+
+      {isWeb ? (
+        <Searchbar
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search chats..."
+          mode="bar"
+          elevation={0}
+          style={[
+            styles.webSearchBar,
+            { backgroundColor: colors.surfaceVariant },
+          ]}
+          inputStyle={styles.webSearchInput}
+          iconColor={colors.onSurfaceVariant}
+          placeholderTextColor={colors.onSurfaceVariant}
+        />
+      ) : null}
 
       {loading && chats.length === 0 ? (
         <View style={styles.loadingContainer}>
@@ -320,6 +339,17 @@ export default function ChatIndex() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  webSearchBar: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 8,
+    borderRadius: 12,
+    height: 46,
+  },
+  webSearchInput: {
+    fontSize: 15,
+    minHeight: 0,
   },
   loadingContainer: {
     flex: 1,

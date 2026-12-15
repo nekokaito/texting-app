@@ -1,7 +1,12 @@
+import {
+  DarkTheme as NavigationDarkTheme,
+  DefaultTheme as NavigationLightTheme,
+  ThemeProvider,
+} from "@react-navigation/native";
 import * as Notifications from "expo-notifications";
 import { Stack, usePathname, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Platform, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 
@@ -42,6 +47,23 @@ export default function RootLayout() {
 
   const isDark = colorScheme === "dark";
   const theme = isDark ? MD3DarkTheme : MD3LightTheme;
+
+  const navigationTheme = useMemo(() => {
+    const base = isDark ? NavigationDarkTheme : NavigationLightTheme;
+    return {
+      ...base,
+      dark: isDark,
+      colors: {
+        ...base.colors,
+        primary: theme.colors.primary,
+        background: theme.colors.background,
+        card: theme.colors.surface,
+        text: theme.colors.onSurface,
+        border: theme.colors.outlineVariant,
+        notification: theme.colors.error,
+      },
+    };
+  }, [isDark, theme]);
 
   useEffect(() => {
     return onSessionExpired(() => {
@@ -110,22 +132,24 @@ export default function RootLayout() {
 
   return (
     <PaperProvider theme={theme}>
-      <StatusBar
-        style={isDark ? "light" : "dark"}
-        backgroundColor={theme.colors.background}
-        translucent={false}
-      />
+      <ThemeProvider value={navigationTheme}>
+        <StatusBar
+          style={isDark ? "light" : "dark"}
+          backgroundColor={theme.colors.background}
+          translucent={false}
+        />
 
-      <InAppNotificationBanner />
+        <InAppNotificationBanner />
 
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: {
-            backgroundColor: theme.colors.background,
-          },
-        }}
-      />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: {
+              backgroundColor: theme.colors.background,
+            },
+          }}
+        />
+      </ThemeProvider>
     </PaperProvider>
   );
 }

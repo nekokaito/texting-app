@@ -1,15 +1,51 @@
 import { Alert } from "react-native";
 import {
-  pickMediaFromGallery,
+  capturePhotoFromCamera,
   pickDocumentFromDevice,
+  pickMediaFromGallery,
+  recordVideoFromCamera,
 } from "../services/attachmentService";
 
 export function useChatAttachments({
   onAttachmentSelected,
   onCloseMenu,
 }) {
+  const capturePhoto = async () => {
+    onCloseMenu?.();
+
+    try {
+      const attachment = await capturePhotoFromCamera();
+      if (attachment) {
+        onAttachmentSelected(attachment);
+      }
+    } catch (err) {
+      console.error("Camera photo error:", err);
+      Alert.alert(
+        "Unable to take photo",
+        err.message || "Please try again.",
+      );
+    }
+  };
+
+  const recordVideo = async () => {
+    onCloseMenu?.();
+
+    try {
+      const attachment = await recordVideoFromCamera();
+      if (attachment) {
+        onAttachmentSelected(attachment);
+      }
+    } catch (err) {
+      console.error("Camera video error:", err);
+      Alert.alert(
+        "Unable to record video",
+        err.message || "Please try again.",
+      );
+    }
+  };
+
   const pickMedia = async () => {
-    onCloseMenu();
+    onCloseMenu?.();
 
     try {
       const attachment = await pickMediaFromGallery();
@@ -26,7 +62,7 @@ export function useChatAttachments({
   };
 
   const pickDocument = async () => {
-    onCloseMenu();
+    onCloseMenu?.();
 
     try {
       const attachment = await pickDocumentFromDevice();
@@ -43,6 +79,8 @@ export function useChatAttachments({
   };
 
   return {
+    capturePhoto,
+    recordVideo,
     pickMedia,
     pickDocument,
   };

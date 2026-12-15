@@ -19,6 +19,7 @@
     "@react-navigation/native": "^7.3.17",
     "date-fns": "^4.4.0",
     "expo": "^58.1.1",
+    "expo-audio": "~58.0.12",
     "expo-constants": "~58.0.16",
     "expo-contacts": "~58.0.12",
     "expo-dev-client": "~58.0.22",

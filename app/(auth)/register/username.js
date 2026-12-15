@@ -20,12 +20,68 @@ import {
 } from "react-native-paper";
 
 import * as FileSystem from "expo-file-system/legacy";
-
 import * as ImagePicker from "expo-image-picker";
 
 import { API_URL } from "../../../constants/API";
 
 const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,20}$/;
+
+async function readImageAsBase64(asset) {
+  if (Platform.OS === "web") {
+    // 1. Handle data URIs directly (e.g., data:image/jpeg;base64,...)
+    if (typeof asset.uri === "string" && asset.uri.startsWith("data:")) {
+      const commaIndex = asset.uri.indexOf(",");
+      if (commaIndex !== -1) {
+        const header = asset.uri.slice(0, commaIndex);
+        const mimeMatch = header.match(/^data:([^;]+);base64$/i);
+        return {
+          base64: asset.uri.slice(commaIndex + 1),
+          detectedMimeType: mimeMatch ? mimeMatch[1].toLowerCase() : null,
+        };
+      }
+    }
+
+    // 2. Read from browser File/Blob or fetch blob: URI
+    let blob = asset.file instanceof Blob ? asset.file : null;
+    if (!blob) {
+      const response = await fetch(asset.uri);
+      if (!response.ok) {
+        throw new Error("Unable to read the selected image.");
+      }
+      blob = await response.blob();
+    }
+
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === "string") {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Failed to encode image as Base64."));
+        }
+      };
+      reader.onerror = () => reject(new Error("Failed to read image file."));
+      reader.readAsDataURL(blob);
+    });
+
+    const commaIndex = dataUrl.indexOf(",");
+    const base64 = commaIndex !== -1 ? dataUrl.slice(commaIndex + 1) : "";
+    return {
+      base64,
+      detectedMimeType: blob.type ? blob.type.toLowerCase() : null,
+    };
+  }
+
+  // Native (iOS / Android)
+  const base64 = await FileSystem.readAsStringAsync(asset.uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  return {
+    base64,
+    detectedMimeType: null,
+  };
+}
 
 const UsernameScreen = () => {
   const router = useRouter();
@@ -40,6 +96,7 @@ const UsernameScreen = () => {
   const [available, setAvailable] = useState(null);
   const [selectedImageAsset, setSelectedImageAsset] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
 
   const requestId = useRef(0);
 
@@ -49,6 +106,7 @@ const UsernameScreen = () => {
   // Select a profile picture
   const handlePickImage = async () => {
     try {
+      setUploadError("");
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: true,
@@ -63,10 +121,11 @@ const UsernameScreen = () => {
         setProfilePicture(asset.uri);
       }
     } catch (error) {
-      Alert.alert(
-        "Image picker error",
-        "Unable to select an image. Please try again.",
-      );
+      const message = "Unable to select an image. Please try again.";
+      setUploadError(message);
+      if (Platform.OS !== "web") {
+        Alert.alert("Image picker error", message);
+      }
     }
   };
 
@@ -77,19 +136,26 @@ const UsernameScreen = () => {
 
     const asset = selectedImageAsset;
 
-    const mimeType = asset.mimeType || "image/jpeg";
-
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-
-    if (!allowedTypes.includes(mimeType)) {
-      throw new Error("Please select a JPEG, PNG, or WebP image.");
-    }
-
     try {
-      // Read the selected image as Base64.
-      const base64Image = await FileSystem.readAsStringAsync(asset.uri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+      // Read the selected image as Base64 on both Web and Native.
+      const { base64: base64Image, detectedMimeType } =
+        await readImageAsBase64(asset);
+
+      let mimeType = (
+        asset.mimeType ||
+        detectedMimeType ||
+        "image/jpeg"
+      ).toLowerCase();
+
+      if (mimeType === "image/jpg") {
+        mimeType = "image/jpeg";
+      }
+
+      const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+
+      if (!allowedTypes.includes(mimeType)) {
+        throw new Error("Please select a JPEG, PNG, or WebP image.");
+      }
 
       if (!base64Image) {
         throw new Error("Unable to read the selected image.");
@@ -122,10 +188,12 @@ const UsernameScreen = () => {
       throw error;
     }
   };
+
   // Remove the selected profile picture
   const handleRemoveImage = () => {
     setProfilePicture(null);
     setSelectedImageAsset(null);
+    setUploadError("");
   };
 
   // Check username availability
@@ -189,6 +257,7 @@ const UsernameScreen = () => {
     }
 
     setUploading(true);
+    setUploadError("");
 
     try {
       let cloudinarySecureUrl = null;
@@ -210,12 +279,15 @@ const UsernameScreen = () => {
       });
     } catch (error) {
       console.error("Profile picture upload error:", error);
-
-      Alert.alert(
-        "Upload Failed",
+      const message =
         error.message ||
-          "Unable to upload your profile picture. Please try again.",
-      );
+        "Unable to upload your profile picture. Please try again.";
+
+      setUploadError(message);
+
+      if (Platform.OS !== "web") {
+        Alert.alert("Upload Failed", message);
+      }
     } finally {
       setUploading(false);
     }
@@ -395,6 +467,12 @@ const UsernameScreen = () => {
             >
               Optional
             </Text>
+
+            {uploadError ? (
+              <HelperText type="error" visible style={styles.uploadErrorText}>
+                {uploadError}
+              </HelperText>
+            ) : null}
           </View>
 
           {/* Username input */}
@@ -560,6 +638,11 @@ const styles = StyleSheet.create({
   },
 
   photoHint: {
+    marginTop: 4,
+  },
+
+  uploadErrorText: {
+    textAlign: "center",
     marginTop: 4,
   },
 

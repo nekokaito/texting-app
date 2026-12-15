@@ -13,6 +13,10 @@ export default function TabsLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Tabs
         screenOptions={{
+          sceneStyle: {
+            backgroundColor: colors.background,
+          },
+
           headerStyle: {
             backgroundColor: colors.background,
           },

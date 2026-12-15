@@ -1,9 +1,4 @@
-import {
-  Contact,
-  ContactField,
-  ContactsSortOrder,
-  requestPermissionsAsync,
-} from "expo-contacts";
+import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -32,6 +27,59 @@ const SESSION_KEY = "user_session";
 
 const INVITE_MESSAGE =
   "Hey! I'm using Texting App to chat with friends. Join me here: https://your-app-link.com";
+
+// Generate canonical phone variants (local 01XXXXXXXXX <-> +8801XXXXXXXXX / 8801XXXXXXXXX)
+function getPhoneVariants(phone) {
+  if (!phone) return [];
+
+  let cleaned = String(phone)
+    .trim()
+    .replace(/[^\d+]/g, "");
+
+  if (!cleaned) return [];
+  cleaned = cleaned.replace(/^00/, "+");
+
+  const variants = new Set([cleaned]);
+  const digitsOnly = cleaned.replace(/\D/g, "");
+
+  if (digitsOnly) {
+    variants.add(digitsOnly);
+    variants.add(`+${digitsOnly}`);
+  }
+
+  if (/^01\d{9}$/.test(digitsOnly)) {
+    variants.add(`+88${digitsOnly}`);
+    variants.add(`88${digitsOnly}`);
+  } else if (/^8801\d{9}$/.test(digitsOnly)) {
+    variants.add(`+${digitsOnly}`);
+    variants.add(`0${digitsOnly.slice(3)}`);
+  }
+
+  return Array.from(variants);
+}
+
+// Safely fetch device contacts across expo-contacts versions
+async function readDeviceContacts() {
+  const { Contact, ContactField, ContactsSortOrder, getContactsAsync, Fields, SortTypes } =
+    ContactsModule;
+
+  if (Contact && typeof Contact.getAllDetails === "function") {
+    return await Contact.getAllDetails(
+      [ContactField.FULL_NAME, ContactField.PHONES, ContactField.IMAGE],
+      { sortOrder: ContactsSortOrder.GivenName },
+    );
+  }
+
+  if (typeof getContactsAsync === "function") {
+    const res = await getContactsAsync({
+      fields: [Fields.Name, Fields.PhoneNumbers, Fields.Image],
+      sort: SortTypes.FirstName,
+    });
+    return res?.data || [];
+  }
+
+  return [];
+}
 
 export default function ContactsPage() {
   const theme = useTheme();
@@ -68,17 +116,6 @@ export default function ContactsPage() {
   };
 
   /*
-   * Normalize phone numbers for frontend matching.
-   */
-  const normalizePhone = (phone) => {
-    if (!phone) {
-      return "";
-    }
-
-    return phone.replace(/[^\d+]/g, "").replace(/^00/, "+");
-  };
-
-  /*
    * Load phone contacts and registered users.
    */
   const loadContacts = useCallback(async () => {
@@ -88,7 +125,7 @@ export default function ContactsPage() {
       /*
        * Request Contacts permission.
        */
-      const { status } = await requestPermissionsAsync();
+      const { status } = await ContactsModule.requestPermissionsAsync();
 
       if (status !== "granted") {
         setPermissionDenied(true);
@@ -100,20 +137,25 @@ export default function ContactsPage() {
       /*
        * Get device contacts.
        */
-      const phoneContacts = await Contact.getAllDetails(
-        [ContactField.FULL_NAME, ContactField.PHONES, ContactField.IMAGE],
-        {
-          sortOrder: ContactsSortOrder.GivenName,
-        },
-      );
+      const phoneContacts = await readDeviceContacts();
 
       /*
-       * Convert device contacts into our format.
+       * Convert device contacts into our format (preserving all phone numbers per contact).
        */
       const deviceContacts = phoneContacts
-        .filter((contact) => contact.phones && contact.phones.length > 0)
-        .map((contact) => {
-          const phone = contact.phones?.[0]?.number || "";
+        .map((contact, idx) => {
+          const rawPhones = contact.phones || contact.phoneNumbers || [];
+          const numbers = rawPhones
+            .map((p) => (p?.number || "").trim())
+            .filter(Boolean);
+
+          if (numbers.length === 0) return null;
+
+          const displayName =
+            contact.fullName ||
+            contact.name ||
+            [contact.firstName, contact.lastName].filter(Boolean).join(" ") ||
+            "Unknown";
 
           const imageUri =
             typeof contact.image === "string"
@@ -121,14 +163,14 @@ export default function ContactsPage() {
               : contact.image?.uri || null;
 
           return {
-            id: contact.id,
-            name: contact.fullName || "Unknown",
-            phone,
-            normalizedPhone: normalizePhone(phone),
+            id: contact.id || `device-${idx}`,
+            name: displayName,
+            phone: numbers[0],
+            phones: numbers,
             imageUri,
           };
         })
-        .filter((contact) => contact.phone);
+        .filter(Boolean);
 
       /*
        * Get JWT.
@@ -141,12 +183,19 @@ export default function ContactsPage() {
       }
 
       /*
-       * Sync contacts with backend.
-       *
-       * Only registered users are stored
-       * in the CONTACTS table by the backend.
+       * Sync every phone number of each device contact with backend.
        */
-      if (deviceContacts.length > 0) {
+      const syncPayload = [];
+      deviceContacts.forEach((contact) => {
+        contact.phones.forEach((num) => {
+          syncPayload.push({
+            phoneNumber: num,
+            savedName: contact.name,
+          });
+        });
+      });
+
+      if (syncPayload.length > 0) {
         try {
           const syncResponse = await fetch(`${API_URL}/api/contacts/sync`, {
             method: "POST",
@@ -155,16 +204,12 @@ export default function ContactsPage() {
               Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({
-              phoneNumbers: deviceContacts.map((contact) => ({
-                phoneNumber: contact.phone,
-                savedName: contact.name,
-              })),
+              phoneNumbers: syncPayload,
             }),
           });
 
           if (!syncResponse.ok) {
             const syncData = await syncResponse.json().catch(() => ({}));
-
             console.log("Contact sync failed:", syncData);
           }
         } catch (syncError) {
@@ -191,29 +236,47 @@ export default function ContactsPage() {
       const registeredContacts = result.contacts || [];
 
       /*
-       * Create lookup:
-       *
-       * phone number -> registered app user
+       * Create lookup across all canonical phone variants -> registered app user.
        */
       const registeredMap = new Map();
 
       registeredContacts.forEach((contact) => {
-        const phone = normalizePhone(contact.PHONE_NUMBER);
-
-        if (phone) {
-          registeredMap.set(phone, contact);
-        }
+        const variants = getPhoneVariants(contact.PHONE_NUMBER);
+        variants.forEach((variant) => {
+          registeredMap.set(variant, contact);
+        });
       });
+
+      const matchedBackendUserIds = new Set();
 
       /*
        * Merge device contacts with registered users.
        */
       const mergedContacts = deviceContacts.map((deviceContact) => {
-        const registeredUser = registeredMap.get(deviceContact.normalizedPhone);
+        let registeredUser = null;
+
+        for (const num of deviceContact.phones) {
+          const variants = getPhoneVariants(num);
+          for (const v of variants) {
+            if (registeredMap.has(v)) {
+              registeredUser = registeredMap.get(v);
+              break;
+            }
+          }
+          if (registeredUser) break;
+        }
 
         if (registeredUser) {
+          const backendId = String(
+            registeredUser.CONTACT_USER_ID ?? registeredUser.USER_ID ?? "",
+          );
+          if (backendId) {
+            matchedBackendUserIds.add(backendId);
+          }
+
           return {
             ...deviceContact,
+            phone: registeredUser.PHONE_NUMBER || deviceContact.phone,
             registered: true,
             user: registeredUser,
           };
@@ -224,6 +287,33 @@ export default function ContactsPage() {
           registered: false,
           user: null,
         };
+      });
+
+      /*
+       * Ensure any already-synced registered contacts from the server that weren't
+       * matched by local phone string still appear under "Contacts on Texting".
+       */
+      registeredContacts.forEach((contact) => {
+        const backendId = String(
+          contact.CONTACT_USER_ID ?? contact.USER_ID ?? "",
+        );
+        if (backendId && !matchedBackendUserIds.has(backendId)) {
+          matchedBackendUserIds.add(backendId);
+          mergedContacts.push({
+            id: `synced-${backendId}`,
+            name:
+              contact.SAVED_NAME ||
+              contact.FULL_NAME ||
+              contact.USERNAME ||
+              contact.PHONE_NUMBER ||
+              "Unknown",
+            phone: contact.PHONE_NUMBER || "",
+            phones: contact.PHONE_NUMBER ? [contact.PHONE_NUMBER] : [],
+            imageUri: contact.PROFILE_PICTURE || null,
+            registered: true,
+            user: contact,
+          });
+        }
       });
 
       setContacts(mergedContacts);

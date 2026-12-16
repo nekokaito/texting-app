@@ -1,6 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { useEffect } from "react";
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from "expo-audio";
+import { useEffect, useId } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,6 +17,33 @@ import {
 import { formatAudioDuration } from "../../hooks/useVoiceRecorder";
 import { getProxyMediaUrl } from "../../utils/mediaUtils";
 
+const playbackStoppers = new Map();
+let activePlaybackId = null;
+
+export function registerPlaybackStopper(id, stopFn) {
+  if (!id || typeof stopFn !== "function") return () => {};
+  playbackStoppers.set(id, stopFn);
+  return () => {
+    playbackStoppers.delete(id);
+    if (activePlaybackId === id) {
+      activePlaybackId = null;
+    }
+  };
+}
+
+export function stopAllMediaPlayback(exceptId = null) {
+  for (const [id, stopFn] of playbackStoppers.entries()) {
+    if (id !== exceptId) {
+      try {
+        stopFn();
+      } catch {}
+    }
+  }
+  if (!exceptId) {
+    activePlaybackId = null;
+  }
+}
+
 export default function VoiceMessagePlayer({
   url,
   fileName,
@@ -20,19 +51,32 @@ export default function VoiceMessagePlayer({
   theme,
   onLongPress,
 }) {
+  const playerId = useId();
   const playbackUri = getProxyMediaUrl(url, fileName);
   const player = useAudioPlayer(playbackUri ? { uri: playbackUri } : null);
   const status = useAudioPlayerStatus(player);
 
   useEffect(() => {
+    return registerPlaybackStopper(playerId, () => {
+      try {
+        player.pause();
+      } catch {}
+    });
+  }, [playerId, player]);
+
+  useEffect(() => {
     if (status.didJustFinish) {
+      if (activePlaybackId === playerId) {
+        activePlaybackId = null;
+      }
       player.seekTo(0);
     }
-  }, [status.didJustFinish, player]);
+  }, [status.didJustFinish, player, playerId]);
 
   const duration = Number(status.duration) || 0;
   const currentTime = Number(status.currentTime) || 0;
-  const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
+  const progress =
+    duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
 
   const accentColor = isMine
     ? theme.colors.onPrimaryContainer
@@ -46,13 +90,37 @@ export default function VoiceMessagePlayer({
     ? theme.colors.onPrimaryContainer
     : theme.colors.onSurfaceVariant;
 
-  const handleTogglePlay = () => {
+  const handleTogglePlay = async () => {
     if (!playbackUri) return;
+
     if (status.playing) {
       player.pause();
-    } else {
-      player.play();
+      if (activePlaybackId === playerId) {
+        activePlaybackId = null;
+      }
+      return;
     }
+
+    stopAllMediaPlayback(playerId);
+    activePlaybackId = playerId;
+
+    try {
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      });
+    } catch {}
+
+    try {
+      player.muted = false;
+      player.volume = 1;
+    } catch {}
+
+    if (duration > 0 && currentTime >= duration - 0.05) {
+      await player.seekTo(0);
+    }
+
+    player.play();
   };
 
   const handleSeek = (event) => {

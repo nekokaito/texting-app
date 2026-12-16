@@ -33,6 +33,7 @@ import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
 import { getCachedChats } from "../../../services/chatCacheService";
+import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
   getChatWallpaper,
@@ -309,6 +310,7 @@ export default function ChatPage() {
       return () => {
         if (outerRaf !== null) cancelAnimationFrame(outerRaf);
         if (innerRaf !== null) cancelAnimationFrame(innerRaf);
+        stopAllMediaPlayback();
         prepareForNavigation();
       };
     }, [
@@ -1092,8 +1094,6 @@ export default function ChatPage() {
           {attachmentMenuVisible && (
             <AttachmentMenu
               styles={styles}
-              onTakePhotoPress={capturePhoto}
-              onRecordVideoPress={recordVideo}
               onMediaPress={pickMedia}
               onDocumentPress={pickDocument}
             />

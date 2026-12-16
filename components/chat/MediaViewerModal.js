@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { setAudioModeAsync } from "expo-audio";
 import { useVideoPlayer, VideoView } from "expo-video";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getProxyMediaUrl } from "../../utils/mediaUtils";
+import { stopAllMediaPlayback } from "./VoiceMessagePlayer";
 
 // Mounted ONLY while modal is visible so closing immediately stops all audio/video playback
 function ModalVideoPlayer({
@@ -27,6 +29,11 @@ function ModalVideoPlayer({
 }) {
   const player = useVideoPlayer(sourceUri, (playerInstance) => {
     playerInstance.loop = false;
+
+    setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+    }).catch(() => {});
 
     if (didFinishRef.current) {
       didFinishRef.current = false;
@@ -104,6 +111,13 @@ export default function MediaViewerModal({
   const savedPositionRef = useRef(0);
   const didFinishRef = useRef(false);
   const lastMediaKeyRef = useRef("");
+
+  // Stop any playing voice message whenever an image or video opens
+  useEffect(() => {
+    if (visible) {
+      stopAllMediaPlayback();
+    }
+  }, [visible, mediaUrl, mediaType]);
 
   // Reset playback state when opening a different video
   useEffect(() => {

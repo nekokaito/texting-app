@@ -17,7 +17,10 @@ import {
 
 import {
   getCachedAspectRatio,
+  getVideoThumbnailUrl,
   setCachedAspectRatio,
+  toDisplayableImageUrl,
+  unwrapMediaUrl,
 } from "../../services/chatCacheService";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
 import { formatMessageTime } from "../../utils/messageUtils";
@@ -166,44 +169,6 @@ function computeMediaDimensions(aspectRatio) {
   };
 }
 
-function unwrapMediaUrl(rawUrl) {
-  const str = String(rawUrl || "").trim();
-  if (!str) return "";
-
-  const match = str.match(/[?&]url=([^&]+)/i);
-  if (match && match[1]) {
-    try {
-      return decodeURIComponent(match[1]);
-    } catch {
-      return match[1];
-    }
-  }
-  return str;
-}
-
-function toDisplayableImageUrl(rawUrl, fileName = "") {
-  const clean = unwrapMediaUrl(rawUrl) || String(rawUrl || "").trim();
-  if (!clean) return clean;
-
-  const isHeic = /\.(heic|heif)(\?|$)/i.test(`${clean} ${fileName}`);
-  if (
-    /res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(clean) &&
-    (Platform.OS === "web" || isHeic)
-  ) {
-    let transformed = clean;
-    if (!/\/image\/upload\/[^/]*f_(jpg|auto|png|webp)/i.test(transformed)) {
-      transformed = transformed.replace(
-        /\/image\/upload\//i,
-        "/image/upload/f_jpg,q_auto/",
-      );
-    }
-    transformed = transformed.replace(/\.(heic|heif)(\?|$)/i, ".jpg$2");
-    return transformed;
-  }
-
-  return clean;
-}
-
 function getReadableFileName(rawName, rawUrl) {
   const trimmed = String(rawName || "").trim();
   if (trimmed && trimmed.toLowerCase() !== "attachment") {
@@ -220,23 +185,6 @@ function getReadableFileName(rawName, rawUrl) {
     }
   }
   return "Document";
-}
-
-function getVideoThumbnailUrl(originalUrl) {
-  const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
-  if (!cleanUrl) return originalUrl;
-
-  const lastSlashIdx = cleanUrl.lastIndexOf("/");
-  const basePath = lastSlashIdx >= 0 ? cleanUrl.slice(0, lastSlashIdx + 1) : "";
-  const leaf = lastSlashIdx >= 0 ? cleanUrl.slice(lastSlashIdx + 1) : cleanUrl;
-
-  if (!leaf) return cleanUrl;
-
-  const jpgLeaf = /\.[a-zA-Z0-9]{2,5}$/.test(leaf)
-    ? leaf.replace(/\.[a-zA-Z0-9]{2,5}$/, ".jpg")
-    : `${leaf}.jpg`;
-
-  return `${basePath}${jpgLeaf}`;
 }
 
 function hashString(input) {
@@ -391,22 +339,39 @@ function MediaAttachmentView({
 
   const cacheKey = String(canonicalUrl);
 
+  const hasKnownDimensions = Boolean(
+    initialWidth && initialHeight && Number(initialHeight) > 0,
+  );
+
   const initialRatio = useMemo(() => {
-    if (initialWidth && initialHeight && Number(initialHeight) > 0) {
+    if (hasKnownDimensions) {
       const r = Number(initialWidth) / Number(initialHeight);
       setCachedAspectRatio(cacheKey, r);
+      setCachedAspectRatio(rawCanonical, r);
       return r;
     }
-    const cachedRatio = getCachedAspectRatio(cacheKey);
+    const cachedRatio =
+      getCachedAspectRatio(cacheKey) ?? getCachedAspectRatio(rawCanonical);
     if (cachedRatio) {
       return cachedRatio;
     }
     return isVideo ? 9 / 16 : 4 / 3;
-  }, [cacheKey, initialWidth, initialHeight, isVideo]);
+  }, [
+    cacheKey,
+    rawCanonical,
+    hasKnownDimensions,
+    initialWidth,
+    initialHeight,
+    isVideo,
+  ]);
 
   const [aspectRatio, setAspectRatio] = useState(initialRatio);
   const [isLoaded, setIsLoaded] = useState(
-    Boolean(getCachedAspectRatio(cacheKey)),
+    Boolean(
+      hasKnownDimensions ||
+        getCachedAspectRatio(cacheKey) ||
+        getCachedAspectRatio(rawCanonical),
+    ),
   );
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
 
@@ -434,7 +399,8 @@ function MediaAttachmentView({
   useEffect(() => {
     if (!displayUri) return;
 
-    const cachedRatio = getCachedAspectRatio(cacheKey);
+    const cachedRatio =
+      getCachedAspectRatio(cacheKey) ?? getCachedAspectRatio(rawCanonical);
     if (cachedRatio) {
       setAspectRatio(cachedRatio);
       setIsLoaded(true);
@@ -447,6 +413,7 @@ function MediaAttachmentView({
         if (w && h && isMountedRef.current) {
           const ratio = w / h;
           setCachedAspectRatio(cacheKey, ratio);
+          setCachedAspectRatio(rawCanonical, ratio);
           setAspectRatio(ratio);
           setIsLoaded(true);
         }
@@ -457,7 +424,7 @@ function MediaAttachmentView({
         }
       },
     );
-  }, [displayUri, cacheKey]);
+  }, [displayUri, cacheKey, rawCanonical]);
 
   useEffect(() => {
     if (!isVideo || !canonicalUrl || localVideoUri) return;
@@ -543,7 +510,7 @@ function MediaAttachmentView({
             ]}
             contentFit="cover"
             cachePolicy="memory-disk"
-            transition={120}
+            transition={isLoaded ? 0 : 120}
             onLoadEnd={() => setIsLoaded(true)}
             onError={() => {
               setThumbnailFailed(true);
@@ -966,8 +933,8 @@ function MessageBubble({
                   isVideo={isVideo}
                   isImage={isImage}
                   fileName={fileName}
-                  initialWidth={attachment.WIDTH ?? null}
-                  initialHeight={attachment.HEIGHT ?? null}
+                  initialWidth={attachment.WIDTH ?? attachment.width ?? null}
+                  initialHeight={attachment.HEIGHT ?? attachment.height ?? null}
                   styles={styles}
                   onLongPress={triggerLongPress}
                   onOpenModal={(aspectRatio, resolvedUri) =>
@@ -1300,7 +1267,7 @@ function MessageBubble({
                 key={
                   attachment.ATTACHMENT_ID ??
                   attachment.attachment_id ??
-                  `${message.message_id}-${index}`
+                  `${message.message_id}-att-${index}`
                 }
                 url={url}
                 fileName={fileName}

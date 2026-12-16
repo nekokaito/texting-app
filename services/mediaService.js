@@ -3,8 +3,8 @@ import * as LegacyFileSystem from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import { API_URL } from "../constants/API";
 
-export async function uploadToCloudinary(attachment, token) {
-  const signatureResponse = await fetch(`${API_URL}/api/media/signature`, {
+export async function getUploadSignature(token = null) {
+  const response = await fetch(`${API_URL}/api/media/signature`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -14,13 +14,19 @@ export async function uploadToCloudinary(attachment, token) {
     body: JSON.stringify({}),
   });
 
-  const signatureData = await signatureResponse.json();
+  const data = await response.json();
 
-  if (!signatureResponse.ok || !signatureData.success) {
+  if (!response.ok || !data.success) {
     throw new Error(
-      signatureData.message || "Could not get Cloudinary upload signature",
+      data.message || "Could not get Cloudinary upload signature",
     );
   }
+
+  return data;
+}
+
+export async function uploadToCloudinary(attachment, token = null) {
+  const signatureData = await getUploadSignature(token);
 
   const cloudinaryUrl = `https://api.cloudinary.com/v1_1/${signatureData.cloudName}/auto/upload`;
   const fileName = attachment.name || attachment.fileName || "attachment";
@@ -33,6 +39,9 @@ export async function uploadToCloudinary(attachment, token) {
 
     if (!webFile) {
       const fileResponse = await fetch(attachment.uri);
+      if (!fileResponse.ok) {
+        throw new Error("Could not read the selected file");
+      }
       const blob = await fileResponse.blob();
       webFile = new globalThis.File([blob], fileName, { type: mimeType });
     }
@@ -103,7 +112,7 @@ export async function uploadToCloudinary(attachment, token) {
   }
 }
 
-export async function uploadAttachmentToCloudinary(attachment, token) {
+export async function uploadAttachmentToCloudinary(attachment, token = null) {
   const uploaded = await uploadToCloudinary(attachment, token);
   return {
     fileName: attachment.name || attachment.fileName || "Attachment",
@@ -112,5 +121,22 @@ export async function uploadAttachmentToCloudinary(attachment, token) {
     fileType:
       attachment.mimeType || attachment.type || "application/octet-stream",
     fileSize: attachment.size || attachment.fileSize || uploaded.bytes || 0,
+    width: uploaded.width || attachment.width || null,
+    height: uploaded.height || attachment.height || null,
+  };
+}
+
+export async function uploadDocumentToCloudinary(file, token = null) {
+  const data = await uploadToCloudinary(file, token);
+  return {
+    url: data.secure_url,
+    publicId: data.public_id,
+    resourceType: data.resource_type,
+    format: data.format,
+    width: data.width || null,
+    height: data.height || null,
+    fileName: file.fileName || file.name || "document",
+    fileSize: file.fileSize || file.size || data.bytes || 0,
+    mimeType: file.mimeType || file.type || "application/octet-stream",
   };
 }

@@ -29,6 +29,8 @@ export async function capturePhotoFromCamera() {
     name: asset.fileName || `photo_${Date.now()}.jpg`,
     mimeType: asset.mimeType || "image/jpeg",
     size: asset.fileSize || 0,
+    width: asset.width ?? null,
+    height: asset.height ?? null,
     kind: "image",
     file: asset.file || null,
   };
@@ -53,6 +55,8 @@ export async function recordVideoFromCamera() {
     name: asset.fileName || `video_${Date.now()}.mp4`,
     mimeType: asset.mimeType || "video/mp4",
     size: asset.fileSize || 0,
+    width: asset.width ?? null,
+    height: asset.height ?? null,
     kind: "video",
     file: asset.file || null,
   };
@@ -77,6 +81,8 @@ export async function pickMediaFromGallery() {
     name: asset.fileName || (isVideo ? "video.mp4" : "image.jpg"),
     mimeType: asset.mimeType || (isVideo ? "video/mp4" : "image/jpeg"),
     size: asset.fileSize || 0,
+    width: asset.width ?? null,
+    height: asset.height ?? null,
     kind: isVideo ? "video" : "image",
     file: asset.file || null,
   };

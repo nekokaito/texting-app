@@ -9,6 +9,8 @@ import * as FileSystem from "expo-file-system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform } from "react-native";
 
+import { stopAllMediaPlayback } from "../components/chat/VoiceMessagePlayer";
+
 export function formatAudioDuration(seconds) {
   const totalSecs = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(totalSecs / 60);
@@ -45,6 +47,8 @@ export function useVoiceRecorder() {
 
     try {
       setIsPreparing(true);
+      stopAllMediaPlayback();
+
       const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) {
         Alert.alert(
@@ -106,7 +110,10 @@ export function useVoiceRecorder() {
     if (!uri) return null;
 
     if (durationMs < 500) {
-      Alert.alert("Too Short", "Hold or record a little longer to send a voice message.");
+      Alert.alert(
+        "Too Short",
+        "Hold or record a little longer to send a voice message.",
+      );
       return null;
     }
 

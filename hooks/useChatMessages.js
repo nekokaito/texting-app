@@ -7,6 +7,7 @@ import {
   hydrateChatCache,
   mergeRawChatMessages,
   prepareMediaBatch,
+  primeMediaCache,
 } from "../services/chatCacheService";
 import { createMessage } from "../services/chatService";
 import { uploadToCloudinary } from "../services/mediaService";
@@ -92,7 +93,8 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   );
 
   const addIncomingMessage = useCallback(
-    (rawMessage) => {
+    async (rawMessage) => {
+      await prepareMediaBatch([rawMessage], 2500);
       if (chatId) {
         mergeRawChatMessages(chatId, [rawMessage]);
       }
@@ -720,8 +722,6 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     }
   };
 
-// Replace the sendAttachment function inside hooks/useChatMessages.js with:
-
   const sendAttachment = async (attachmentOverride = null) => {
     const targetAttachment = attachmentOverride || selectedAttachment;
     if (!targetAttachment || sending || uploading) return false;
@@ -770,14 +770,34 @@ export function useChatMessages({ chatId, token, currentUserId }) {
                 ? "image/jpeg"
                 : "application/octet-stream";
 
+      const resolvedFileName =
+        targetAttachment.name ||
+        (isAudioUpload
+          ? "voice-message.m4a"
+          : isVideoUpload
+            ? "video.mp4"
+            : "attachment");
+
+      const resolvedWidth =
+        cloudinaryResult.width || targetAttachment.width || null;
+      const resolvedHeight =
+        cloudinaryResult.height || targetAttachment.height || null;
+
+      // Preload image/video thumbnail and cache exact aspect ratio BEFORE
+      // creating the message so no placeholder bubble or Socket.io race occurs
+      if (isImageUpload || isVideoUpload) {
+        await primeMediaCache({
+          rawUrl: cloudinaryResult.secure_url,
+          fileName: resolvedFileName,
+          isVideo: isVideoUpload,
+          width: resolvedWidth,
+          height: resolvedHeight,
+          timeoutMs: 6000,
+        });
+      }
+
       const attachmentData = {
-        fileName:
-          targetAttachment.name ||
-          (isAudioUpload
-            ? "voice-message.m4a"
-            : isVideoUpload
-              ? "video.mp4"
-              : "attachment"),
+        fileName: resolvedFileName,
         url: cloudinaryResult.secure_url,
         fileType: resolvedMimeType,
         fileSize: targetAttachment.size || cloudinaryResult.bytes || 0,
@@ -803,6 +823,21 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       });
 
       const payload = data.data || {};
+      const payloadAttachments =
+        Array.isArray(payload.ATTACHMENTS) && payload.ATTACHMENTS.length > 0
+          ? payload.ATTACHMENTS.map((att) => ({
+              ...att,
+              WIDTH: att.WIDTH ?? resolvedWidth,
+              HEIGHT: att.HEIGHT ?? resolvedHeight,
+            }))
+          : [
+              {
+                ...attachmentData,
+                WIDTH: resolvedWidth,
+                HEIGHT: resolvedHeight,
+              },
+            ];
+
       const rawMessage = {
         MESSAGE_ID: payload.MESSAGE_ID,
         CHAT_ID: payload.CHAT_ID ?? Number(chatId),
@@ -817,12 +852,9 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         IS_EDITED: payload.IS_EDITED ?? "N",
         IS_STARRED: payload.IS_STARRED ?? "N",
         DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
-        ATTACHMENTS: payload.ATTACHMENTS ?? [attachmentData],
+        ATTACHMENTS: payloadAttachments,
       };
 
-      if (!isAudioUpload) {
-        await prepareMediaBatch([rawMessage], 800);
-      }
       mergeRawChatMessages(chatId, [rawMessage]);
       addMessageIfMissing(normalizeMessage(rawMessage));
 

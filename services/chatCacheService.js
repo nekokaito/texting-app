@@ -34,7 +34,7 @@ let activeSessionKey = null;
 let preloadInFlight = false;
 let hydratedOnce = false;
 
-function unwrapMediaUrl(rawUrl) {
+export function unwrapMediaUrl(rawUrl) {
   const str = String(rawUrl || "").trim();
   if (!str) return "";
   const match = str.match(/[?&]url=([^&]+)/i);
@@ -48,7 +48,30 @@ function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
-function getVideoThumbnailUrl(originalUrl) {
+export function toDisplayableImageUrl(rawUrl, fileName = "") {
+  const clean = unwrapMediaUrl(rawUrl) || String(rawUrl || "").trim();
+  if (!clean) return clean;
+
+  const isHeic = /\.(heic|heif)(\?|$)/i.test(`${clean} ${fileName}`);
+  if (
+    /res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(clean) &&
+    (Platform.OS === "web" || isHeic)
+  ) {
+    let transformed = clean;
+    if (!/\/image\/upload\/[^/]*f_(jpg|auto|png|webp)/i.test(transformed)) {
+      transformed = transformed.replace(
+        /\/image\/upload\//i,
+        "/image/upload/f_jpg,q_auto/",
+      );
+    }
+    transformed = transformed.replace(/\.(heic|heif)(\?|$)/i, ".jpg$2");
+    return transformed;
+  }
+
+  return clean;
+}
+
+export function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
   const lastSlashIdx = cleanUrl.lastIndexOf("/");
@@ -172,15 +195,15 @@ export function extractMediaDescriptors(messages = []) {
         att.FILE_PATH ??
         att.file_path ??
         null;
-      const canonicalUrl = unwrapMediaUrl(rawUrl) || rawUrl;
-      if (!canonicalUrl || seen.has(canonicalUrl)) continue;
+      const rawCanonical = unwrapMediaUrl(rawUrl) || rawUrl;
+      if (!rawCanonical) continue;
 
       const fileName =
         att.FILE_NAME ?? att.file_name ?? att.fileName ?? att.name ?? "media";
       const rawType = String(
         att.FILE_TYPE ?? att.file_type ?? att.fileType ?? "",
       ).toLowerCase();
-      const urlStr = String(canonicalUrl);
+      const urlStr = String(rawCanonical);
 
       const isVideo =
         rawType.startsWith("video/") ||
@@ -197,7 +220,20 @@ export function extractMediaDescriptors(messages = []) {
 
       if (!isImage && !isVideo) continue;
 
+      const canonicalUrl = isVideo
+        ? rawCanonical
+        : toDisplayableImageUrl(rawCanonical, fileName);
+
+      if (seen.has(canonicalUrl)) continue;
       seen.add(canonicalUrl);
+
+      const knownWidth = Number(att.WIDTH ?? att.width ?? 0);
+      const knownHeight = Number(att.HEIGHT ?? att.height ?? 0);
+      if (knownWidth > 0 && knownHeight > 0) {
+        sharedAspectRatioCache.set(canonicalUrl, knownWidth / knownHeight);
+        sharedAspectRatioCache.set(rawCanonical, knownWidth / knownHeight);
+      }
+
       const sourceUrl = isVideo
         ? getVideoThumbnailUrl(canonicalUrl)
         : canonicalUrl;
@@ -214,43 +250,112 @@ export function extractMediaDescriptors(messages = []) {
   return items;
 }
 
+export async function primeMediaCache({
+  rawUrl,
+  fileName = "media",
+  isVideo = false,
+  width = null,
+  height = null,
+  timeoutMs = 6000,
+}) {
+  const rawCanonical = unwrapMediaUrl(rawUrl) || rawUrl;
+  if (!rawCanonical) return;
+
+  const canonicalUrl = isVideo
+    ? rawCanonical
+    : toDisplayableImageUrl(rawCanonical, fileName);
+
+  const numW = Number(width || 0);
+  const numH = Number(height || 0);
+  if (numW > 0 && numH > 0) {
+    const ratio = numW / numH;
+    sharedAspectRatioCache.set(canonicalUrl, ratio);
+    sharedAspectRatioCache.set(rawCanonical, ratio);
+  }
+
+  const sourceUrl = isVideo
+    ? getVideoThumbnailUrl(canonicalUrl)
+    : canonicalUrl;
+  const displayUri = String(getProxyMediaUrl(sourceUrl, fileName));
+
+  const tasks = [];
+
+  if (Platform.OS !== "web" && Image?.prefetch && displayUri) {
+    tasks.push(Image.prefetch([displayUri], "memory-disk").catch(() => {}));
+  }
+
+  if (!sharedAspectRatioCache.has(canonicalUrl) && displayUri) {
+    tasks.push(
+      new Promise((resolve) => {
+        RNImage.getSize(
+          displayUri,
+          (w, h) => {
+            if (w && h) {
+              const ratio = w / h;
+              sharedAspectRatioCache.set(canonicalUrl, ratio);
+              sharedAspectRatioCache.set(rawCanonical, ratio);
+            }
+            resolve();
+          },
+          () => resolve(),
+        );
+      }),
+    );
+  }
+
+  if (tasks.length > 0) {
+    await Promise.race([
+      Promise.all(tasks),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  persistChatCache();
+}
+
 export async function prepareMediaBatch(messages = [], timeoutMs = 1200) {
   const descriptors = extractMediaDescriptors(messages);
   if (descriptors.length === 0) return;
 
   const displayUris = descriptors.map((d) => d.displayUri).filter(Boolean);
+  const tasks = [];
 
   if (Platform.OS !== "web" && Image?.prefetch && displayUris.length > 0) {
-    Image.prefetch(displayUris, "disk").catch(() => {});
+    tasks.push(Image.prefetch(displayUris, "memory-disk").catch(() => {}));
   }
 
   const unmeasured = descriptors.filter(
     (d) => !sharedAspectRatioCache.has(d.canonicalUrl),
   );
-  if (unmeasured.length === 0) return;
 
-  const measureAll = Promise.all(
-    unmeasured.map(
-      (item) =>
-        new Promise((resolve) => {
-          RNImage.getSize(
-            item.displayUri,
-            (w, h) => {
-              if (w && h) {
-                sharedAspectRatioCache.set(item.canonicalUrl, w / h);
-              }
-              resolve();
-            },
-            () => resolve(),
-          );
-        }),
-    ),
-  );
+  if (unmeasured.length > 0) {
+    tasks.push(
+      Promise.all(
+        unmeasured.map(
+          (item) =>
+            new Promise((resolve) => {
+              RNImage.getSize(
+                item.displayUri,
+                (w, h) => {
+                  if (w && h) {
+                    sharedAspectRatioCache.set(item.canonicalUrl, w / h);
+                  }
+                  resolve();
+                },
+                () => resolve(),
+              );
+            }),
+        ),
+      ),
+    );
+  }
 
-  await Promise.race([
-    measureAll,
-    new Promise((resolve) => setTimeout(resolve, timeoutMs)),
-  ]);
+  if (tasks.length > 0) {
+    await Promise.race([
+      Promise.all(tasks),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
 
   persistChatCache();
 }

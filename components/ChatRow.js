@@ -6,6 +6,7 @@ import { Link } from "expo-router";
 import { Image, Text, TouchableHighlight, View } from "react-native";
 
 import { useTheme } from "react-native-paper";
+import { formatChatPreview } from "../utils/messageUtils";
 
 export default function ChatRow({ chat }) {
   const { colors } = useTheme();
@@ -34,12 +35,6 @@ export default function ChatRow({ chat }) {
     chat.profile_image ??
     null;
 
-  const lastMessage =
-    chat.lastMessage ??
-    chat.LAST_MESSAGE_TEXT ??
-    chat.last_message?.content ??
-    "";
-
   const lastMessageDate =
     chat.lastMessageTime ??
     chat.LAST_MESSAGE_SENT_AT ??
@@ -57,12 +52,6 @@ export default function ChatRow({ chat }) {
       formattedDate = format(date, "MM.dd.yy");
     }
   }
-
-  // Keep the preview within 40 characters.
-  const messagePreview =
-    lastMessage.length > 40
-      ? `${lastMessage.substring(0, 40)}...`
-      : lastMessage;
 
   // Do not render a row without a valid chat ID.
   if (chatId == null) {
@@ -138,7 +127,7 @@ export default function ChatRow({ chat }) {
                 }}
                 numberOfLines={1}
               >
-                {messagePreview || "No messages yet"}
+                {formatChatPreview(chat)}
               </Text>
             </View>
 

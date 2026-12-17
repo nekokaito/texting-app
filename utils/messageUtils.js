@@ -1,3 +1,31 @@
+const mediaPreviewLabels = new Map([
+  ["IMAGE", "Photo"],
+  ["VIDEO", "Video"],
+  ["AUDIO", "Voice message"],
+  ["DOCUMENT", "Attachment"],
+]);
+
+export function formatChatPreview(chat) {
+  const latest = chat.last_message;
+  const text = [chat.lastMessage, chat.LAST_MESSAGE_TEXT, latest?.content].find(
+    (value) => typeof value === "string" && value.trim(),
+  );
+
+  if (text) {
+    return text.length > 40 ? `${text.substring(0, 40)}...` : text;
+  }
+
+  const type = chat.LAST_MESSAGE_TYPE ?? chat.lastMessageType ?? latest?.message_type;
+  const label = mediaPreviewLabels.get(
+    typeof type === "string" ? type.trim().toUpperCase() : type,
+  );
+  if (label) return label;
+
+  return chat.LAST_MESSAGE_ID != null || chat.LAST_MESSAGE_SENT_AT || latest?.message_id != null
+    ? "Message"
+    : "No messages yet";
+}
+
 export function normalizeMessage(message = {}) {
   const rawAttachments =
     message.MESSAGE_ATTACHMENTS ??

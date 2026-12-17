@@ -275,6 +275,8 @@ export default function ChatIndex() {
 
       {isWeb ? (
         <Searchbar
+          icon="magnify"
+          clearIcon="close"
           value={searchQuery}
           onChangeText={setSearchQuery}
           placeholder="Search chats..."

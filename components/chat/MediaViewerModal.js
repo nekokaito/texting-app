@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import { setAudioModeAsync } from "expo-audio";
 import { useVideoPlayer, VideoView } from "expo-video";
 import * as WebBrowser from "expo-web-browser";
@@ -188,7 +188,7 @@ export default function MediaViewerModal({
         {/* Top Header Bar in normal flex flow so media never overlaps it */}
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.iconButton}>
-            <Ionicons name="close" size={26} color="#FFFFFF" />
+            <AppIcon name="close" size={26} color="#FFFFFF" />
           </Pressable>
 
           <Text numberOfLines={1} style={styles.title}>
@@ -197,10 +197,10 @@ export default function MediaViewerModal({
 
           <View style={styles.headerActions}>
             <Pressable onPress={handleShare} style={styles.iconButton}>
-              <Ionicons name="share-outline" size={22} color="#FFFFFF" />
+              <AppIcon name="share-outline" size={22} color="#FFFFFF" />
             </Pressable>
             <Pressable onPress={handleOpenExternal} style={styles.iconButton}>
-              <Ionicons name="open-outline" size={22} color="#FFFFFF" />
+              <AppIcon name="open-outline" size={22} color="#FFFFFF" />
             </Pressable>
           </View>
         </View>

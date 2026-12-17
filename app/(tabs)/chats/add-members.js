@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../components/AppIcon";
 import * as ContactsModule from "expo-contacts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -14,7 +14,6 @@ import {
 import {
   ActivityIndicator,
   Button,
-  Checkbox,
   Searchbar,
   Surface,
   useTheme,
@@ -338,7 +337,7 @@ export default function AddMembersScreen() {
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         {error ? (
           <View style={styles.center}>
-            <Ionicons
+            <AppIcon
               name="alert-circle-outline"
               size={48}
               color={colors.error}
@@ -356,7 +355,7 @@ export default function AddMembersScreen() {
           </View>
         ) : users.length === 0 ? (
           <View style={styles.center}>
-            <Ionicons
+            <AppIcon
               name="people-outline"
               size={48}
               color={colors.onSurfaceVariant}
@@ -373,6 +372,8 @@ export default function AddMembersScreen() {
         ) : (
           <>
             <Searchbar
+              icon="magnify"
+              clearIcon="close"
               value={search}
               onChangeText={setSearch}
               placeholder="Search contacts"
@@ -417,6 +418,8 @@ export default function AddMembersScreen() {
                       { borderBottomColor: colors.outlineVariant },
                     ]}
                     onPress={() => toggleUserSelection(userId)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isSelected }}
                   >
                     {profilePic ? (
                       <Image
@@ -430,7 +433,7 @@ export default function AddMembersScreen() {
                           { backgroundColor: colors.surfaceVariant },
                         ]}
                       >
-                        <Ionicons
+                        <AppIcon
                           name="person"
                           size={22}
                           color={colors.onSurfaceVariant}
@@ -461,11 +464,13 @@ export default function AddMembersScreen() {
                       )}
                     </View>
 
-                    <Checkbox
-                      status={isSelected ? "checked" : "unchecked"}
-                      onPress={() => toggleUserSelection(userId)}
-                      color={colors.primary}
-                    />
+                    <View style={{ width: 44, alignItems: "center" }}>
+                      <AppIcon
+                        name={isSelected ? "checkbox-marked" : "checkbox-blank-outline"}
+                        size={24}
+                        color={isSelected ? colors.primary : colors.onSurfaceVariant}
+                      />
+                    </View>
                   </Pressable>
                 );
               }}

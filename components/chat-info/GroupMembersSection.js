@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import { useRouter } from "expo-router";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Surface, useTheme } from "react-native-paper";
@@ -24,7 +24,7 @@ export default function GroupMembersSection({ chatId, members }) {
         style={[styles.card, { backgroundColor: colors.surface }]}
       >
         <Pressable style={styles.actionRow} onPress={handleAddMembers}>
-          <Ionicons
+          <AppIcon
             name="person-add-outline"
             size={24}
             color={colors.primary}
@@ -37,7 +37,7 @@ export default function GroupMembersSection({ chatId, members }) {
           >
             Add Members
           </Text>
-          <Ionicons
+          <AppIcon
             name="chevron-forward"
             size={20}
             color={colors.onSurfaceVariant}

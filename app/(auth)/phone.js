@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../components/AppIcon";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -121,7 +121,7 @@ const PhoneNumberScreen = () => {
             disabled={loading}
             activeOpacity={0.7}
           >
-            <Ionicons
+            <AppIcon
               name="arrow-back"
               size={26}
               color={colors.primary}
@@ -190,7 +190,7 @@ const PhoneNumberScreen = () => {
                 +880
               </Text>
 
-              <Ionicons
+              <AppIcon
                 name="chevron-forward"
                 size={20}
                 color={colors.onSurfaceVariant}

@@ -1,6 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Link, Stack as WebStack } from "expo-router";
+import AppIcon from "../../../components/AppIcon";
+import { Link, Stack as WebStack, useRouter } from "expo-router";
 import { Stack as JSStack } from "expo-router/js-stack";
+import { HeaderBackButton, useLocale } from "expo-router/react-navigation";
 import { useEffect } from "react";
 import { Platform, TouchableOpacity, View } from "react-native";
 import { useTheme } from "react-native-paper";
@@ -12,6 +13,8 @@ const Stack = isWeb ? WebStack : JSStack;
 
 export default function ChatsLayout() {
   const { colors } = useTheme();
+  const { direction } = useLocale();
+  const router = useRouter();
 
   useEffect(() => {
     connectSocket();
@@ -20,8 +23,8 @@ export default function ChatsLayout() {
   return (
     <Stack
       {...(!isWeb ? { detachInactiveScreens: false } : {})}
-      screenOptions={
-        isWeb
+      screenOptions={{
+        ...(isWeb
           ? {
               contentStyle: {
                 backgroundColor: colors.background,
@@ -31,8 +34,18 @@ export default function ChatsLayout() {
               cardStyle: {
                 backgroundColor: colors.background,
               },
-            }
-      }
+            }),
+        headerLeft: ({ canGoBack, ...props }) =>
+          canGoBack ? (
+            <HeaderBackButton
+              {...props}
+              onPress={props.onPress ?? router.back}
+              backImage={({ tintColor }) => (
+                <AppIcon name="arrow-back" size={24} color={tintColor} direction={direction} />
+              )}
+            />
+          ) : null,
+      }}
     >
       <Stack.Screen
         name="index"
@@ -59,7 +72,7 @@ export default function ChatsLayout() {
               }}
             >
               <TouchableOpacity>
-                <Ionicons
+                <AppIcon
                   name="camera-outline"
                   color={colors.primary}
                   size={28}
@@ -68,7 +81,7 @@ export default function ChatsLayout() {
 
               <Link href="/contacts" asChild>
                 <TouchableOpacity>
-                  <Ionicons
+                  <AppIcon
                     name="add-circle"
                     color={colors.primary}
                     size={28}

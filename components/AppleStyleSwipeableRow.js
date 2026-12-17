@@ -1,5 +1,5 @@
 import Colors from "../constants/Colors";
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "./AppIcon";
 import React, { useRef } from "react";
 import { Alert, I18nManager, StyleSheet, Text, View } from "react-native";
 import { LegacyRectButton } from "react-native-gesture-handler";
@@ -23,7 +23,7 @@ function RightAction({ text, color, x, progress, onPress }) {
         style={[styles.rightAction, { backgroundColor: color }]}
         onPress={onPress}
       >
-        <Ionicons
+        <AppIcon
           name={text === "More" ? "ellipsis-horizontal" : "archive"}
           size={24}
           color="#fff"

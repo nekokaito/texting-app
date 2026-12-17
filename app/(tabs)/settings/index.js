@@ -21,7 +21,6 @@ import {
 } from "react-native-paper";
 
 import { API_URL } from "../../../constants/API";
-import Colors from "../../../constants/Colors";
 import { getItem, removeItem } from "../../../utils/storage";
 
 export default function SettingsPage() {
@@ -113,22 +112,18 @@ export default function SettingsPage() {
     }
   };
 
-  // Settings data using Material Community Icons
   const devices = [
     {
       name: "Broadcast Lists",
       icon: "bullhorn-outline",
-      backgroundColor: Colors.green,
     },
     {
       name: "Starred Messages",
-      icon: "star",
-      backgroundColor: Colors.yellow,
+      icon: "star-outline",
     },
     {
       name: "Linked Devices",
       icon: "devices",
-      backgroundColor: Colors.green,
     },
   ];
 
@@ -136,27 +131,22 @@ export default function SettingsPage() {
     {
       name: "Account",
       icon: "account-key-outline",
-      backgroundColor: Colors.primary,
     },
     {
       name: "Privacy",
       icon: "lock-outline",
-      backgroundColor: "#33A5D1",
     },
     {
       name: "Chats",
       icon: "whatsapp",
-      backgroundColor: Colors.green,
     },
     {
       name: "Notifications",
       icon: "bell-outline",
-      backgroundColor: Colors.red,
     },
     {
       name: "Storage and Data",
       icon: "database-outline",
-      backgroundColor: Colors.green,
     },
   ];
 
@@ -164,12 +154,10 @@ export default function SettingsPage() {
     {
       name: "Help",
       icon: "help-circle-outline",
-      backgroundColor: Colors.primary,
     },
     {
       name: "Tell a Friend",
       icon: "heart-outline",
-      backgroundColor: Colors.red,
     },
   ];
 
@@ -186,18 +174,7 @@ export default function SettingsPage() {
         // Add navigation for each setting when its screen is ready
       }}
       left={() => (
-        <View
-          style={[
-            styles.iconBackground,
-            { backgroundColor: item.backgroundColor },
-          ]}
-        >
-          <List.Icon
-            icon={item.icon}
-            color="#FFFFFF"
-            style={styles.settingIcon}
-          />
-        </View>
+        <List.Icon icon={item.icon} color={colors.primary} style={styles.settingIcon} />
       )}
       right={() => (
         <List.Icon icon="chevron-right" color={colors.onSurfaceVariant} />
@@ -518,18 +495,11 @@ const styles = StyleSheet.create({
     paddingRight: 4,
   },
 
-  iconBackground: {
+  settingIcon: {
     width: 36,
     height: 36,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
     marginLeft: 8,
     alignSelf: "center",
-  },
-
-  settingIcon: {
-    margin: 0,
   },
 
   separator: {

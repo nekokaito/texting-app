@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import * as FileSystem from "expo-file-system";
 import { Image as ExpoImage } from "expo-image";
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
@@ -532,19 +532,19 @@ function MediaAttachmentView({
                   ) : null}
                 </View>
               ) : localVideoUri ? (
-                <Ionicons
+                <AppIcon
                   name="play"
                   size={30}
                   color="#FFFFFF"
                   style={styles.playIconOffset}
                 />
               ) : (
-                <Ionicons name="arrow-down" size={28} color="#FFFFFF" />
+                <AppIcon name="arrow-down" size={28} color="#FFFFFF" />
               )}
             </View>
 
             <View style={styles.videoTypeBadge}>
-              <Ionicons name="videocam" size={12} color="#FFFFFF" />
+              <AppIcon name="videocam" size={12} color="#FFFFFF" />
               <Text style={styles.videoTypeBadgeText}>Video</Text>
             </View>
           </View>
@@ -599,7 +599,7 @@ function DocumentAttachmentView({
             isPdf && styles.chatAttachmentPdfIconBox,
           ]}
         >
-          <Ionicons
+          <AppIcon
             name={isPdf ? "document-text" : "document-outline"}
             size={24}
             color={isPdf ? "#EF4444" : theme.colors.primary}
@@ -625,7 +625,7 @@ function DocumentAttachmentView({
         {opening ? (
           <ActivityIndicator size="small" color={textColor} />
         ) : (
-          <Ionicons name="download-outline" size={20} color={textColor} />
+          <AppIcon name="download-outline" size={20} color={textColor} />
         )}
       </View>
     </TouchableOpacity>
@@ -696,7 +696,7 @@ function MessageBubble({
   const renderMetaFooter = (extraStyle) => (
     <View style={[metaStyles.row, extraStyle]}>
       {!isDeleted && isStarred && (
-        <Ionicons
+        <AppIcon
           name="star"
           size={11}
           color="#F59E0B"
@@ -745,7 +745,7 @@ function MessageBubble({
           >
             <View style={styles.messageContentRow}>
               <View style={metaStyles.deletedRow}>
-                <Ionicons name="ban-outline" size={14} color={metaColor} />
+                <AppIcon name="ban-outline" size={14} color={metaColor} />
                 <Text
                   style={[
                     styles.messageText,
@@ -800,7 +800,7 @@ function MessageBubble({
         >
           <View style={announcementStyles.topRow}>
             <View style={[announcementStyles.badge, { backgroundColor: badgeBg }]}>
-              <Ionicons
+              <AppIcon
                 name={isAssignment ? "document-text" : "megaphone"}
                 size={14}
                 color={badgeFg}
@@ -839,7 +839,7 @@ function MessageBubble({
                 { backgroundColor: theme.colors.secondaryContainer },
               ]}
             >
-              <Ionicons
+              <AppIcon
                 name="calendar-outline"
                 size={13}
                 color={theme.colors.onSecondaryContainer}
@@ -979,7 +979,7 @@ function MessageBubble({
               >
                 {isAssignment ? "View & Submit Assignment" : "View All Notices"}
               </Text>
-              <Ionicons
+              <AppIcon
                 name="chevron-forward"
                 size={15}
                 color={accentColor}
@@ -988,7 +988,7 @@ function MessageBubble({
 
             <View style={metaStyles.announcementMetaRow}>
               {isStarred && (
-                <Ionicons
+                <AppIcon
                   name="star"
                   size={12}
                   color="#F59E0B"
@@ -1046,7 +1046,7 @@ function MessageBubble({
         >
           {isForwarded && (
             <View style={metaStyles.forwardedRow}>
-              <Ionicons name="arrow-redo-outline" size={12} color={metaColor} />
+              <AppIcon name="arrow-redo-outline" size={12} color={metaColor} />
               <Text style={[metaStyles.forwardedText, { color: metaColor }]}>
                 Forwarded
               </Text>

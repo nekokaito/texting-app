@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../components/AppIcon";
 import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -347,7 +347,7 @@ export default function CreateGroupPage() {
             { backgroundColor: colors.surfaceVariant },
           ]}
         >
-          <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
+          <AppIcon name="chevron-back" size={22} color={colors.onSurface} />
         </Pressable>
         <Text
           variant="titleLarge"
@@ -413,12 +413,12 @@ export default function CreateGroupPage() {
                 ]}
               >
                 <View style={styles.typeCardTop}>
-                  <Ionicons
+                  <AppIcon
                     name={option.icon}
                     size={22}
                     color={active ? colors.primary : colors.onSurfaceVariant}
                   />
-                  <Ionicons
+                  <AppIcon
                     name={active ? "checkmark-circle" : "ellipse-outline"}
                     size={22}
                     color={active ? colors.primary : colors.outline}
@@ -544,7 +544,7 @@ export default function CreateGroupPage() {
               </View>
             ) : filteredContacts.length === 0 ? (
               <View style={styles.contactsEmpty}>
-                <Ionicons
+                <AppIcon
                   name="people-outline"
                   size={28}
                   color={colors.onSurfaceVariant}
@@ -631,7 +631,7 @@ export default function CreateGroupPage() {
                         </Text>
                       </View>
 
-                      <Ionicons
+                      <AppIcon
                         name={
                           isSelected ? "checkmark-circle" : "ellipse-outline"
                         }

@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "./AppIcon";
 import { usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -169,7 +169,7 @@ export default function InAppNotificationBanner() {
         ]}
       >
         <View style={[styles.iconCircle, { backgroundColor: iconBgColor }]}>
-          <Ionicons name={bannerIcon} size={20} color={iconColor} />
+          <AppIcon name={bannerIcon} size={20} color={iconColor} />
         </View>
 
         <View style={styles.textContainer}>
@@ -188,7 +188,7 @@ export default function InAppNotificationBanner() {
         </View>
 
         <Pressable hitSlop={10} onPress={dismissBanner} style={styles.closeBtn}>
-          <Ionicons
+          <AppIcon
             name="close"
             size={18}
             color={theme.colors.onSurfaceVariant}

@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -327,7 +327,7 @@ export default function AssignmentsPage() {
         >
           {assignments.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Ionicons
+              <AppIcon
                 name="document-text-outline"
                 size={48}
                 color={colors.onSurfaceVariant}
@@ -373,7 +373,7 @@ export default function AssignmentsPage() {
                       { backgroundColor: colors.tertiaryContainer },
                     ]}
                   >
-                    <Ionicons
+                    <AppIcon
                       name="document-text"
                       size={13}
                       color={colors.onTertiaryContainer}
@@ -431,7 +431,7 @@ export default function AssignmentsPage() {
                         )
                       }
                     >
-                      <Ionicons
+                      <AppIcon
                         name="document-attach-outline"
                         size={17}
                         color={colors.onSecondaryContainer}
@@ -469,7 +469,7 @@ export default function AssignmentsPage() {
                           )
                         }
                       >
-                        <Ionicons
+                        <AppIcon
                           name="checkmark-circle"
                           size={18}
                           color="#34C759"
@@ -590,7 +590,7 @@ export default function AssignmentsPage() {
                         { backgroundColor: colors.secondaryContainer },
                       ]}
                     >
-                      <Ionicons
+                      <AppIcon
                         name="attach"
                         size={15}
                         color={colors.onSecondaryContainer}
@@ -605,7 +605,7 @@ export default function AssignmentsPage() {
                         {file.name}
                       </Text>
                       <Pressable onPress={() => removeQuestionAttachmentAt(idx)}>
-                        <Ionicons
+                        <AppIcon
                           name="close-circle"
                           size={17}
                           color={colors.onSecondaryContainer}
@@ -698,7 +698,7 @@ export default function AssignmentsPage() {
                     },
                   ]}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="document-attach-outline"
                     size={16}
                     color={colors.onSecondaryContainer}
@@ -713,7 +713,7 @@ export default function AssignmentsPage() {
                     {submissionFile.name}
                   </Text>
                   <Pressable onPress={() => setSubmissionFile(null)}>
-                    <Ionicons
+                    <AppIcon
                       name="close-circle"
                       size={17}
                       color={colors.onSecondaryContainer}
@@ -822,7 +822,7 @@ export default function AssignmentsPage() {
                         )
                       }
                     >
-                      <Ionicons
+                      <AppIcon
                         name="download-outline"
                         size={17}
                         color={colors.onSecondaryContainer}

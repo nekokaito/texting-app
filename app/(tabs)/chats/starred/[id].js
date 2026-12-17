@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../../components/AppIcon";
 import { Image as ExpoImage } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -260,7 +260,7 @@ export default function StarredMessagesPage() {
           />
           {isVideo && (
             <View style={styles.videoBadge}>
-              <Ionicons name="play" size={16} color="#FFFFFF" />
+              <AppIcon name="play" size={16} color="#FFFFFF" />
             </View>
           )}
         </Pressable>
@@ -278,7 +278,7 @@ export default function StarredMessagesPage() {
           openDocumentInApp(canonicalUrl, att.FILE_NAME || "Document")
         }
       >
-        <Ionicons
+        <AppIcon
           name="document-text-outline"
           size={18}
           color={colors.onSecondaryContainer}
@@ -323,7 +323,7 @@ export default function StarredMessagesPage() {
             {unstarringId === item.MESSAGE_ID ? (
               <ActivityIndicator size="small" color={colors.primary} />
             ) : (
-              <Ionicons name="star" size={20} color="#F59E0B" />
+              <AppIcon name="star" size={20} color="#F59E0B" />
             )}
           </Pressable>
         </View>
@@ -332,7 +332,7 @@ export default function StarredMessagesPage() {
           <View style={styles.tagRow}>
             {isForwarded && (
               <View style={styles.tagChip}>
-                <Ionicons
+                <AppIcon
                   name="arrow-redo-outline"
                   size={12}
                   color={colors.onSurfaceVariant}
@@ -407,7 +407,7 @@ export default function StarredMessagesPage() {
           }
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Ionicons
+              <AppIcon
                 name="star-outline"
                 size={46}
                 color={colors.onSurfaceVariant}

@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { Surface, useTheme } from "react-native-paper";
 
@@ -41,7 +41,7 @@ export default function ChatInfoHeader({
             },
           ]}
         >
-          <Ionicons
+          <AppIcon
             name={isGroup ? "people" : "person"}
             size={55}
             color={colors.onSurfaceVariant}

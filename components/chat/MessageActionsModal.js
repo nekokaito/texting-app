@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -209,7 +209,7 @@ export default function MessageActionsModal({
                   disabled={deleting}
                   onPress={() => setDeleteConfirmMode(false)}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="arrow-back"
                     size={22}
                     color={colors.onSurface}
@@ -268,7 +268,7 @@ export default function MessageActionsModal({
                       style={styles.deleteOptionRow}
                       onPress={() => handleExecuteDelete("everyone")}
                     >
-                      <Ionicons
+                      <AppIcon
                         name="trash-outline"
                         size={22}
                         color={colors.error}
@@ -295,7 +295,7 @@ export default function MessageActionsModal({
                     style={styles.deleteOptionRow}
                     onPress={() => handleExecuteDelete("me")}
                   >
-                    <Ionicons
+                    <AppIcon
                       name="eye-off-outline"
                       size={22}
                       color={colors.error}
@@ -379,7 +379,7 @@ export default function MessageActionsModal({
                     onReply?.(message);
                   }}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="arrow-undo-outline"
                     size={22}
                     color={colors.onSurface}
@@ -398,7 +398,7 @@ export default function MessageActionsModal({
                   style={styles.actionRow}
                   onPress={() => setForwardMode(true)}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="arrow-redo-outline"
                     size={22}
                     color={colors.onSurface}
@@ -420,7 +420,7 @@ export default function MessageActionsModal({
                     onEdit?.(message);
                   }}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="pencil-outline"
                     size={22}
                     color={colors.onSurface}
@@ -442,7 +442,7 @@ export default function MessageActionsModal({
                     onToggleStar?.(message);
                   }}
                 >
-                  <Ionicons
+                  <AppIcon
                     name={isStarred ? "star" : "star-outline"}
                     size={22}
                     color={isStarred ? "#F59E0B" : colors.onSurface}
@@ -460,7 +460,7 @@ export default function MessageActionsModal({
                 style={styles.actionRow}
                 onPress={() => setDeleteConfirmMode(true)}
               >
-                <Ionicons
+                <AppIcon
                   name="trash-outline"
                   size={22}
                   color={colors.error}
@@ -497,7 +497,7 @@ export default function MessageActionsModal({
                   disabled={forwarding}
                   onPress={() => setForwardMode(false)}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="arrow-back"
                     size={22}
                     color={colors.onSurface}
@@ -520,7 +520,7 @@ export default function MessageActionsModal({
                   },
                 ]}
               >
-                <Ionicons
+                <AppIcon
                   name="search-outline"
                   size={18}
                   color={colors.onSurfaceVariant}
@@ -585,7 +585,7 @@ export default function MessageActionsModal({
                               { backgroundColor: colors.surfaceVariant },
                             ]}
                           >
-                            <Ionicons
+                            <AppIcon
                               name={isGroup ? "people" : "person"}
                               size={18}
                               color={colors.onSurfaceVariant}
@@ -603,7 +603,7 @@ export default function MessageActionsModal({
                           {title}
                         </Text>
 
-                        <Ionicons
+                        <AppIcon
                           name={
                             isSelected
                               ? "checkmark-circle"

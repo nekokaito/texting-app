@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../../components/AppIcon";
 import { Image as ExpoImage } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -348,7 +348,7 @@ export default function ChatSharedResourcesPage() {
         {isVideo && (
           <View style={styles.videoOverlay}>
             <View style={styles.videoPlayBadge}>
-              <Ionicons name="play" size={16} color="#FFFFFF" />
+              <AppIcon name="play" size={16} color="#FFFFFF" />
             </View>
           </View>
         )}
@@ -373,7 +373,7 @@ export default function ChatSharedResourcesPage() {
           { backgroundColor: colors.primaryContainer },
         ]}
       >
-        <Ionicons name="link" size={20} color={colors.onPrimaryContainer} />
+        <AppIcon name="link" size={20} color={colors.onPrimaryContainer} />
       </View>
 
       <View style={styles.listContent}>
@@ -396,7 +396,7 @@ export default function ChatSharedResourcesPage() {
         </Text>
       </View>
 
-      <Ionicons
+      <AppIcon
         name="open-outline"
         size={18}
         color={colors.onSurfaceVariant}
@@ -432,7 +432,7 @@ export default function ChatSharedResourcesPage() {
             },
           ]}
         >
-          <Ionicons
+          <AppIcon
             name={isPdf ? "document-text" : "document-outline"}
             size={22}
             color={isPdf ? "#EF4444" : colors.onSecondaryContainer}
@@ -456,7 +456,7 @@ export default function ChatSharedResourcesPage() {
         {openingDocId === key ? (
           <ActivityIndicator size="small" color={colors.primary} />
         ) : (
-          <Ionicons
+          <AppIcon
             name="download-outline"
             size={20}
             color={colors.primary}
@@ -508,7 +508,7 @@ export default function ChatSharedResourcesPage() {
                 },
               ]}
             >
-              <Ionicons
+              <AppIcon
                 name={t.icon}
                 size={17}
                 color={selected ? colors.primary : colors.onSurfaceVariant}
@@ -546,7 +546,7 @@ export default function ChatSharedResourcesPage() {
           contentContainerStyle={{ gap: GRID_GAP, flexGrow: 1 }}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Ionicons
+              <AppIcon
                 name="images-outline"
                 size={42}
                 color={colors.onSurfaceVariant}
@@ -566,7 +566,7 @@ export default function ChatSharedResourcesPage() {
           contentContainerStyle={{ flexGrow: 1 }}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Ionicons
+              <AppIcon
                 name="link-outline"
                 size={42}
                 color={colors.onSurfaceVariant}
@@ -588,7 +588,7 @@ export default function ChatSharedResourcesPage() {
           contentContainerStyle={{ flexGrow: 1 }}
           ListEmptyComponent={
             <View style={styles.centerBox}>
-              <Ionicons
+              <AppIcon
                 name="document-text-outline"
                 size={42}
                 color={colors.onSurfaceVariant}

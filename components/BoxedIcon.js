@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "./AppIcon";
 import { View } from "react-native";
 
 export default function BoxedIcon({ name, backgroundColor }) {
@@ -10,7 +10,7 @@ export default function BoxedIcon({ name, backgroundColor }) {
         borderRadius: 6,
       }}
     >
-      <Ionicons name={name} size={22} color="#fff" />
+      <AppIcon name={name} size={22} color="#fff" />
     </View>
   );
 }

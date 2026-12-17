@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -116,7 +116,7 @@ export default function ChatInfoPage() {
             { backgroundColor: colors.background },
           ]}
         >
-          <Ionicons
+          <AppIcon
             name="alert-circle-outline"
             size={50}
             color={colors.onSurfaceVariant}
@@ -233,7 +233,7 @@ export default function ChatInfoPage() {
             style={styles.infoRow}
             onPress={() => router.push(`/chats/media/${id}`)}
           >
-            <Ionicons name="images-outline" size={24} color={colors.primary} />
+            <AppIcon name="images-outline" size={24} color={colors.primary} />
             <View style={styles.infoContent}>
               <Text style={[styles.infoTitle, { color: colors.onSurface }]}>
                 Media, Links and Docs
@@ -244,7 +244,7 @@ export default function ChatInfoPage() {
                 Photos, videos, shared links & documents
               </Text>
             </View>
-            <Ionicons
+            <AppIcon
               name="chevron-forward"
               size={20}
               color={colors.onSurfaceVariant}
@@ -263,7 +263,7 @@ export default function ChatInfoPage() {
           style={[styles.card, { backgroundColor: colors.surface }]}
         >
           <Pressable style={styles.actionRow} onPress={handleMuteOptions}>
-            <Ionicons
+            <AppIcon
               name={
                 isChatMuted
                   ? "notifications-off-outline"
@@ -286,7 +286,7 @@ export default function ChatInfoPage() {
                 {isChatMuted ? "Muted" : "On"}
               </Text>
             </View>
-            <Ionicons
+            <AppIcon
               name="chevron-forward"
               size={20}
               color={colors.onSurfaceVariant}
@@ -304,11 +304,11 @@ export default function ChatInfoPage() {
             style={styles.actionRow}
             onPress={() => router.push(`/chats/starred/${id}`)}
           >
-            <Ionicons name="star-outline" size={24} color={colors.primary} />
+            <AppIcon name="star-outline" size={24} color={colors.primary} />
             <Text style={[styles.actionText, { color: colors.onSurface }]}>
               Starred Messages
             </Text>
-            <Ionicons
+            <AppIcon
               name="chevron-forward"
               size={20}
               color={colors.onSurfaceVariant}
@@ -327,7 +327,7 @@ export default function ChatInfoPage() {
             style={styles.actionRow}
             onPress={() => setWallpaperModalVisible(true)}
           >
-            <Ionicons
+            <AppIcon
               name="color-palette-outline"
               size={24}
               color={colors.primary}
@@ -349,7 +349,7 @@ export default function ChatInfoPage() {
             {savingWallpaper ? (
               <ActivityIndicator size="small" color={colors.primary} />
             ) : (
-              <Ionicons
+              <AppIcon
                 name="chevron-forward"
                 size={20}
                 color={colors.onSurfaceVariant}
@@ -369,7 +369,7 @@ export default function ChatInfoPage() {
           style={[styles.card, { backgroundColor: colors.surface }]}
         >
           <View style={styles.infoRow}>
-            <Ionicons
+            <AppIcon
               name="lock-closed-outline"
               size={24}
               color={colors.primary}
@@ -404,7 +404,7 @@ export default function ChatInfoPage() {
               {exitingGroup ? (
                 <ActivityIndicator size="small" color="#D9534F" />
               ) : (
-                <Ionicons name="log-out-outline" size={24} color="#D9534F" />
+                <AppIcon name="log-out-outline" size={24} color="#D9534F" />
               )}
               <Text style={[styles.actionText, styles.dangerText]}>
                 {exitingGroup ? "Exiting Group..." : "Exit Group"}
@@ -425,7 +425,7 @@ export default function ChatInfoPage() {
                   )
                 }
               >
-                <Ionicons name="ban-outline" size={24} color="#D9534F" />
+                <AppIcon name="ban-outline" size={24} color="#D9534F" />
                 <Text style={[styles.actionText, styles.dangerText]}>
                   Block {displayName}
                 </Text>
@@ -447,7 +447,7 @@ export default function ChatInfoPage() {
                   )
                 }
               >
-                <Ionicons name="flag-outline" size={24} color="#D9534F" />
+                <AppIcon name="flag-outline" size={24} color="#D9534F" />
                 <Text style={[styles.actionText, styles.dangerText]}>
                   Report User
                 </Text>

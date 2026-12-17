@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import {
   setAudioModeAsync,
   useAudioPlayer,
@@ -167,7 +167,7 @@ export default function VoiceMessagePlayer({
             }
           />
         ) : (
-          <Ionicons
+          <AppIcon
             name={status.playing ? "pause" : "play"}
             size={19}
             color={
@@ -201,7 +201,7 @@ export default function VoiceMessagePlayer({
 
         <View style={playerStyles.bottomRow}>
           <View style={playerStyles.micTag}>
-            <Ionicons name="mic" size={11} color={subColor} />
+            <AppIcon name="mic" size={11} color={subColor} />
             <Text style={[playerStyles.durationText, { color: subColor }]}>
               {displayedTime}
             </Text>

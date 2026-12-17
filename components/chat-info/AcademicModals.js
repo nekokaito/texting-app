@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import { useState } from "react";
 import {
   Alert,
@@ -319,7 +319,7 @@ export default function AcademicModals({
                         { backgroundColor: colors.secondaryContainer },
                       ]}
                     >
-                      <Ionicons
+                      <AppIcon
                         name="attach"
                         size={15}
                         color={colors.onSecondaryContainer}
@@ -340,7 +340,7 @@ export default function AcademicModals({
                           )
                         }
                       >
-                        <Ionicons
+                        <AppIcon
                           name="close-circle"
                           size={17}
                           color={colors.onSecondaryContainer}
@@ -455,7 +455,7 @@ export default function AcademicModals({
                         { backgroundColor: colors.secondaryContainer },
                       ]}
                     >
-                      <Ionicons
+                      <AppIcon
                         name="attach"
                         size={15}
                         color={colors.onSecondaryContainer}
@@ -476,7 +476,7 @@ export default function AcademicModals({
                           )
                         }
                       >
-                        <Ionicons
+                        <AppIcon
                           name="close-circle"
                           size={17}
                           color={colors.onSecondaryContainer}
@@ -583,7 +583,7 @@ export default function AcademicModals({
                     },
                   ]}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="document-attach-outline"
                     size={16}
                     color={colors.onSecondaryContainer}
@@ -598,7 +598,7 @@ export default function AcademicModals({
                     {submissionFile.name}
                   </Text>
                   <Pressable onPress={() => setSubmissionFile(null)}>
-                    <Ionicons
+                    <AppIcon
                       name="close-circle"
                       size={17}
                       color={colors.onSecondaryContainer}
@@ -719,7 +719,7 @@ export default function AcademicModals({
                         )
                       }
                     >
-                      <Ionicons
+                      <AppIcon
                         name="download-outline"
                         size={18}
                         color={colors.primary}

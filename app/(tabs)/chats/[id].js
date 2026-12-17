@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../components/AppIcon";
 import { useHeaderHeight } from "@react-navigation/elements";
 import {
   Stack,
@@ -846,7 +846,7 @@ export default function ChatPage() {
             hitSlop={10}
             style={{ padding: 5, marginRight: 6 }}
           >
-            <Ionicons
+            <AppIcon
               name="information-circle-outline"
               size={30}
               color={theme.colors.primary}
@@ -871,7 +871,7 @@ export default function ChatPage() {
     return (
       <View style={styles.errorContainer}>
         {screenHeader}
-        <Ionicons
+        <AppIcon
           name="alert-circle-outline"
           size={38}
           color={theme.colors.onSurfaceVariant}
@@ -991,7 +991,7 @@ export default function ChatPage() {
                     },
                   ]}
                 >
-                  <Ionicons
+                  <AppIcon
                     name={
                       activePinnedItem.kind === "ASSIGNMENT"
                         ? "document-text"
@@ -1008,7 +1008,7 @@ export default function ChatPage() {
 
                 <View style={pinnedStyles.textColumn}>
                   <View style={pinnedStyles.labelRow}>
-                    <Ionicons
+                    <AppIcon
                       name="pin"
                       size={11}
                       color={
@@ -1069,7 +1069,7 @@ export default function ChatPage() {
                   }
                   style={pinnedStyles.actionIconBtn}
                 >
-                  <Ionicons
+                  <AppIcon
                     name="chevron-down"
                     size={18}
                     color={theme.colors.onSurfaceVariant}
@@ -1082,7 +1082,7 @@ export default function ChatPage() {
                 onPress={() => setPinnedDismissed(true)}
                 style={pinnedStyles.actionIconBtn}
               >
-                <Ionicons
+                <AppIcon
                   name="close"
                   size={18}
                   color={theme.colors.onSurfaceVariant}

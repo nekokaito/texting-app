@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import {
   Dimensions,
   Image,
@@ -61,7 +61,7 @@ export default function ChatWallpaperModal({
             onPress={onClose}
             style={styles.modalCloseIconBtn}
           >
-            <Ionicons
+            <AppIcon
               name="close"
               size={22}
               color={colors.onSurfaceVariant}

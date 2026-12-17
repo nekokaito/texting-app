@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../AppIcon";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Button, Surface, useTheme } from "react-native-paper";
@@ -40,7 +40,7 @@ export default function GroupAcademicSection({
               { backgroundColor: colors.primaryContainer },
             ]}
           >
-            <Ionicons
+            <AppIcon
               name="megaphone"
               size={20}
               color={colors.onPrimaryContainer}
@@ -54,7 +54,7 @@ export default function GroupAcademicSection({
           >
             Notices & Announcements
           </Text>
-          <Ionicons
+          <AppIcon
             name="chevron-forward"
             size={20}
             color={colors.onSurfaceVariant}
@@ -158,7 +158,7 @@ export default function GroupAcademicSection({
                           )
                         }
                       >
-                        <Ionicons
+                        <AppIcon
                           name="document-attach-outline"
                           size={16}
                           color={colors.onSecondaryContainer}
@@ -188,7 +188,7 @@ export default function GroupAcademicSection({
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
                 View all notices ({notices.length})
               </Text>
-              <Ionicons
+              <AppIcon
                 name="arrow-forward"
                 size={16}
                 color={colors.primary}
@@ -210,7 +210,7 @@ export default function GroupAcademicSection({
               { backgroundColor: colors.tertiaryContainer },
             ]}
           >
-            <Ionicons
+            <AppIcon
               name="document-text"
               size={20}
               color={colors.onTertiaryContainer}
@@ -224,7 +224,7 @@ export default function GroupAcademicSection({
           >
             Assignments
           </Text>
-          <Ionicons
+          <AppIcon
             name="chevron-forward"
             size={20}
             color={colors.onSurfaceVariant}
@@ -318,7 +318,7 @@ export default function GroupAcademicSection({
                           )
                         }
                       >
-                        <Ionicons
+                        <AppIcon
                           name="document-attach-outline"
                           size={16}
                           color={colors.onSecondaryContainer}
@@ -357,7 +357,7 @@ export default function GroupAcademicSection({
                           )
                         }
                       >
-                        <Ionicons
+                        <AppIcon
                           name="checkmark-circle"
                           size={18}
                           color="#34C759"
@@ -400,7 +400,7 @@ export default function GroupAcademicSection({
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
                 Open Assignments Page ({assignments.length})
               </Text>
-              <Ionicons
+              <AppIcon
                 name="arrow-forward"
                 size={16}
                 color={colors.primary}

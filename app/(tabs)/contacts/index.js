@@ -714,6 +714,8 @@ export default function ContactsPage() {
       ]}
     >
       <Searchbar
+        icon="magnify"
+        clearIcon="close"
         value={search}
         onChangeText={setSearch}
         placeholder="Search contacts"

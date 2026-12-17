@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -211,7 +211,7 @@ export default function NoticesPage() {
         >
           {notices.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Ionicons
+              <AppIcon
                 name="megaphone-outline"
                 size={48}
                 color={colors.onSurfaceVariant}
@@ -257,7 +257,7 @@ export default function NoticesPage() {
                       { backgroundColor: colors.primaryContainer },
                     ]}
                   >
-                    <Ionicons
+                    <AppIcon
                       name="megaphone"
                       size={13}
                       color={colors.onPrimaryContainer}
@@ -307,7 +307,7 @@ export default function NoticesPage() {
                         )
                       }
                     >
-                      <Ionicons
+                      <AppIcon
                         name="document-attach-outline"
                         size={17}
                         color={colors.onSecondaryContainer}
@@ -418,7 +418,7 @@ export default function NoticesPage() {
                         { backgroundColor: colors.secondaryContainer },
                       ]}
                     >
-                      <Ionicons
+                      <AppIcon
                         name="attach"
                         size={15}
                         color={colors.onSecondaryContainer}
@@ -433,7 +433,7 @@ export default function NoticesPage() {
                         {file.name}
                       </Text>
                       <Pressable onPress={() => removeAttachmentAt(idx)}>
-                        <Ionicons
+                        <AppIcon
                           name="close-circle"
                           size={17}
                           color={colors.onSecondaryContainer}

@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo } from "react";
 import { Platform, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
+import { paperIconSettings } from "../components/AppIcon";
 
 import InAppNotificationBanner from "../components/InAppNotificationBanner";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
@@ -142,7 +143,7 @@ export default function RootLayout() {
   }, [pathname, router]);
 
   return (
-    <PaperProvider theme={theme}>
+    <PaperProvider theme={theme} settings={paperIconSettings}>
       <ThemeProvider value={navigationTheme}>
         <StatusBar
           style={isDark ? "light" : "dark"}

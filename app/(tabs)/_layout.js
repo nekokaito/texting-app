@@ -1,84 +1,170 @@
-import { Ionicons } from "@expo/vector-icons";
 import { Tabs, usePathname } from "expo-router";
+import { PlatformPressable, useLinkBuilder, useLocale } from "expo-router/react-navigation";
+import { MessageCircle, Settings, Users } from "lucide-react-native";
+import { useEffect } from "react";
+import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useTheme } from "react-native-paper";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+
+const TAB_ICONS = {
+  chats: MessageCircle,
+  contacts: Users,
+  settings: Settings,
+};
+
+const BAR_HEIGHT = 64;
+const BUBBLE_SIZE = 42;
+const BAR_GAP = 12;
+
+function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
+  const { colors } = useTheme();
+  const { buildHref } = useLinkBuilder();
+  const { direction } = useLocale();
+  const { index, routes } = state;
+  const tabCount = routes.length;
+  const barWidth = useSharedValue(0);
+  const activeIndex = useSharedValue(index);
+
+  useEffect(() => {
+    activeIndex.set(withTiming(index, {
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+    }));
+  }, [activeIndex, index]);
+
+  const bubbleStyle = useAnimatedStyle(() => {
+    const width = barWidth.get();
+    const tabWidth = width / tabCount;
+    const offset = (activeIndex.get() + 0.5) * tabWidth - BUBBLE_SIZE / 2;
+    return {
+      opacity: width > 0 ? 1 : 0,
+      transform: [{ translateX: direction === "rtl" ? -offset : offset }],
+    };
+  });
+
+  return (
+    <View
+      style={{
+        paddingLeft: insets.left + BAR_GAP,
+        paddingRight: insets.right + BAR_GAP,
+        paddingBottom: Math.max(insets.bottom + 8, BAR_GAP),
+      }}
+    >
+      <View
+        role="tablist"
+        style={[
+          styles.tabBar,
+          {
+            backgroundColor: `${colors.secondaryContainer}D9`,
+            borderColor: colors.outlineVariant,
+          },
+        ]}
+      >
+        <View
+          style={[styles.tabRow, { direction }]}
+          onLayout={(event) => barWidth.set(event.nativeEvent.layout.width)}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.bubble, { backgroundColor: colors.primaryContainer }, bubbleStyle]}
+          />
+          {routes.map((route, routeIndex) => {
+            const { options } = descriptors[route.key];
+            const Icon = TAB_ICONS[route.name];
+            const focused = routeIndex === index;
+
+            return (
+              <PlatformPressable
+                key={route.key}
+                pressColor="transparent"
+                pressOpacity={1}
+                href={buildHref(route.name, route.params)}
+                role="tab"
+                aria-selected={focused}
+                accessibilityLabel={options.title}
+                style={styles.tab}
+                onPress={() => {
+                  const event = emitter.emit({
+                    type: "tabPress",
+                    target: route.key,
+                    canPreventDefault: true,
+                  });
+
+                  if (!focused && !event.defaultPrevented) {
+                    navigateToTab(route.key);
+                  }
+                }}
+                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
+              >
+                <Icon
+                  size={22}
+                  color={focused ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+                />
+              </PlatformPressable>
+            );
+          })}
+        </View>
+      </View>
+    </View>
+  );
+}
 
 export default function TabsLayout() {
   const { colors } = useTheme();
   const pathname = usePathname();
-
-  const hideTabBar = pathname !== "/chats" && pathname.startsWith("/chats/");
+  const hideTabBar = pathname.startsWith("/chats/");
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Tabs
+        tabBar={(props) => hideTabBar ? null : <BottomNavbar {...props} />}
         screenOptions={{
-          sceneStyle: {
-            backgroundColor: colors.background,
-          },
-
-          headerStyle: {
-            backgroundColor: colors.background,
-          },
-
+          sceneStyle: { backgroundColor: colors.background },
+          headerStyle: { backgroundColor: colors.background },
           headerShadowVisible: false,
-
           headerTintColor: colors.onSurface,
-
-          tabBarStyle: hideTabBar
-            ? { display: "none" }
-            : {
-                backgroundColor: colors.background,
-              },
-
-          tabBarActiveTintColor: colors.primary,
-
-          tabBarInactiveTintColor: colors.onSurfaceVariant,
-
-          tabBarInactiveBackgroundColor: colors.background,
-
-          tabBarActiveBackgroundColor: colors.background,
+          headerShown: false,
         }}
       >
-        <Tabs.Screen
-          name="chats"
-          options={{
-            title: "Chats",
-
-            tabBarIcon: ({ size, color }) => (
-              <Ionicons name="chatbubbles" size={size} color={color} />
-            ),
-
-            headerShown: false,
-          }}
-        />
-
-        <Tabs.Screen
-          name="contacts"
-          options={{
-            title: "Contacts",
-
-            tabBarIcon: ({ size, color }) => (
-              <Ionicons name="person-outline" size={size} color={color} />
-            ),
-
-            headerShown: false,
-          }}
-        />
-
-        <Tabs.Screen
-          name="settings"
-          options={{
-            title: "Settings",
-
-            tabBarIcon: ({ size, color }) => (
-              <Ionicons name="cog" size={size} color={color} />
-            ),
-
-            headerShown: false,
-          }}
-        />
+        <Tabs.Screen name="chats" options={{ title: "Chats" }} />
+        <Tabs.Screen name="contacts" options={{ title: "Contacts" }} />
+        <Tabs.Screen name="settings" options={{ title: "Settings" }} />
       </Tabs>
     </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  tabBar: {
+    height: BAR_HEIGHT,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: BAR_HEIGHT / 2,
+    marginTop: 6,
+    overflow: "hidden",
+  },
+  tabRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  tab: {
+    flex: 1,
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bubble: {
+    position: "absolute",
+    start: 0,
+    top: (BAR_HEIGHT - BUBBLE_SIZE) / 2 - StyleSheet.hairlineWidth,
+    width: BUBBLE_SIZE,
+    height: BUBBLE_SIZE,
+    borderRadius: BUBBLE_SIZE / 2,
+  },
+});

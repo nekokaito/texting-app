@@ -21,7 +21,7 @@ export default function ChatWallpaperModal({
   onSelectPreset,
   onReset,
 }) {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
 
   if (!visible) return null;
@@ -145,7 +145,7 @@ export default function ChatWallpaperModal({
                     },
                   ]}
                 >
-                  {preset.type === "default" ? (
+                  {preset.type === "default" && !dark ? (
                     <Image
                       source={require("../../assets/images/pattern.png")}
                       style={styles.presetSwatch}
@@ -155,7 +155,7 @@ export default function ChatWallpaperModal({
                     <View
                       style={[
                         styles.presetSwatch,
-                        { backgroundColor: preset.color },
+                        { backgroundColor: preset.color ?? colors.background },
                       ]}
                     />
                   )}

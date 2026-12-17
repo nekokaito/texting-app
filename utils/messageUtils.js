@@ -5,25 +5,28 @@ const mediaPreviewLabels = new Map([
   ["DOCUMENT", "Attachment"],
 ]);
 
-export function formatChatPreview(chat) {
+export function getChatPreviewType(chat) {
+  const type = chat.LAST_MESSAGE_TYPE ?? chat.lastMessageType ?? chat.last_message?.message_type;
+  return typeof type === "string" ? type.trim().toUpperCase() : "";
+}
+
+export function formatChatPreview(chat, currentUserId) {
   const latest = chat.last_message;
   const text = [chat.lastMessage, chat.LAST_MESSAGE_TEXT, latest?.content].find(
     (value) => typeof value === "string" && value.trim(),
   );
 
-  if (text) {
-    return text.length > 40 ? `${text.substring(0, 40)}...` : text;
-  }
+  const label = mediaPreviewLabels.get(getChatPreviewType(chat));
+  const senderId = chat.LAST_MESSAGE_SENDER_ID ?? chat.lastMessageSenderId ?? latest?.sender_id;
+  const hasMessage = text || label || chat.LAST_MESSAGE_ID != null ||
+    chat.LAST_MESSAGE_SENT_AT || latest?.message_id != null || senderId != null;
+  if (!hasMessage) return "No messages yet";
 
-  const type = chat.LAST_MESSAGE_TYPE ?? chat.lastMessageType ?? latest?.message_type;
-  const label = mediaPreviewLabels.get(
-    typeof type === "string" ? type.trim().toUpperCase() : type,
-  );
-  if (label) return label;
-
-  return chat.LAST_MESSAGE_ID != null || chat.LAST_MESSAGE_SENT_AT || latest?.message_id != null
-    ? "Message"
-    : "No messages yet";
+  const body = text || label || "Message";
+  const preview = body.length > 40 ? `${body.substring(0, 40)}...` : body;
+  const isMine = currentUserId != null && senderId != null &&
+    String(currentUserId) === String(senderId);
+  return isMine ? `You: ${preview}` : preview;
 }
 
 export function normalizeMessage(message = {}) {

@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: "hidden",
     marginBottom: 8,
-    backgroundColor: "#18181B",
+    backgroundColor: "#000000",
     position: "relative",
   },
   mediaPreviewImg: {

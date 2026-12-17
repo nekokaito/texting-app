@@ -26,6 +26,8 @@ export const lightYellowColors = {
 };
 
 export const darkYellowColors = {
+  background: "#000000",
+  surface: "#000000",
   primary: brandYellow,
   onPrimary: onBrandYellow,
   primaryContainer: "#4D4500",
@@ -33,18 +35,18 @@ export const darkYellowColors = {
   inversePrimary: lightYellowColors.primary,
   secondary: "#CEC7A3",
   onSecondary: "#343016",
-  secondaryContainer: "#4B472B",
+  secondaryContainer: "#000000",
   onSecondaryContainer: "#EBE4BE",
-  surfaceVariant: "#494638",
+  surfaceVariant: "#000000",
   onSurfaceVariant: "#CDC7B5",
   outline: "#969180",
   outlineVariant: "#494638",
   elevation: {
     level0: "transparent",
-    level1: "#29271D",
-    level2: "#302D20",
-    level3: "#373323",
-    level4: "#3A3524",
-    level5: "#3E3926",
+    level1: "#000000",
+    level2: "#000000",
+    level3: "#000000",
+    level4: "#000000",
+    level5: "#000000",
   },
 };

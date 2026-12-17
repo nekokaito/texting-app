@@ -645,7 +645,7 @@ const styles = StyleSheet.create({
   mediaTile: {
     width: TILE_SIZE,
     height: TILE_SIZE,
-    backgroundColor: "#18181B",
+    backgroundColor: "#000000",
     position: "relative",
   },
   mediaImage: {

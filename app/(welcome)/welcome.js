@@ -19,7 +19,7 @@ export default function WelcomeScreen() {
   const isDark = colorScheme === "dark";
 
   const colors = {
-    background: isDark ? "#121212" : "#FFFFFF",
+    background: isDark ? "#000000" : "#FFFFFF",
     text: isDark ? "#FFFFFF" : "#000000",
     description: isDark ? "#B0B0B0" : "#667781",
     buttonBackground: isDark ? "#3D3518" : "#F9E7A0",

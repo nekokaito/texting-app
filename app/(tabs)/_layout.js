@@ -23,7 +23,7 @@ const BUBBLE_SIZE = 42;
 const BAR_GAP = 12;
 
 function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const { buildHref } = useLinkBuilder();
   const { direction } = useLocale();
   const { index, routes } = state;
@@ -61,7 +61,7 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
         style={[
           styles.tabBar,
           {
-            backgroundColor: `${colors.secondaryContainer}D9`,
+            backgroundColor: dark ? "#4B472BD9" : `${colors.secondaryContainer}D9`,
             borderColor: colors.outlineVariant,
           },
         ]}

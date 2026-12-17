@@ -921,7 +921,7 @@ export default function ChatPage() {
             }}
             pointerEvents="none"
           />
-        ) : (
+        ) : !theme.dark ? (
           <Image
             source={require("../../../assets/images/pattern.png")}
             style={[
@@ -939,7 +939,7 @@ export default function ChatPage() {
             resizeMode="repeat"
             pointerEvents="none"
           />
-        )}
+        ) : null}
 
         <KeyboardAvoidingView
           style={styles.chatBackground}

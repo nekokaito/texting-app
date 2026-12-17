@@ -418,7 +418,7 @@ export const createChatStyles = (theme) =>
       position: "relative",
       borderRadius: 10,
       overflow: "hidden",
-      backgroundColor: "#18181B",
+      backgroundColor: "#000000",
     },
 
     chatAttachmentImageDynamic: {

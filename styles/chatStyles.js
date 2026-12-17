@@ -150,7 +150,6 @@ export const createChatStyles = (theme) =>
 
     composerContainer: {
       width: "100%",
-      backgroundColor: theme.colors.background,
     },
 
     replyBar: {
@@ -190,21 +189,17 @@ export const createChatStyles = (theme) =>
       paddingHorizontal: 10,
     },
 
-    inputContainer: {
+    composerBar: {
       flexDirection: "row",
       alignItems: "flex-end",
-      paddingHorizontal: 8,
-      paddingVertical: 6,
-      backgroundColor: theme.colors.surface,
-      borderTopWidth: 1,
-      borderTopColor: theme.colors.outlineVariant,
-    },
-
-    addButton: {
-      width: 40,
-      height: 44,
-      alignItems: "center",
-      justifyContent: "center",
+      marginHorizontal: 12,
+      marginBottom: 8,
+      paddingHorizontal: 6,
+      paddingVertical: 8,
+      borderRadius: 30,
+      backgroundColor: `${theme.colors.secondaryContainer}D9`,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.outlineVariant,
     },
 
     inputIcon: {
@@ -546,7 +541,7 @@ export const createChatStyles = (theme) =>
 
     cameraQuickMenu: {
       position: "absolute",
-      bottom: 64,
+      bottom: 72,
       right: 46,
       zIndex: 1000,
       elevation: 8,
@@ -564,14 +559,7 @@ export const createChatStyles = (theme) =>
     },
 
     recordingContainer: {
-      flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 8,
-      paddingVertical: 6,
-      minHeight: 56,
-      backgroundColor: theme.colors.surface,
-      borderTopWidth: 1,
-      borderTopColor: theme.colors.outlineVariant,
     },
 
     cancelRecordingButton: {

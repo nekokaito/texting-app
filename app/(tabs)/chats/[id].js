@@ -885,19 +885,43 @@ export default function ChatPage() {
   }
 
   return (
-    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
+    <View style={styles.container}>
       {screenHeader}
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={headerHeight}
-      >
-        <View style={styles.chatBackground}>
-          {wallpaper?.type === "image" && wallpaper?.uri ? (
-            <Image
-              source={{ uri: wallpaper.uri }}
-              style={{
+      <View style={[styles.chatBackground, { paddingBottom: insets.bottom }]}>
+        {wallpaper?.type === "image" && wallpaper?.uri ? (
+          <Image
+            source={{ uri: wallpaper.uri }}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              width: "100%",
+              height: "100%",
+              opacity: theme.dark ? 0.45 : 0.85,
+            }}
+            resizeMode="cover"
+            pointerEvents="none"
+          />
+        ) : wallpaper?.type === "color" && wallpaper?.color ? (
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: wallpaper.color,
+            }}
+            pointerEvents="none"
+          />
+        ) : (
+          <Image
+            source={require("../../../assets/images/pattern.png")}
+            style={[
+              {
                 position: "absolute",
                 top: 0,
                 left: 0,
@@ -905,43 +929,19 @@ export default function ChatPage() {
                 bottom: 0,
                 width: "100%",
                 height: "100%",
-                opacity: theme.dark ? 0.45 : 0.85,
-              }}
-              resizeMode="cover"
-              pointerEvents="none"
-            />
-          ) : wallpaper?.type === "color" && wallpaper?.color ? (
-            <View
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                backgroundColor: wallpaper.color,
-              }}
-              pointerEvents="none"
-            />
-          ) : (
-            <Image
-              source={require("../../../assets/images/pattern.png")}
-              style={[
-                {
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  width: "100%",
-                  height: "100%",
-                },
-                styles.backgroundImage,
-              ]}
-              resizeMode="repeat"
-              pointerEvents="none"
-            />
-          )}
+              },
+              styles.backgroundImage,
+            ]}
+            resizeMode="repeat"
+            pointerEvents="none"
+          />
+        )}
 
+        <KeyboardAvoidingView
+          style={styles.chatBackground}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={headerHeight}
+        >
           {activePinnedItem && (
             <View
               style={[
@@ -1237,8 +1237,8 @@ export default function ChatPage() {
             sending={sending}
             uploading={uploading}
           />
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </View>
 
       <MediaViewerModal
         visible={viewerVisible}

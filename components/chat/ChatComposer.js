@@ -1,4 +1,16 @@
-import { Ionicons } from "@expo/vector-icons";
+import {
+  Camera,
+  Check,
+  CircleX,
+  FileText,
+  Mic,
+  Pencil,
+  Plus,
+  Send,
+  Trash2,
+  Video,
+  X,
+} from "lucide-react-native";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -46,6 +58,10 @@ export default function ChatComposer({
   } = useVoiceRecorder();
 
   const busy = sending || uploading;
+  const AttachmentIcon = attachmentMenuVisible ? X : Plus;
+  const CameraIcon = cameraOptionsVisible ? CircleX : Camera;
+  const SendIcon = editingMessage ? Check : Send;
+  const AttachmentPreviewIcon = selectedAttachment?.kind === "video" ? Video : FileText;
 
   const handleStopAndSendVoice = async () => {
     if (busy) return;
@@ -63,11 +79,7 @@ export default function ChatComposer({
 
           <View style={styles.replyContent}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <Ionicons
-                name="pencil"
-                size={13}
-                color={theme.colors.primary}
-              />
+              <Pencil size={13} color={theme.colors.primary} />
               <Text style={styles.replyTitle}>Editing message</Text>
             </View>
 
@@ -77,11 +89,7 @@ export default function ChatComposer({
           </View>
 
           <Pressable onPress={onCancelEdit} style={styles.closeReplyButton}>
-            <Ionicons
-              name="close-circle"
-              size={27}
-              color={theme.colors.onSurfaceVariant}
-            />
+            <CircleX size={27} color={theme.colors.onSurfaceVariant} />
           </Pressable>
         </View>
       )}
@@ -110,11 +118,7 @@ export default function ChatComposer({
           </View>
 
           <Pressable onPress={onClearReply} style={styles.closeReplyButton}>
-            <Ionicons
-              name="close-circle"
-              size={27}
-              color={theme.colors.onSurfaceVariant}
-            />
+            <CircleX size={27} color={theme.colors.onSurfaceVariant} />
           </Pressable>
         </View>
       )}
@@ -128,15 +132,7 @@ export default function ChatComposer({
               resizeMode="cover"
             />
           ) : (
-            <Ionicons
-              name={
-                selectedAttachment.kind === "video"
-                  ? "videocam-outline"
-                  : "document-outline"
-              }
-              size={30}
-              color={theme.colors.primary}
-            />
+            <AttachmentPreviewIcon size={30} color={theme.colors.primary} />
           )}
 
           <View style={styles.attachmentPreviewInfo}>
@@ -158,11 +154,7 @@ export default function ChatComposer({
             style={styles.removeAttachmentButton}
             disabled={uploading}
           >
-            <Ionicons
-              name="close-circle"
-              size={25}
-              color={theme.colors.onSurfaceVariant}
-            />
+            <CircleX size={25} color={theme.colors.onSurfaceVariant} />
           </Pressable>
         </View>
       )}
@@ -177,7 +169,7 @@ export default function ChatComposer({
             }}
           >
             <View style={styles.cameraIconContainer}>
-              <Ionicons name="camera-outline" size={20} color="#FFFFFF" />
+              <Camera size={20} color="#FFFFFF" />
             </View>
             <Text style={styles.attachmentOptionText}>Picture</Text>
           </Pressable>
@@ -190,7 +182,7 @@ export default function ChatComposer({
             }}
           >
             <View style={styles.videoCaptureIconContainer}>
-              <Ionicons name="videocam-outline" size={20} color="#FFFFFF" />
+              <Video size={20} color="#FFFFFF" />
             </View>
             <Text style={styles.attachmentOptionText}>Video</Text>
           </Pressable>
@@ -198,13 +190,14 @@ export default function ChatComposer({
       )}
 
       {isRecording ? (
-        <View style={styles.recordingContainer}>
+        <View style={[styles.composerBar, styles.recordingContainer]}>
           <Pressable
             style={styles.cancelRecordingButton}
+            accessibilityLabel="Cancel recording"
             onPress={cancelRecording}
             disabled={busy}
           >
-            <Ionicons name="trash-outline" size={24} color="#EF4444" />
+            <Trash2 size={24} color="#EF4444" />
           </Pressable>
 
           <View style={styles.recordingStatusBox}>
@@ -222,35 +215,29 @@ export default function ChatComposer({
 
           <Pressable
             style={[styles.sendButton, busy && styles.sendButtonDisabled]}
+            accessibilityLabel="Send voice message"
             onPress={handleStopAndSendVoice}
             disabled={busy}
           >
             {busy ? (
               <ActivityIndicator size="small" color={theme.colors.onPrimary} />
             ) : (
-              <Ionicons
-                name="send"
-                size={21}
-                color={theme.colors.onPrimary}
-              />
+              <Send size={21} color={theme.colors.onPrimary} />
             )}
           </Pressable>
         </View>
       ) : (
-        <View style={styles.inputContainer}>
+        <View style={styles.composerBar}>
           {!editingMessage && (
             <Pressable
-              style={styles.addButton}
+              style={styles.inputIcon}
+              accessibilityLabel={attachmentMenuVisible ? "Close attachments" : "Add attachment"}
               onPress={() => {
                 setCameraOptionsVisible(false);
                 onToggleAttachmentMenu();
               }}
             >
-              <Ionicons
-                name={attachmentMenuVisible ? "close" : "add"}
-                size={27}
-                color={theme.colors.primary}
-              />
+              <AttachmentIcon size={22} color={theme.colors.primary} />
             </Pressable>
           )}
 
@@ -276,21 +263,19 @@ export default function ChatComposer({
             <>
               <Pressable
                 style={styles.inputIcon}
+                accessibilityLabel={cameraOptionsVisible ? "Close camera options" : "Camera options"}
                 disabled={busy}
                 onPress={() => {
                   if (attachmentMenuVisible) onToggleAttachmentMenu();
                   setCameraOptionsVisible((prev) => !prev);
                 }}
               >
-                <Ionicons
-                  name={cameraOptionsVisible ? "close-circle-outline" : "camera-outline"}
-                  size={27}
-                  color={theme.colors.primary}
-                />
+                <CameraIcon size={22} color={theme.colors.primary} />
               </Pressable>
 
               <Pressable
                 style={styles.inputIcon}
+                accessibilityLabel="Record voice message"
                 disabled={busy || isPreparing}
                 onPress={() => {
                   setCameraOptionsVisible(false);
@@ -301,16 +286,13 @@ export default function ChatComposer({
                 {uploading ? (
                   <ActivityIndicator size="small" color={theme.colors.primary} />
                 ) : (
-                  <Ionicons
-                    name="mic-outline"
-                    size={27}
-                    color={theme.colors.primary}
-                  />
+                  <Mic size={22} color={theme.colors.primary} />
                 )}
               </Pressable>
             </>
           ) : (
             <Pressable
+              accessibilityLabel={editingMessage ? "Save edit" : "Send message"}
               style={[
                 styles.sendButton,
                 sending && styles.sendButtonDisabled,
@@ -324,11 +306,7 @@ export default function ChatComposer({
                   color={theme.colors.onPrimary}
                 />
               ) : (
-                <Ionicons
-                  name={editingMessage ? "checkmark" : "send"}
-                  size={22}
-                  color={theme.colors.onPrimary}
-                />
+                <SendIcon size={22} color={theme.colors.onPrimary} />
               )}
             </Pressable>
           )}

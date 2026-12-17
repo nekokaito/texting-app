@@ -788,8 +788,12 @@ export default function ChatPage() {
   );
 
   const renderMessageItem = useCallback(
-    ({ item, index }) => (
-      <MessageBubble
+    ({ item, index }) => {
+      if (item.message_type === "WALLPAPER_CHANGE") {
+        return <Text style={styles.chatActivityNotice}>{item.content}</Text>;
+      }
+
+      return <MessageBubble
         message={item}
         replyPreview={
           item.reply_to
@@ -803,8 +807,8 @@ export default function ChatPage() {
         onOpenMedia={handleOpenMedia}
         onOpenAnnouncement={handleOpenAnnouncement}
         isLastMessage={index === 0}
-      />
-    ),
+      />;
+    },
     [
       messageByIdMap,
       currentUserId,

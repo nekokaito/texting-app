@@ -80,6 +80,19 @@ export const createChatStyles = (theme) =>
       marginVertical: 2,
     },
 
+    chatActivityNotice: {
+      alignSelf: "center",
+      maxWidth: "90%",
+      marginVertical: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 14,
+      backgroundColor: theme.colors.surfaceVariant,
+      color: theme.colors.onSurfaceVariant,
+      textAlign: "center",
+      fontSize: 13,
+    },
+
     myMessageRow: {
       alignItems: "flex-end",
     },

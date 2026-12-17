@@ -11,6 +11,7 @@ import { Platform, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 
 import InAppNotificationBanner from "../components/InAppNotificationBanner";
+import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
 import { preloadTopChatsAndMedia } from "../services/chatCacheService";
 import {
   handleNotificationResponse,
@@ -33,6 +34,16 @@ const PROTECTED_PREFIXES = [
   "/(tabs)",
 ];
 
+const lightTheme = {
+  ...MD3LightTheme,
+  colors: { ...MD3LightTheme.colors, ...lightYellowColors },
+};
+
+const darkTheme = {
+  ...MD3DarkTheme,
+  colors: { ...MD3DarkTheme.colors, ...darkYellowColors },
+};
+
 function isProtectedPath(pathname) {
   if (!pathname) return false;
   return PROTECTED_PREFIXES.some(
@@ -46,7 +57,7 @@ export default function RootLayout() {
   const pathname = usePathname();
 
   const isDark = colorScheme === "dark";
-  const theme = isDark ? MD3DarkTheme : MD3LightTheme;
+  const theme = isDark ? darkTheme : lightTheme;
 
   const navigationTheme = useMemo(() => {
     const base = isDark ? NavigationDarkTheme : NavigationLightTheme;

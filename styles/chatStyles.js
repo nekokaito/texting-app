@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { brandYellow } from "../constants/YellowTheme";
 
 export const createChatStyles = (theme) =>
   StyleSheet.create({
@@ -341,7 +342,7 @@ export const createChatStyles = (theme) =>
       width: 42,
       height: 42,
       borderRadius: 21,
-      backgroundColor: "#8B5CF6",
+      backgroundColor: brandYellow,
       alignItems: "center",
       justifyContent: "center",
     },

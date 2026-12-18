@@ -19,9 +19,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { useTheme } from "react-native-paper";
+import { Menu, Portal, useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import ChatWallpaperModal from "../../../components/chat-info/ChatWallpaperModal";
 import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
@@ -29,6 +30,7 @@ import MediaViewerModal from "../../../components/chat/MediaViewerModal";
 import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
+import { useChatActions } from "../../../hooks/useChatActions";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
@@ -36,9 +38,7 @@ import { getCachedChats } from "../../../services/chatCacheService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
-  getChatWallpaper,
   loadChatWallpaper,
-  onChatWallpaperChange,
   syncChatWallpaperFromServer,
 } from "../../../services/wallpaperService";
 import { createChatStyles } from "../../../styles/chatStyles";
@@ -64,14 +64,22 @@ export default function ChatPage() {
   const isNearBottomRef = useRef(true);
   const isScreenFocusedRef = useRef(true);
 
-  const [wallpaper, setWallpaper] = useState(() => getChatWallpaper(chatId));
+  const {
+    isChatMuted,
+    fetchMuteStatus,
+    applyMute,
+    wallpaper,
+    setWallpaper,
+    wallpaperModalVisible,
+    setWallpaperModalVisible,
+    savingWallpaper,
+    handlePickWallpaperPhoto,
+    handleSelectWallpaperPreset,
+    handleResetWallpaper,
+  } = useChatActions(chatId);
+  const [chatMenuVisible, setChatMenuVisible] = useState(false);
+  const [muteStatusLoading, setMuteStatusLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
-
-  useEffect(() => {
-    setWallpaper(getChatWallpaper(chatId));
-    loadChatWallpaper(chatId).then(setWallpaper);
-    return onChatWallpaperChange(chatId, setWallpaper);
-  }, [chatId]);
 
   const cachedHeaderChat = useMemo(
     () =>
@@ -842,20 +850,59 @@ export default function ChatPage() {
           />
         ),
         headerRight: () => (
-          <Pressable
-            onPress={() => {
-              prepareForNavigation();
-              router.push(`/chats/info/${chatId}`);
-            }}
-            hitSlop={10}
-            style={{ padding: 5, marginRight: 6 }}
+          <Menu
+            visible={chatMenuVisible}
+            onDismiss={() => setChatMenuVisible(false)}
+            anchor={
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Chat options"
+                accessibilityState={{ expanded: chatMenuVisible }}
+                onPress={async () => {
+                  setChatMenuVisible(true);
+                  setMuteStatusLoading(true);
+                  try {
+                    await fetchMuteStatus(token);
+                  } finally {
+                    setMuteStatusLoading(false);
+                  }
+                }}
+                hitSlop={10}
+                style={{ padding: 5, marginRight: 6 }}
+              >
+                <AppIcon name="ellipsis-horizontal" size={30} color={theme.colors.primary} />
+              </Pressable>
+            }
           >
-            <AppIcon
-              name="information-circle-outline"
-              size={30}
-              color={theme.colors.primary}
+            <Menu.Item
+              title={isChatMuted ? "Unmute" : "Mute"}
+              leadingIcon="bell-outline"
+              disabled={!token || muteStatusLoading}
+              onPress={() => {
+                setChatMenuVisible(false);
+                applyMute(isChatMuted ? "unmute" : "off");
+              }}
             />
-          </Pressable>
+            <Menu.Item
+              title="Change wallpaper"
+              leadingIcon="image-outline"
+              disabled={!token || loading || (displayError && messages.length === 0)}
+              onPress={() => {
+                setChatMenuVisible(false);
+                setWallpaperModalVisible(true);
+              }}
+            />
+            <Menu.Item title="Delete chat" leadingIcon="trash-outline" disabled />
+            <Menu.Item
+              title="View info"
+              leadingIcon="information-circle-outline"
+              onPress={() => {
+                setChatMenuVisible(false);
+                prepareForNavigation();
+                router.push(`/chats/info/${chatId}`);
+              }}
+            />
+          </Menu>
         ),
       }}
     />
@@ -1243,6 +1290,18 @@ export default function ChatPage() {
           />
         </KeyboardAvoidingView>
       </View>
+
+      <Portal>
+        <ChatWallpaperModal
+          visible={wallpaperModalVisible}
+          wallpaper={wallpaper}
+          savingWallpaper={savingWallpaper}
+          onClose={() => setWallpaperModalVisible(false)}
+          onPickPhoto={handlePickWallpaperPhoto}
+          onSelectPreset={handleSelectWallpaperPreset}
+          onReset={handleResetWallpaper}
+        />
+      </Portal>
 
       <MediaViewerModal
         visible={viewerVisible}

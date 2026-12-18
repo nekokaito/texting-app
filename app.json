@@ -4,10 +4,14 @@
     "slug": "texting-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/app-icon.png",
     "scheme": "textingapp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "icon": {
+        "light": "./assets/images/app-icon.png",
+        "tinted": "./assets/images/ios-icon-tinted.png"
+      },
       "supportsTablet": true
     },
     "android": {

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Texting",
     "slug": "texting-app",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon.png",
     "scheme": "textingapp",
@@ -22,7 +22,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.ius.textingapp"
+      "package": "com.ius.texting"
     },
     "web": {
       "output": "static",
@@ -48,7 +48,8 @@
       "expo-status-bar",
       "expo-image",
       "expo-video",
-      "expo-audio"
+      "expo-audio",
+      ["expo-notifications", { "defaultChannel": "messages" }]
     ],
     "experiments": {
       "typedRoutes": true,
@@ -61,9 +62,8 @@
         }
       },
       "eas": {
-        "projectId": "44452189-2b7b-43ce-94ed-ba5ea4965ff6"
+        "projectId": "48057f0e-ea68-4591-a5cf-ec54bbcbe9b2"
       }
-    },
-    "owner": "villaincause"
+    }
   }
 }

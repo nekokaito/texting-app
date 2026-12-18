@@ -1,6 +1,18 @@
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
 const { AndroidConfig, withAndroidManifest } = require("expo/config-plugins");
 
-module.exports = ({ config }) => {
+module.exports = ({ config, projectRoot }) => {
+  // use the eas file variable or a firebase config in the project root
+  const googleServicesFile =
+    process.env.GOOGLE_SERVICES_JSON ||
+    (existsSync(join(projectRoot, "google-services.json"))
+      ? "./google-services.json"
+      : undefined);
+  if (googleServicesFile) {
+    config.android = { ...config.android, googleServicesFile };
+  }
+
   if (process.env.EXPO_PUBLIC_DEVELOPMENT_SERVER !== "true") return config;
 
   config.ios = {

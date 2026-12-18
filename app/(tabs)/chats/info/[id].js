@@ -219,9 +219,7 @@ export default function ChatInfoPage() {
         {isGroup && <GroupMembersSection chatId={id} members={members} />}
 
         {/* MEDIA, LINKS AND DOCS */}
-        <Text
-          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-        >
+        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
           Media, Links and Docs
         </Text>
         <Surface
@@ -252,9 +250,7 @@ export default function ChatInfoPage() {
         </Surface>
 
         {/* CHAT OPTIONS */}
-        <Text
-          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-        >
+        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
           Chat Settings
         </Text>
         <Surface
@@ -358,9 +354,7 @@ export default function ChatInfoPage() {
         </Surface>
 
         {/* PRIVACY */}
-        <Text
-          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-        >
+        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
           Privacy and Security
         </Text>
         <Surface
@@ -419,7 +413,11 @@ export default function ChatInfoPage() {
                     "This will later create a BLOCKED_USER record.",
                     [
                       { text: "Cancel", style: "cancel" },
-                      { text: "Block", style: "destructive", onPress: () => {} },
+                      {
+                        text: "Block",
+                        style: "destructive",
+                        onPress: () => {},
+                      },
                     ],
                   )
                 }

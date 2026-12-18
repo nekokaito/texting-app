@@ -766,8 +766,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
           String(targetAttachment.mimeType || "").startsWith("image/"));
 
       const resolvedMimeType =
-        targetAttachment.mimeType &&
-        targetAttachment.mimeType.includes("/")
+        targetAttachment.mimeType && targetAttachment.mimeType.includes("/")
           ? targetAttachment.mimeType
           : isAudioUpload
             ? "audio/mp4"

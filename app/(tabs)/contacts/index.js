@@ -60,8 +60,14 @@ function getPhoneVariants(phone) {
 
 // Safely fetch device contacts across expo-contacts versions
 async function readDeviceContacts() {
-  const { Contact, ContactField, ContactsSortOrder, getContactsAsync, Fields, SortTypes } =
-    ContactsModule;
+  const {
+    Contact,
+    ContactField,
+    ContactsSortOrder,
+    getContactsAsync,
+    Fields,
+    SortTypes,
+  } = ContactsModule;
 
   if (Contact && typeof Contact.getAllDetails === "function") {
     return await Contact.getAllDetails(
@@ -78,7 +84,7 @@ async function readDeviceContacts() {
     return res?.data || [];
   }
 
-  return [];
+  throw new Error("Device contacts are unavailable on this platform.");
 }
 
 export default function ContactsPage() {
@@ -126,7 +132,8 @@ export default function ContactsPage() {
       /*
        * Request Contacts permission.
        */
-      const { status } = await ContactsModule.requestPermissionsAsync();
+      const { status, accessPrivileges } =
+        await ContactsModule.requestPermissionsAsync();
 
       if (status !== "granted") {
         setPermissionDenied(true);
@@ -196,7 +203,8 @@ export default function ContactsPage() {
         });
       });
 
-      if (syncPayload.length > 0) {
+      const completeAddressBook = accessPrivileges !== "limited";
+      if (completeAddressBook || syncPayload.length > 0) {
         try {
           const syncResponse = await fetch(`${API_URL}/api/contacts/sync`, {
             method: "POST",
@@ -206,6 +214,7 @@ export default function ContactsPage() {
             },
             body: JSON.stringify({
               phoneNumbers: syncPayload,
+              completeAddressBook,
             }),
           });
 

@@ -217,7 +217,9 @@ export const createChatStyles = (theme) =>
       paddingHorizontal: 6,
       paddingVertical: 8,
       borderRadius: 30,
-      backgroundColor: theme.dark ? "#4B472BD9" : `${theme.colors.secondaryContainer}D9`,
+      backgroundColor: theme.dark
+        ? "#4B472BD9"
+        : `${theme.colors.secondaryContainer}D9`,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.outlineVariant,
     },

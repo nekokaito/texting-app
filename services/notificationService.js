@@ -178,8 +178,7 @@ export async function handleNotificationResponse(response, router) {
     const data = response?.notification?.request?.content?.data || {};
     const chatId = data?.chatId;
     const assignmentId = data?.assignmentId;
-    const notificationIdentifier =
-      response?.notification?.request?.identifier;
+    const notificationIdentifier = response?.notification?.request?.identifier;
 
     const storedSession = await getItem("user_session");
     const token = storedSession ? JSON.parse(storedSession)?.token : null;

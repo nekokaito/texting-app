@@ -462,7 +462,9 @@ export default function ChatPage() {
         return;
       }
       if ("wallpaper" in payload) {
-        syncChatWallpaperFromServer(chatId, payload.wallpaper).then(setWallpaper);
+        syncChatWallpaperFromServer(chatId, payload.wallpaper).then(
+          setWallpaper,
+        );
       }
     };
 
@@ -667,7 +669,9 @@ export default function ChatPage() {
 
       const online = status === "ONLINE";
       setOtherUserOnline(online);
-      setOtherUserLastSeen(online ? null : formatLastSeen(statusUpdate?.lastSeen));
+      setOtherUserLastSeen(
+        online ? null : formatLastSeen(statusUpdate?.lastSeen),
+      );
     };
 
     socket.on("user_status", handleUserStatus);
@@ -809,21 +813,23 @@ export default function ChatPage() {
         );
       }
 
-      return <MessageBubble
-        message={item}
-        replyPreview={
-          item.reply_to
-            ? messageByIdMap.get(String(item.reply_to)) || null
-            : null
-        }
-        currentUserId={currentUserId}
-        theme={theme}
-        styles={styles}
-        onLongPress={handleMessageLongPress}
-        onOpenMedia={handleOpenMedia}
-        onOpenAnnouncement={handleOpenAnnouncement}
-        isLastMessage={index === 0}
-      />;
+      return (
+        <MessageBubble
+          message={item}
+          replyPreview={
+            item.reply_to
+              ? messageByIdMap.get(String(item.reply_to)) || null
+              : null
+          }
+          currentUserId={currentUserId}
+          theme={theme}
+          styles={styles}
+          onLongPress={handleMessageLongPress}
+          onOpenMedia={handleOpenMedia}
+          onOpenAnnouncement={handleOpenAnnouncement}
+          isLastMessage={index === 0}
+        />
+      );
     },
     [
       messageByIdMap,
@@ -878,7 +884,11 @@ export default function ChatPage() {
                 hitSlop={10}
                 style={{ padding: 5, marginRight: 6 }}
               >
-                <AppIcon name="ellipsis-horizontal" size={30} color={theme.colors.primary} />
+                <AppIcon
+                  name="ellipsis-horizontal"
+                  size={30}
+                  color={theme.colors.primary}
+                />
               </Pressable>
             }
           >
@@ -894,13 +904,19 @@ export default function ChatPage() {
             <Menu.Item
               title="Change wallpaper"
               leadingIcon="image-outline"
-              disabled={!token || loading || (displayError && messages.length === 0)}
+              disabled={
+                !token || loading || (displayError && messages.length === 0)
+              }
               onPress={() => {
                 setChatMenuVisible(false);
                 setWallpaperModalVisible(true);
               }}
             />
-            <Menu.Item title="Delete chat" leadingIcon="trash-outline" disabled />
+            <Menu.Item
+              title="Delete chat"
+              leadingIcon="trash-outline"
+              disabled
+            />
             <Menu.Item
               title="View info"
               leadingIcon="information-circle-outline"
@@ -1006,8 +1022,7 @@ export default function ChatPage() {
               {pinnedItems.length > 1 && (
                 <View style={pinnedStyles.indicatorColumn}>
                   {pinnedItems.map((pItem, idx) => {
-                    const isCurrent =
-                      idx === pinnedIndex % pinnedItems.length;
+                    const isCurrent = idx === pinnedIndex % pinnedItems.length;
                     return (
                       <View
                         key={pItem.key}
@@ -1254,7 +1269,9 @@ export default function ChatPage() {
             }
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+                <Text style={styles.emptyText}>
+                  No messages yet. Say hello!
+                </Text>
               </View>
             }
           />

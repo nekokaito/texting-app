@@ -61,7 +61,8 @@ export default function ChatComposer({
   const AttachmentIcon = attachmentMenuVisible ? X : Plus;
   const CameraIcon = cameraOptionsVisible ? CircleX : Camera;
   const SendIcon = editingMessage ? Check : Send;
-  const AttachmentPreviewIcon = selectedAttachment?.kind === "video" ? Video : FileText;
+  const AttachmentPreviewIcon =
+    selectedAttachment?.kind === "video" ? Video : FileText;
 
   // finishes the recording and sends it as a voice message
   const handleStopAndSendVoice = async () => {
@@ -79,7 +80,9 @@ export default function ChatComposer({
           <View style={styles.replyIndicator} />
 
           <View style={styles.replyContent}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+            >
               <Pencil size={13} color={theme.colors.primary} />
               <Text style={styles.replyTitle}>Editing message</Text>
             </View>
@@ -206,10 +209,7 @@ export default function ChatComposer({
             <Text style={styles.recordingTimerText}>
               {formatAudioDuration(durationSeconds)}
             </Text>
-            <Text
-              numberOfLines={1}
-              style={styles.recordingHintText}
-            >
+            <Text numberOfLines={1} style={styles.recordingHintText}>
               Recording voice...
             </Text>
           </View>
@@ -232,7 +232,9 @@ export default function ChatComposer({
           {!editingMessage && (
             <Pressable
               style={styles.inputIcon}
-              accessibilityLabel={attachmentMenuVisible ? "Close attachments" : "Add attachment"}
+              accessibilityLabel={
+                attachmentMenuVisible ? "Close attachments" : "Add attachment"
+              }
               onPress={() => {
                 setCameraOptionsVisible(false);
                 onToggleAttachmentMenu();
@@ -264,7 +266,11 @@ export default function ChatComposer({
             <>
               <Pressable
                 style={styles.inputIcon}
-                accessibilityLabel={cameraOptionsVisible ? "Close camera options" : "Camera options"}
+                accessibilityLabel={
+                  cameraOptionsVisible
+                    ? "Close camera options"
+                    : "Camera options"
+                }
                 disabled={busy}
                 onPress={() => {
                   if (attachmentMenuVisible) onToggleAttachmentMenu();
@@ -285,7 +291,10 @@ export default function ChatComposer({
                 }}
               >
                 {uploading ? (
-                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                  <ActivityIndicator
+                    size="small"
+                    color={theme.colors.primary}
+                  />
                 ) : (
                   <Mic size={22} color={theme.colors.primary} />
                 )}
@@ -294,10 +303,7 @@ export default function ChatComposer({
           ) : (
             <Pressable
               accessibilityLabel={editingMessage ? "Save edit" : "Send message"}
-              style={[
-                styles.sendButton,
-                sending && styles.sendButtonDisabled,
-              ]}
+              style={[styles.sendButton, sending && styles.sendButtonDisabled]}
               onPress={onSend}
               disabled={busy || (editingMessage && text.trim().length === 0)}
             >

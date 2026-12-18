@@ -115,13 +115,16 @@ export function useChatInfo(id) {
         return;
       }
 
-      const chatsResponse = await fetch(`${API_URL}/api/chats?limit=50&offset=0`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
+      const chatsResponse = await fetch(
+        `${API_URL}/api/chats?limit=50&offset=0`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
         },
-      });
+      );
 
       const chatsData = await chatsResponse.json().catch(() => ({}));
 
@@ -144,7 +147,9 @@ export function useChatInfo(id) {
 
       setChat(currentChat);
       if (currentChat.WALLPAPER) {
-        syncChatWallpaperFromServer(id, currentChat.WALLPAPER).then(setWallpaper);
+        syncChatWallpaperFromServer(id, currentChat.WALLPAPER).then(
+          setWallpaper,
+        );
       }
 
       const chatType = currentChat.CHAT_TYPE || "DIRECT";
@@ -172,7 +177,9 @@ export function useChatInfo(id) {
         const userData = await userResponse.json();
 
         if (!userResponse.ok || !userData?.user) {
-          throw new Error(userData?.error || "Failed to load user information.");
+          throw new Error(
+            userData?.error || "Failed to load user information.",
+          );
         }
 
         setUser(userData.user);
@@ -207,7 +214,14 @@ export function useChatInfo(id) {
     } finally {
       setLoading(false);
     }
-  }, [id, router, fetchMuteStatus, fetchNotices, fetchAssignments, setWallpaper]);
+  }, [
+    id,
+    router,
+    fetchMuteStatus,
+    fetchNotices,
+    fetchAssignments,
+    setWallpaper,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -328,11 +342,11 @@ export function useChatInfo(id) {
     loading,
     chat,
     user,
-    isOnline: Boolean(otherUserId) && (
-      presence?.userId === otherUserId
+    isOnline:
+      Boolean(otherUserId) &&
+      (presence?.userId === otherUserId
         ? presence.online
-        : chat.OTHER_IS_ONLINE === "Y" || chat.OTHER_IS_ONLINE === true
-    ),
+        : chat.OTHER_IS_ONLINE === "Y" || chat.OTHER_IS_ONLINE === true),
     members,
     userRole,
     error,

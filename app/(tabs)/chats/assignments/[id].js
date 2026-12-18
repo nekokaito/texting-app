@@ -334,9 +334,7 @@ export default function AssignmentsPage() {
                 size={48}
                 color={colors.onSurfaceVariant}
               />
-              <Text
-                style={[styles.emptyTitle, { color: colors.onBackground }]}
-              >
+              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
                 No Assignments Yet
               </Text>
               <Text
@@ -606,7 +604,9 @@ export default function AssignmentsPage() {
                       >
                         {file.name}
                       </Text>
-                      <Pressable onPress={() => removeQuestionAttachmentAt(idx)}>
+                      <Pressable
+                        onPress={() => removeQuestionAttachmentAt(idx)}
+                      >
                         <AppIcon
                           name="close-circle"
                           size={17}

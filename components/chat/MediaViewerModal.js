@@ -193,7 +193,8 @@ export default function MediaViewerModal({
           </Pressable>
 
           <Text numberOfLines={1} style={styles.title}>
-            {fileName || (mediaType === "video" ? "Video Player" : "Image View")}
+            {fileName ||
+              (mediaType === "video" ? "Video Player" : "Image View")}
           </Text>
 
           <View style={styles.headerActions}>

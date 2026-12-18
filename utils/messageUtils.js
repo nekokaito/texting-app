@@ -6,7 +6,10 @@ const mediaPreviewLabels = new Map([
 ]);
 
 export function getChatPreviewType(chat) {
-  const type = chat.LAST_MESSAGE_TYPE ?? chat.lastMessageType ?? chat.last_message?.message_type;
+  const type =
+    chat.LAST_MESSAGE_TYPE ??
+    chat.lastMessageType ??
+    chat.last_message?.message_type;
   return typeof type === "string" ? type.trim().toUpperCase() : "";
 }
 
@@ -17,14 +20,24 @@ export function formatChatPreview(chat, currentUserId) {
   );
 
   const label = mediaPreviewLabels.get(getChatPreviewType(chat));
-  const senderId = chat.LAST_MESSAGE_SENDER_ID ?? chat.lastMessageSenderId ?? latest?.sender_id;
-  const hasMessage = text || label || chat.LAST_MESSAGE_ID != null ||
-    chat.LAST_MESSAGE_SENT_AT || latest?.message_id != null || senderId != null;
+  const senderId =
+    chat.LAST_MESSAGE_SENDER_ID ??
+    chat.lastMessageSenderId ??
+    latest?.sender_id;
+  const hasMessage =
+    text ||
+    label ||
+    chat.LAST_MESSAGE_ID != null ||
+    chat.LAST_MESSAGE_SENT_AT ||
+    latest?.message_id != null ||
+    senderId != null;
   if (!hasMessage) return "No messages yet";
 
   const body = text || label || "Message";
   const preview = body.length > 40 ? `${body.substring(0, 40)}...` : body;
-  const isMine = currentUserId != null && senderId != null &&
+  const isMine =
+    currentUserId != null &&
+    senderId != null &&
     String(currentUserId) === String(senderId);
   return isMine ? `You: ${preview}` : preview;
 }

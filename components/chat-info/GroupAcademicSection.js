@@ -62,11 +62,7 @@ export default function GroupAcademicSection({
         </Pressable>
 
         {isAdmin && (
-          <Button
-            compact
-            mode="contained-tonal"
-            onPress={onOpenNoticeModal}
-          >
+          <Button compact mode="contained-tonal" onPress={onOpenNoticeModal}>
             + Add
           </Button>
         )}
@@ -188,11 +184,7 @@ export default function GroupAcademicSection({
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
                 View all notices ({notices.length})
               </Text>
-              <AppIcon
-                name="arrow-forward"
-                size={16}
-                color={colors.primary}
-              />
+              <AppIcon name="arrow-forward" size={16} color={colors.primary} />
             </Pressable>
           </>
         )}
@@ -400,11 +392,7 @@ export default function GroupAcademicSection({
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
                 Open Assignments Page ({assignments.length})
               </Text>
-              <AppIcon
-                name="arrow-forward"
-                size={16}
-                color={colors.primary}
-              />
+              <AppIcon name="arrow-forward" size={16} color={colors.primary} />
             </Pressable>
           </>
         )}

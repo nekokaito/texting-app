@@ -164,7 +164,8 @@ export default function InAppNotificationBanner() {
         style={[
           styles.card,
           {
-            backgroundColor: theme.colors.elevation?.level3 || theme.colors.surface,
+            backgroundColor:
+              theme.colors.elevation?.level3 || theme.colors.surface,
             borderColor: theme.colors.outlineVariant,
           },
         ]}

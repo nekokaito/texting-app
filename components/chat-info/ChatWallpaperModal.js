@@ -62,11 +62,7 @@ export default function ChatWallpaperModal({
             onPress={onClose}
             style={styles.modalCloseIconBtn}
           >
-            <AppIcon
-              name="close"
-              size={22}
-              color={colors.onSurfaceVariant}
-            />
+            <AppIcon name="close" size={22} color={colors.onSurfaceVariant} />
           </Pressable>
         </View>
 
@@ -150,7 +146,8 @@ export default function ChatWallpaperModal({
                     style={[
                       styles.presetSwatch,
                       {
-                        backgroundColor: preset.color ?? getDefaultWallpaperColor(dark),
+                        backgroundColor:
+                          preset.color ?? getDefaultWallpaperColor(dark),
                       },
                     ]}
                   />

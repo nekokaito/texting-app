@@ -72,8 +72,14 @@ function getPhoneVariants(phone) {
 }
 
 async function readDeviceContacts() {
-  const { Contact, ContactField, ContactsSortOrder, getContactsAsync, Fields, SortTypes } =
-    ContactsModule;
+  const {
+    Contact,
+    ContactField,
+    ContactsSortOrder,
+    getContactsAsync,
+    Fields,
+    SortTypes,
+  } = ContactsModule;
 
   if (Contact && typeof Contact.getAllDetails === "function") {
     return await Contact.getAllDetails(
@@ -220,7 +226,9 @@ export default function CreateGroupPage() {
         seenIds.add(strId);
 
         let deviceSavedName = null;
-        for (const v of getPhoneVariants(item.PHONE_NUMBER || item.phoneNumber)) {
+        for (const v of getPhoneVariants(
+          item.PHONE_NUMBER || item.phoneNumber,
+        )) {
           if (phoneNameMap.has(v)) {
             deviceSavedName = phoneNameMap.get(v);
             break;

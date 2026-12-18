@@ -27,7 +27,10 @@ import {
   handleSessionExpired,
   isTokenExpiredError,
 } from "../../../../utils/authSession";
-import { getProxyMediaUrl, openDocumentInApp } from "../../../../utils/mediaUtils";
+import {
+  getProxyMediaUrl,
+  openDocumentInApp,
+} from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
@@ -42,8 +45,7 @@ const TABS = [
 
 const VIDEO_EXT_REGEX =
   /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|wmv|flv|mpeg|mpg|ts|hevc)(\?|$)/i;
-const IMAGE_EXT_REGEX =
-  /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
+const IMAGE_EXT_REGEX = /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 const DOC_EXT_REGEX =
   /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
 
@@ -221,7 +223,10 @@ export default function ChatSharedResourcesPage() {
       setLinks(Array.isArray(data.links) ? data.links.slice(0, 15) : []);
       setDocs(Array.isArray(data.docs) ? data.docs.slice(0, 10) : []);
     } catch (err) {
-      Alert.alert("Error", err.message || "Unable to load media, links & docs.");
+      Alert.alert(
+        "Error",
+        err.message || "Unable to load media, links & docs.",
+      );
     } finally {
       setLoading(false);
     }
@@ -320,10 +325,7 @@ export default function ChatSharedResourcesPage() {
     const thumbSource = isVideo
       ? getVideoThumbnailUrl(canonicalUrl)
       : canonicalUrl;
-    const displayUri = getProxyMediaUrl(
-      thumbSource,
-      item.FILE_NAME || "media",
-    );
+    const displayUri = getProxyMediaUrl(thumbSource, item.FILE_NAME || "media");
     const fullUri = getProxyMediaUrl(canonicalUrl, item.FILE_NAME || "media");
 
     return (
@@ -369,10 +371,7 @@ export default function ChatSharedResourcesPage() {
       onPress={() => handleOpenLink(item.url)}
     >
       <View
-        style={[
-          styles.iconBox,
-          { backgroundColor: colors.primaryContainer },
-        ]}
+        style={[styles.iconBox, { backgroundColor: colors.primaryContainer }]}
       >
         <AppIcon name="link" size={20} color={colors.onPrimaryContainer} />
       </View>
@@ -397,11 +396,7 @@ export default function ChatSharedResourcesPage() {
         </Text>
       </View>
 
-      <AppIcon
-        name="open-outline"
-        size={18}
-        color={colors.onSurfaceVariant}
-      />
+      <AppIcon name="open-outline" size={18} color={colors.onSurfaceVariant} />
     </Pressable>
   );
 
@@ -409,8 +404,7 @@ export default function ChatSharedResourcesPage() {
     const key = item.ATTACHMENT_ID ?? item.MESSAGE_ID;
     const isPdf = /\.pdf(\?|$)/i.test(`${item.FILE_NAME} ${item.URL}`);
     const sizeStr = formatBytes(item.FILE_SIZE);
-    const sender =
-      item.SENDER_FULL_NAME || item.SENDER_USERNAME || "Member";
+    const sender = item.SENDER_FULL_NAME || item.SENDER_USERNAME || "Member";
 
     return (
       <Pressable
@@ -457,11 +451,7 @@ export default function ChatSharedResourcesPage() {
         {openingDocId === key ? (
           <ActivityIndicator size="small" color={colors.primary} />
         ) : (
-          <AppIcon
-            name="download-outline"
-            size={20}
-            color={colors.primary}
-          />
+          <AppIcon name="download-outline" size={20} color={colors.primary} />
         )}
       </Pressable>
     );
@@ -552,7 +542,9 @@ export default function ChatSharedResourcesPage() {
                 size={42}
                 color={colors.onSurfaceVariant}
               />
-              <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>
+              <Text
+                style={[styles.emptyText, { color: colors.onSurfaceVariant }]}
+              >
                 No photos or videos shared yet.
               </Text>
             </View>
@@ -572,7 +564,9 @@ export default function ChatSharedResourcesPage() {
                 size={42}
                 color={colors.onSurfaceVariant}
               />
-              <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>
+              <Text
+                style={[styles.emptyText, { color: colors.onSurfaceVariant }]}
+              >
                 No links shared yet.
               </Text>
             </View>
@@ -594,7 +588,9 @@ export default function ChatSharedResourcesPage() {
                 size={42}
                 color={colors.onSurfaceVariant}
               />
-              <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>
+              <Text
+                style={[styles.emptyText, { color: colors.onSurfaceVariant }]}
+              >
                 No documents shared yet.
               </Text>
             </View>

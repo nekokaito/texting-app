@@ -1,7 +1,15 @@
 import AppIcon from "../AppIcon";
 import * as FileSystem from "expo-file-system";
 import { Image as ExpoImage } from "expo-image";
-import { cloneElement, Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  cloneElement,
+  Fragment,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -35,12 +43,10 @@ const MIN_MEDIA_HEIGHT = 120;
 
 const VIDEO_EXT_REGEX =
   /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|wmv|flv|mpeg|mpg|ts|hevc)(\?|$)/i;
-const IMAGE_EXT_REGEX =
-  /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
+const IMAGE_EXT_REGEX = /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 const DOCUMENT_EXT_REGEX =
   /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
-const AUDIO_EXT_REGEX =
-  /\.(m4a|mp3|wav|aac|ogg|opus|flac|caf|amr|weba)(\?|$)/i;
+const AUDIO_EXT_REGEX = /\.(m4a|mp3|wav|aac|ogg|opus|flac|caf|amr|weba)(\?|$)/i;
 
 const URL_SPLIT_REGEX = /((?:https?:\/\/|www\.)[^\s<>"'`]+)/gi;
 const TRAILING_PUNCTUATION_REGEX = /[.,!?;:\]]+$/;
@@ -108,9 +114,7 @@ function renderLinkedText(content, linkStyle, onLongPress) {
 
 function toFlagBool(value) {
   return (
-    value === true ||
-    value === 1 ||
-    String(value || "").toUpperCase() === "Y"
+    value === true || value === 1 || String(value || "").toUpperCase() === "Y"
   );
 }
 
@@ -119,7 +123,11 @@ function parseAnnouncementMessage(messageType, rawContent) {
   const isNoticePrefix = /^📢\s*NOTICE:/i.test(text);
   const isAssignmentPrefix = /^📝\s*ASSIGNMENT:/i.test(text);
 
-  if (messageType !== "ANNOUNCEMENT" && !isNoticePrefix && !isAssignmentPrefix) {
+  if (
+    messageType !== "ANNOUNCEMENT" &&
+    !isNoticePrefix &&
+    !isAssignmentPrefix
+  ) {
     return null;
   }
 
@@ -136,7 +144,10 @@ function parseAnnouncementMessage(messageType, rawContent) {
   let bodyStartIndex = 1;
 
   if (kind === "ASSIGNMENT" && lines[1] && /^Due:\s*/i.test(lines[1].trim())) {
-    dueText = lines[1].trim().replace(/^Due:\s*/i, "").trim();
+    dueText = lines[1]
+      .trim()
+      .replace(/^Due:\s*/i, "")
+      .trim();
     bodyStartIndex = 2;
   }
 
@@ -337,8 +348,8 @@ function MediaAttachmentView({
   const displayUri = isImage
     ? getProxyMediaUrl(canonicalUrl, fileName)
     : isVideo
-    ? getProxyMediaUrl(thumbnailSourceUrl, fileName)
-    : canonicalUrl;
+      ? getProxyMediaUrl(thumbnailSourceUrl, fileName)
+      : canonicalUrl;
 
   const cacheKey = String(canonicalUrl);
 
@@ -372,8 +383,8 @@ function MediaAttachmentView({
   const [isLoaded, setIsLoaded] = useState(
     Boolean(
       hasKnownDimensions ||
-        getCachedAspectRatio(cacheKey) ||
-        getCachedAspectRatio(rawCanonical),
+      getCachedAspectRatio(cacheKey) ||
+      getCachedAspectRatio(rawCanonical),
     ),
   );
   const [thumbnailFailed, setThumbnailFailed] = useState(false);
@@ -385,8 +396,8 @@ function MediaAttachmentView({
     isVideo && localVideoCache.has(canonicalUrl)
       ? localVideoCache.get(canonicalUrl)
       : Platform.OS === "web"
-      ? remoteVideoUrl
-      : null,
+        ? remoteVideoUrl
+        : null,
   );
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(null);
@@ -485,7 +496,9 @@ function MediaAttachmentView({
   );
 
   return (
-    <View style={[styles.chatAttachment, overlay && styles.lastMediaAttachment]}>
+    <View
+      style={[styles.chatAttachment, overlay && styles.lastMediaAttachment]}
+    >
       <TouchableOpacity
         activeOpacity={0.85}
         accessibilityRole="button"
@@ -617,7 +630,9 @@ function DocumentAttachmentView({
           >
             {String(fileName)}
           </Text>
-          <Text style={[styles.chatAttachmentFileMeta, { color: subTextColor }]}>
+          <Text
+            style={[styles.chatAttachmentFileMeta, { color: subTextColor }]}
+          >
             {opening
               ? "Downloading..."
               : isPdf
@@ -806,7 +821,9 @@ function MessageBubble({
           ]}
         >
           <View style={announcementStyles.topRow}>
-            <View style={[announcementStyles.badge, { backgroundColor: badgeBg }]}>
+            <View
+              style={[announcementStyles.badge, { backgroundColor: badgeBg }]}
+            >
               <AppIcon
                 name={isAssignment ? "document-text" : "megaphone"}
                 size={14}
@@ -986,11 +1003,7 @@ function MessageBubble({
               >
                 {isAssignment ? "View & Submit Assignment" : "View All Notices"}
               </Text>
-              <AppIcon
-                name="chevron-forward"
-                size={15}
-                color={accentColor}
-              />
+              <AppIcon name="chevron-forward" size={15} color={accentColor} />
             </View>
 
             <View style={metaStyles.announcementMetaRow}>
@@ -1037,172 +1050,173 @@ function MessageBubble({
         replyPreview.DELETED_FOR_ALL,
     );
 
-  const renderedAttachments = attachments.map((attachment, index) => {
-    if (!attachment || typeof attachment !== "object") {
-      return null;
-    }
+  const renderedAttachments = attachments
+    .map((attachment, index) => {
+      if (!attachment || typeof attachment !== "object") {
+        return null;
+      }
 
-    const rawUrl =
-      attachment.URL ??
-      attachment.url ??
-      attachment.FILE_URL ??
-      attachment.file_url ??
-      attachment.fileUrl ??
-      attachment.FILE_PATH ??
-      attachment.file_path ??
-      attachment.filePath ??
-      attachment.MEDIA_URL ??
-      attachment.media_url ??
-      attachment.mediaUrl ??
-      attachment.SECURE_URL ??
-      attachment.secure_url ??
-      attachment.uri ??
-      null;
+      const rawUrl =
+        attachment.URL ??
+        attachment.url ??
+        attachment.FILE_URL ??
+        attachment.file_url ??
+        attachment.fileUrl ??
+        attachment.FILE_PATH ??
+        attachment.file_path ??
+        attachment.filePath ??
+        attachment.MEDIA_URL ??
+        attachment.media_url ??
+        attachment.mediaUrl ??
+        attachment.SECURE_URL ??
+        attachment.secure_url ??
+        attachment.uri ??
+        null;
 
-    const url = unwrapMediaUrl(rawUrl) || rawUrl;
+      const url = unwrapMediaUrl(rawUrl) || rawUrl;
 
-    const fileName = getReadableFileName(
-      attachment.FILE_NAME ??
-        attachment.file_name ??
-        attachment.fileName ??
-        attachment.name,
-      url,
-    );
+      const fileName = getReadableFileName(
+        attachment.FILE_NAME ??
+          attachment.file_name ??
+          attachment.fileName ??
+          attachment.name,
+        url,
+      );
 
-    const rawTypeCandidates = [
-      attachment.FILE_TYPE,
-      attachment.file_type,
-      attachment.fileType,
-      attachment.MIME_TYPE,
-      attachment.mime_type,
-      attachment.mimeType,
-      attachment.TYPE,
-      attachment.type,
-      attachment.MEDIA_TYPE,
-      attachment.media_type,
-      attachment.mediaType,
-      attachment.RESOURCE_TYPE,
-      attachment.resource_type,
-      attachment.resourceType,
-    ]
-      .filter(Boolean)
-      .map((v) => String(v).toLowerCase());
+      const rawTypeCandidates = [
+        attachment.FILE_TYPE,
+        attachment.file_type,
+        attachment.fileType,
+        attachment.MIME_TYPE,
+        attachment.mime_type,
+        attachment.mimeType,
+        attachment.TYPE,
+        attachment.type,
+        attachment.MEDIA_TYPE,
+        attachment.media_type,
+        attachment.mediaType,
+        attachment.RESOURCE_TYPE,
+        attachment.resource_type,
+        attachment.resourceType,
+      ]
+        .filter(Boolean)
+        .map((v) => String(v).toLowerCase());
 
-    const initialWidth = attachment.WIDTH ?? attachment.width ?? null;
-    const initialHeight = attachment.HEIGHT ?? attachment.height ?? null;
+      const initialWidth = attachment.WIDTH ?? attachment.width ?? null;
+      const initialHeight = attachment.HEIGHT ?? attachment.height ?? null;
 
-    const urlStr = String(url || "");
-    const fileNameStr = String(fileName || "");
+      const urlStr = String(url || "");
+      const fileNameStr = String(fileName || "");
 
-    const isAudio =
-      (attachments.length === 1 && messageType === "AUDIO") ||
-      rawTypeCandidates.some(
-        (t) =>
-          t.startsWith("audio/") || t === "audio" || t === "voice",
-      ) ||
-      AUDIO_EXT_REGEX.test(urlStr) ||
-      AUDIO_EXT_REGEX.test(fileNameStr);
-
-    const isVideo =
-      !isAudio &&
-      ((attachments.length === 1 && messageType === "VIDEO") ||
+      const isAudio =
+        (attachments.length === 1 && messageType === "AUDIO") ||
         rawTypeCandidates.some(
-          (t) => t.startsWith("video/") || t === "video",
+          (t) => t.startsWith("audio/") || t === "audio" || t === "voice",
         ) ||
-        /\/video\/upload\//i.test(urlStr) ||
-        VIDEO_EXT_REGEX.test(urlStr) ||
-        VIDEO_EXT_REGEX.test(fileNameStr));
+        AUDIO_EXT_REGEX.test(urlStr) ||
+        AUDIO_EXT_REGEX.test(fileNameStr);
 
-    const isDocument =
-      !isAudio &&
-      !isVideo &&
-      ((attachments.length === 1 && messageType === "DOCUMENT") ||
-        rawTypeCandidates.some(
-          (t) =>
-            t === "document" ||
-            t === "pdf" ||
-            t.startsWith("application/") ||
-            t.startsWith("text/"),
-        ) ||
-        DOCUMENT_EXT_REGEX.test(urlStr) ||
-        DOCUMENT_EXT_REGEX.test(fileNameStr));
+      const isVideo =
+        !isAudio &&
+        ((attachments.length === 1 && messageType === "VIDEO") ||
+          rawTypeCandidates.some(
+            (t) => t.startsWith("video/") || t === "video",
+          ) ||
+          /\/video\/upload\//i.test(urlStr) ||
+          VIDEO_EXT_REGEX.test(urlStr) ||
+          VIDEO_EXT_REGEX.test(fileNameStr));
 
-    const isImage =
-      !isAudio &&
-      !isVideo &&
-      !isDocument &&
-      ((attachments.length === 1 && messageType === "IMAGE") ||
-        rawTypeCandidates.some(
-          (t) => t.startsWith("image/") || t === "image",
-        ) ||
-        /\/image\/upload\//i.test(urlStr) ||
-        IMAGE_EXT_REGEX.test(urlStr) ||
-        IMAGE_EXT_REGEX.test(fileNameStr));
+      const isDocument =
+        !isAudio &&
+        !isVideo &&
+        ((attachments.length === 1 && messageType === "DOCUMENT") ||
+          rawTypeCandidates.some(
+            (t) =>
+              t === "document" ||
+              t === "pdf" ||
+              t.startsWith("application/") ||
+              t.startsWith("text/"),
+          ) ||
+          DOCUMENT_EXT_REGEX.test(urlStr) ||
+          DOCUMENT_EXT_REGEX.test(fileNameStr));
 
-    if (!url) return null;
+      const isImage =
+        !isAudio &&
+        !isVideo &&
+        !isDocument &&
+        ((attachments.length === 1 && messageType === "IMAGE") ||
+          rawTypeCandidates.some(
+            (t) => t.startsWith("image/") || t === "image",
+          ) ||
+          /\/image\/upload\//i.test(urlStr) ||
+          IMAGE_EXT_REGEX.test(urlStr) ||
+          IMAGE_EXT_REGEX.test(fileNameStr));
 
-    if (isAudio) {
+      if (!url) return null;
+
+      if (isAudio) {
+        return (
+          <VoiceMessagePlayer
+            key={
+              attachment.ATTACHMENT_ID ??
+              attachment.attachment_id ??
+              `${message.message_id}-${index}`
+            }
+            url={url}
+            fileName={fileName}
+            isMine={isMine}
+            theme={theme}
+            onLongPress={triggerLongPress}
+          />
+        );
+      }
+
+      if (isImage || isVideo) {
+        return (
+          <MediaAttachmentView
+            key={
+              attachment.ATTACHMENT_ID ??
+              attachment.attachment_id ??
+              `${message.message_id}-${index}`
+            }
+            url={url}
+            isVideo={isVideo}
+            isImage={isImage}
+            fileName={fileName}
+            initialWidth={initialWidth}
+            initialHeight={initialHeight}
+            styles={styles}
+            onLongPress={triggerLongPress}
+            onOpenModal={(aspectRatio, resolvedUri) =>
+              onOpenMedia?.({
+                url,
+                resolvedUri,
+                type: isVideo ? "video" : "image",
+                name: fileName,
+                aspectRatio,
+              })
+            }
+          />
+        );
+      }
+
       return (
-        <VoiceMessagePlayer
+        <DocumentAttachmentView
           key={
             attachment.ATTACHMENT_ID ??
             attachment.attachment_id ??
-            `${message.message_id}-${index}`
+            `${message.message_id}-att-${index}`
           }
           url={url}
           fileName={fileName}
           isMine={isMine}
           theme={theme}
-          onLongPress={triggerLongPress}
-        />
-      );
-    }
-
-    if (isImage || isVideo) {
-      return (
-        <MediaAttachmentView
-          key={
-            attachment.ATTACHMENT_ID ??
-            attachment.attachment_id ??
-            `${message.message_id}-${index}`
-          }
-          url={url}
-          isVideo={isVideo}
-          isImage={isImage}
-          fileName={fileName}
-          initialWidth={initialWidth}
-          initialHeight={initialHeight}
           styles={styles}
           onLongPress={triggerLongPress}
-          onOpenModal={(aspectRatio, resolvedUri) =>
-            onOpenMedia?.({
-              url,
-              resolvedUri,
-              type: isVideo ? "video" : "image",
-              name: fileName,
-              aspectRatio,
-            })
-          }
         />
       );
-    }
-
-    return (
-      <DocumentAttachmentView
-        key={
-          attachment.ATTACHMENT_ID ??
-          attachment.attachment_id ??
-          `${message.message_id}-att-${index}`
-        }
-        url={url}
-        fileName={fileName}
-        isMine={isMine}
-        theme={theme}
-        styles={styles}
-        onLongPress={triggerLongPress}
-      />
-    );
-  }).filter(Boolean);
+    })
+    .filter(Boolean);
   const showMediaTimestamp =
     !message.content &&
     renderedAttachments.length > 0 &&
@@ -1318,10 +1332,7 @@ function MessageBubble({
             </View>
           ) : !showMediaTimestamp ? (
             <View
-              style={[
-                styles.messageContentRow,
-                { justifyContent: "flex-end" },
-              ]}
+              style={[styles.messageContentRow, { justifyContent: "flex-end" }]}
             >
               {renderMetaFooter({ marginLeft: 0 })}
             </View>

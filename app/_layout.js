@@ -97,10 +97,11 @@ export default function RootLayout() {
       })
       .catch(() => {});
 
-    const subscription =
-      Notifications.addNotificationResponseReceivedListener((response) => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(
+      (response) => {
         handleNotificationResponse(response, router);
-      });
+      },
+    );
 
     return () => {
       subscription.remove();

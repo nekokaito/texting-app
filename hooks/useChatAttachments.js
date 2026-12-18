@@ -7,10 +7,7 @@ import {
 } from "../services/attachmentService";
 
 // passes camera and picker results into the chat attachment flow
-export function useChatAttachments({
-  onAttachmentSelected,
-  onCloseMenu,
-}) {
+export function useChatAttachments({ onAttachmentSelected, onCloseMenu }) {
   const capturePhoto = async () => {
     onCloseMenu?.();
 
@@ -21,10 +18,7 @@ export function useChatAttachments({
       }
     } catch (err) {
       console.error("Camera photo error:", err);
-      Alert.alert(
-        "Unable to take photo",
-        err.message || "Please try again.",
-      );
+      Alert.alert("Unable to take photo", err.message || "Please try again.");
     }
   };
 
@@ -38,10 +32,7 @@ export function useChatAttachments({
       }
     } catch (err) {
       console.error("Camera video error:", err);
-      Alert.alert(
-        "Unable to record video",
-        err.message || "Please try again.",
-      );
+      Alert.alert("Unable to record video", err.message || "Please try again.");
     }
   };
 
@@ -55,10 +46,7 @@ export function useChatAttachments({
       }
     } catch (err) {
       console.error("Media picker error:", err);
-      Alert.alert(
-        "Unable to open gallery",
-        err.message || "Please try again.",
-      );
+      Alert.alert("Unable to open gallery", err.message || "Please try again.");
     }
   };
 

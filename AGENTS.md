@@ -19,6 +19,7 @@
 ## Consistency and scope
 
 - Follow the existing style, naming, patterns, and linter/formatter config.
+- Use Prettier with the project's default settings to format frontend code. Run `npm run format` to apply formatting and `npm run format:check` to verify it.
 - Smallest correct change. Don't refactor, rename, or reformat unrelated code.
 - Extract or deduplicate logic only in code you're already touching. Shared code goes in a module.
 - No new dependencies unless clearly needed.
@@ -68,7 +69,9 @@
 - Don't commit secrets or touch `.env` contents.
 
 ## Needs you
+
 When you are blocked, waiting on a decision, or need me to do something, end your reply with a line starting "Needs you:".
+
 - Write the question itself, never just the fact that one exists. Not "there is a decision to make about caching" but "Cache for 5 minutes or 1 hour?"
 - Give the options and which one you would pick, so I can answer in one short line.
 - If a helper or subagent hands you a question, pass the question through in full.

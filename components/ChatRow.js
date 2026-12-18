@@ -98,9 +98,12 @@ export default function ChatRow({ chat, currentUserId }) {
             accessibilityRole="button"
             accessibilityState={{ expanded: menuVisible }}
             accessibilityHint="Opens the chat. Long press for conversation actions."
-            accessibilityActions={[{ name: "showActions", label: "Show conversation actions" }]}
+            accessibilityActions={[
+              { name: "showActions", label: "Show conversation actions" },
+            ]}
             onAccessibilityAction={({ nativeEvent }) => {
-              if (nativeEvent.actionName === "showActions") setMenuVisible(true);
+              if (nativeEvent.actionName === "showActions")
+                setMenuVisible(true);
             }}
             onPress={() => router.push(`/(tabs)/chats/${chatId}`)}
             onLongPress={() => setMenuVisible(true)}
@@ -156,9 +159,15 @@ export default function ChatRow({ chat, currentUserId }) {
               </Text>
 
               <View style={styles.preview}>
-                {renderPreviewIcon?.({ size: 15, color: colors.onSurfaceVariant })}
+                {renderPreviewIcon?.({
+                  size: 15,
+                  color: colors.onSurfaceVariant,
+                })}
                 <Text
-                  style={[styles.previewText, { color: colors.onSurfaceVariant }]}
+                  style={[
+                    styles.previewText,
+                    { color: colors.onSurfaceVariant },
+                  ]}
                   numberOfLines={1}
                 >
                   {formatChatPreview(chat, currentUserId)}
@@ -180,7 +189,9 @@ export default function ChatRow({ chat, currentUserId }) {
             key={title}
             title={title}
             rippleColor="transparent"
-            leadingIcon={({ size, color }) => <Icon size={size} color={color} />}
+            leadingIcon={({ size, color }) => (
+              <Icon size={size} color={color} />
+            )}
             onPress={() => {
               setMenuVisible(false);
               setDemoAction(title);
@@ -190,7 +201,11 @@ export default function ChatRow({ chat, currentUserId }) {
       </Menu>
       {demoAction && (
         <Portal>
-          <Snackbar visible onDismiss={() => setDemoAction(null)} duration={2200}>
+          <Snackbar
+            visible
+            onDismiss={() => setDemoAction(null)}
+            duration={2200}
+          >
             {demoAction} · Demo only
           </Snackbar>
         </Portal>

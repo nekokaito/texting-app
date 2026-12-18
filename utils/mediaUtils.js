@@ -45,9 +45,8 @@ function hashString(input) {
 function getSafeLocalDocFileName(originalUrl, fileName) {
   const cleanUrl = String(originalUrl || "").split("?")[0];
   const urlLeaf = cleanUrl.split("/").pop() || "";
-  const baseCandidate = (fileName && fileName !== "Attachment"
-    ? fileName
-    : urlLeaf || "document.pdf"
+  const baseCandidate = (
+    fileName && fileName !== "Attachment" ? fileName : urlLeaf || "document.pdf"
   ).replace(/[^a-zA-Z0-9._-]/g, "_");
 
   const prefix = hashString(cleanUrl || baseCandidate);

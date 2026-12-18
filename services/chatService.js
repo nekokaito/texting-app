@@ -4,9 +4,7 @@ async function parseResponse(response) {
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(
-      data.message || data.error || "Request failed.",
-    );
+    throw new Error(data.message || data.error || "Request failed.");
   }
 
   return data;

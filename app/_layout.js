@@ -12,6 +12,7 @@ import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 import { paperIconSettings } from "../components/AppIcon";
 
 import InAppNotificationBanner from "../components/InAppNotificationBanner";
+import DevelopmentServerGate from "../components/DevelopmentServerGate";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
 import { preloadTopChatsAndMedia } from "../services/chatCacheService";
 import {
@@ -54,6 +55,14 @@ function isProtectedPath(pathname) {
 }
 
 export default function RootLayout() {
+  return (
+    <DevelopmentServerGate>
+      <AppNavigation />
+    </DevelopmentServerGate>
+  );
+}
+
+function AppNavigation() {
   const colorScheme = useColorScheme();
   const router = useRouter();
   const pathname = usePathname();

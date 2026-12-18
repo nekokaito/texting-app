@@ -125,6 +125,7 @@ export default function TabsLayout() {
       <Tabs
         tabBar={(props) => hideTabBar ? null : <BottomNavbar {...props} />}
         screenOptions={{
+          animation: "shift",
           sceneStyle: { backgroundColor: colors.background },
           headerStyle: { backgroundColor: colors.background },
           headerShadowVisible: false,

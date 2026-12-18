@@ -85,6 +85,7 @@ export async function clearStoredSession() {
   } catch {}
 }
 
+// clears the expired session and redirects to sign-in
 export async function handleSessionExpired(router) {
   if (isRedirecting) return;
   isRedirecting = true;

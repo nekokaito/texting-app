@@ -48,6 +48,7 @@ export function useChatActions(id) {
     [id],
   );
 
+  // opens the photo picker and saves the selected chat wallpaper
   const handlePickWallpaperPhoto = async () => {
     try {
       setWallpaperModalVisible(false);
@@ -111,6 +112,7 @@ export function useChatActions(id) {
     }
   };
 
+  // updates how long notifications are muted for this chat
   const applyMute = async (muteOption) => {
     try {
       const storedSession = await getItem("user_session");

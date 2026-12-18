@@ -29,6 +29,7 @@ export function formatChatPreview(chat, currentUserId) {
   return isMine ? `You: ${preview}` : preview;
 }
 
+// converts server message fields into the shape used by the chat
 export function normalizeMessage(message = {}) {
   const rawAttachments =
     message.MESSAGE_ATTACHMENTS ??

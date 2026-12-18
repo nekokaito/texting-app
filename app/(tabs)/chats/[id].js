@@ -168,6 +168,7 @@ export default function ChatPage() {
     [messages],
   );
 
+  // loads notices and assignments for the pinned area
   const loadPinnedAnnouncements = useCallback(async () => {
     if (!chatId || !token) return;
 
@@ -252,6 +253,7 @@ export default function ChatPage() {
     };
   }, [chatInfo, messages, currentUserId, chatId]);
 
+  // restores the last saved position in the message list
   const applySavedScrollOffset = useCallback(() => {
     const savedOffset = scrollOffsetRef.current;
     if (savedOffset <= 0) return;
@@ -330,6 +332,7 @@ export default function ChatPage() {
     ]),
   );
 
+  // reports a seen message to the server
   const markMessageAsSeen = useCallback(
     (message) => {
       if (!message?.message_id || !chatId || !currentUserId) return;

@@ -48,6 +48,7 @@ export default function ChatIndex() {
   const isFetchingRef = useRef(false);
   const isFirstSearchMountRef = useRef(true);
 
+  // loads a page of conversations for the chat list
   const fetchChatsPage = useCallback(
     async ({ reset = false, query = "" } = {}) => {
       if (isFetchingRef.current && !reset) return;

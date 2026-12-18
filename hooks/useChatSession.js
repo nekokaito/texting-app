@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getItem } from "../utils/storage";
 
+// reads the saved session for chat requests
 export function useChatSession() {
   const [token, setToken] = useState(null);
   const [currentUserId, setCurrentUserId] = useState(null);

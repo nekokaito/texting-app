@@ -1,3 +1,4 @@
+// watches presence updates and returns a listener cleanup function
 export function subscribeToChatPresence(socket, userId, onChange) {
   const requestStatus = () => socket.emit("get_user_status", { userId });
   const handleStatus = (update) => {

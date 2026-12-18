@@ -9,7 +9,8 @@
 - Do what was asked; handle edge cases and invalid input explicitly.
 - Validate external input. Don't log secrets.
 - Descriptive names, short single-purpose functions, shallow nesting.
-- Prefer simple, obvious solutions. Comment why, not what.
+- Prefer simple, obvious solutions.
+- When adding or changing code, place one short, lowercase comment directly above important sections that need context. Use plain language to explain their purpose or why they work that way. Skip obvious code and repeated explanations.
 - Fail loudly with useful errors. Never swallow errors silently.
 - Release resources (connections, handles) when done.
 - Cache only for a real hot path shown by profiling or the task. Don't trade clarity for speculative gains.

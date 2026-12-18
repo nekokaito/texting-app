@@ -88,6 +88,7 @@ export function useChatInfo(id) {
     [id],
   );
 
+  // loads conversation details and group membership
   const loadChatInfo = useCallback(async () => {
     if (!id) {
       setError("Chat ID is missing.");
@@ -227,6 +228,7 @@ export function useChatInfo(id) {
     }, [otherUserId]),
   );
 
+  // leaves the group and updates navigation
   const performExitGroup = async () => {
     if (!id || exitingGroup) return;
 

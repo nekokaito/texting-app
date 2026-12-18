@@ -5,6 +5,7 @@ const SOCKET_URL = process.env.EXPO_PUBLIC_API_URL;
 
 let socket = null;
 
+// opens or reuses the signed-in user's socket connection
 export async function connectSocket() {
   const sessionString = await getItem("user_session");
 

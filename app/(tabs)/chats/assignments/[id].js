@@ -149,6 +149,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // uploads question files before publishing the assignment
   const handleCreateAssignment = async () => {
     if (!title.trim()) {
       Alert.alert("Validation", "Assignment title is required.");
@@ -197,6 +198,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // uploads the selected files before submitting the assignment
   const handleSubmitAssignment = async () => {
     if (!submissionFile || !selectedAssignment) {
       Alert.alert("Validation", "Please choose a file to submit.");

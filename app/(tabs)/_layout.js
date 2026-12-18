@@ -22,6 +22,7 @@ const BAR_HEIGHT = 64;
 const BUBBLE_SIZE = 42;
 const BAR_GAP = 12;
 
+// renders the tab bar and handles tab presses
 function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
   const { colors, dark } = useTheme();
   const { buildHref } = useLinkBuilder();

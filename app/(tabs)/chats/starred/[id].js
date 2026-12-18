@@ -92,6 +92,7 @@ export default function StarredMessagesPage() {
     aspectRatio: 16 / 9,
   });
 
+  // loads starred messages one page at a time
   const fetchStarredPage = useCallback(
     async ({ cursor = null, append = false } = {}) => {
       if (!chatId) return;

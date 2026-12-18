@@ -88,6 +88,7 @@ export async function setupNotificationCategories() {
   }
 }
 
+// registers this device to receive push notifications
 export async function registerForPushNotificationsAsync() {
   try {
     if (Platform.OS === "web" || !Device.isDevice) {
@@ -168,6 +169,7 @@ export async function registerForPushNotificationsAsync() {
   }
 }
 
+// handles opening a chat, replying, or muting from a notification
 export async function handleNotificationResponse(response, router) {
   if (Platform.OS === "web") return;
 

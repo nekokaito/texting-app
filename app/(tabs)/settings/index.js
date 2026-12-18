@@ -101,7 +101,7 @@ export default function SettingsPage() {
     fetchProfile();
   };
 
-  // Logout
+  // ends the session and returns to sign-in
   const handleLogout = async () => {
     try {
       await removeItem("user_session");

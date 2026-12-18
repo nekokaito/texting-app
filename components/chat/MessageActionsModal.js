@@ -55,6 +55,7 @@ function getChatTitle(chat) {
   );
 }
 
+// shows available actions for the selected message
 export default function MessageActionsModal({
   visible,
   message,

@@ -117,6 +117,7 @@ export async function loadChatWallpaper(chatId) {
   return wallpapersByChat.get(key) || { type: "default" };
 }
 
+// updates the local wallpaper using the server's value
 export async function syncChatWallpaperFromServer(chatId, serverWallpaper) {
   const key = getChatKey(chatId);
   if (!key) return null;
@@ -150,6 +151,7 @@ async function getWallpaperToken(token) {
   return sessionToken;
 }
 
+// saves the wallpaper on the server before updating local state
 async function saveChatWallpaper(chatId, config, tokenOverride) {
   const token = await getWallpaperToken(tokenOverride);
   const response = await fetch(`${API_URL}/api/chats/${chatId}/wallpaper`, {

@@ -24,6 +24,7 @@ import GroupAcademicSection from "../../../../components/chat-info/GroupAcademic
 import GroupMembersSection from "../../../../components/chat-info/GroupMembersSection";
 import { useChatInfo } from "../../../../hooks/useChatInfo";
 
+// brings together chat settings and group details
 export default function ChatInfoPage() {
   const { id: rawId } = useLocalSearchParams();
   const id = Array.isArray(rawId) ? rawId[0] : rawId;

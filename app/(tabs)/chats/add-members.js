@@ -51,6 +51,7 @@ function getPhoneVariants(phone) {
   return Array.from(variants);
 }
 
+// reads contacts from the phone for member selection
 async function readDeviceContacts() {
   const { Contact, ContactField, ContactsSortOrder, getContactsAsync, Fields, SortTypes } =
     ContactsModule;

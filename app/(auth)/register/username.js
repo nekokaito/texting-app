@@ -129,6 +129,7 @@ const UsernameScreen = () => {
     }
   };
 
+  // uploads the selected photo for the new profile
   const uploadProfilePicture = async () => {
     if (!selectedImageAsset?.uri) {
       return null;

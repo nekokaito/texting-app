@@ -107,6 +107,7 @@ async function getSessionToken() {
   }
 }
 
+// restores saved chat data into memory at startup
 export async function hydrateChatCache() {
   if (hydratedOnce && cachedChatList.length > 0) return;
   try {
@@ -250,6 +251,7 @@ export function extractMediaDescriptors(messages = []) {
   return items;
 }
 
+// warms media previews so they can display sooner
 export async function primeMediaCache({
   rawUrl,
   fileName = "media",
@@ -374,6 +376,7 @@ export function getCachedRawMessages(chatId) {
   return cachedMessagesByChat.get(Number(chatId)) || null;
 }
 
+// combines incoming messages with the cached conversation
 export function mergeRawChatMessages(chatId, incomingMessages = [], meta = {}) {
   const id = Number(chatId);
   const existingEntry = cachedMessagesByChat.get(id);
@@ -411,6 +414,7 @@ export function mergeRawChatMessages(chatId, incomingMessages = [], meta = {}) {
   return updated;
 }
 
+// preloads recent conversations and their media
 export async function preloadTopChatsAndMedia(force = false) {
   const token = await getSessionToken();
   if (!token) {

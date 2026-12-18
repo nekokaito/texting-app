@@ -118,6 +118,7 @@ export default function ContactsPage() {
   /*
    * Load phone contacts and registered users.
    */
+  // matches phone contacts with registered users
   const loadContacts = useCallback(async () => {
     try {
       setError("");
@@ -382,6 +383,7 @@ export default function ContactsPage() {
   /*
    * Open registered user's chat.
    */
+  // opens a direct chat with a registered contact
   const openRegisteredContact = async (contact) => {
     try {
       const user = contact.user;

@@ -141,6 +141,7 @@ async function downloadDocumentToDevice(originalUrl, downloadUrl, fileName) {
 /**
  * Downloads the document to the device and opens it in the phone's native PDF viewer / app chooser.
  */
+// opens a shared document using the current platform
 export async function openDocumentInApp(url, fileName) {
   if (!url) return;
   const proxiedUrl = getProxyMediaUrl(url, fileName);

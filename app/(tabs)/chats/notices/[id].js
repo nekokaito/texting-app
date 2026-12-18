@@ -115,6 +115,7 @@ export default function NoticesPage() {
     setAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  // uploads attachments before posting the notice
   const handlePublishNotice = async () => {
     if (!title.trim() || !content.trim()) {
       Alert.alert("Validation", "Title and content are required.");

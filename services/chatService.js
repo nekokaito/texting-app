@@ -39,6 +39,7 @@ export async function fetchChats(token) {
   return parseResponse(response);
 }
 
+// sends text or attachment details to the message endpoint
 export async function createMessage({
   token,
   chatId,

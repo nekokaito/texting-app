@@ -87,6 +87,7 @@ function ModalVideoPlayer({
   );
 }
 
+// opens chat media in a viewer with sharing controls
 export default function MediaViewerModal({
   visible,
   mediaUrl,

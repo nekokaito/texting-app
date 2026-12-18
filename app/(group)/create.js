@@ -133,6 +133,7 @@ export default function CreateGroupPage() {
     }
   };
 
+  // finds registered users who can be added to the group
   const loadRegisteredContacts = useCallback(async () => {
     try {
       setContactsLoading(true);
@@ -274,6 +275,7 @@ export default function CreateGroupPage() {
     );
   };
 
+  // submits the group details and selected members
   const handleCreateGroup = async () => {
     if (!title.trim()) {
       Alert.alert("Validation Error", "Group title is required.");

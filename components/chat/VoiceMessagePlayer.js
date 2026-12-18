@@ -31,6 +31,7 @@ export function registerPlaybackStopper(id, stopFn) {
   };
 }
 
+// stops other media before starting a new player
 export function stopAllMediaPlayback(exceptId = null) {
   for (const [id, stopFn] of playbackStoppers.entries()) {
     if (id !== exceptId) {

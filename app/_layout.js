@@ -45,6 +45,7 @@ const darkTheme = {
   colors: { ...MD3DarkTheme.colors, ...darkYellowColors },
 };
 
+// identifies routes that require a signed-in session
 function isProtectedPath(pathname) {
   if (!pathname) return false;
   return PROTECTED_PREFIXES.some(

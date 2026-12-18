@@ -3,6 +3,7 @@ import * as LegacyFileSystem from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import { API_URL } from "../constants/API";
 
+// gets the signed upload details from the server
 export async function getUploadSignature(token = null) {
   const response = await fetch(`${API_URL}/api/media/signature`, {
     method: "POST",
@@ -25,6 +26,7 @@ export async function getUploadSignature(token = null) {
   return data;
 }
 
+// uploads an attachment using the platform's supported method
 export async function uploadToCloudinary(attachment, token = null) {
   const signatureData = await getUploadSignature(token);
 

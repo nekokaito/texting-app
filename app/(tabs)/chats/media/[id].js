@@ -180,6 +180,7 @@ export default function ChatSharedResourcesPage() {
     aspectRatio: 9 / 16,
   });
 
+  // loads the media, documents, and links shared in the chat
   const loadSharedResources = useCallback(async () => {
     if (!chatId) return;
 

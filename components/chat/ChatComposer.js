@@ -63,6 +63,7 @@ export default function ChatComposer({
   const SendIcon = editingMessage ? Check : Send;
   const AttachmentPreviewIcon = selectedAttachment?.kind === "video" ? Video : FileText;
 
+  // finishes the recording and sends it as a voice message
   const handleStopAndSendVoice = async () => {
     if (busy) return;
     const audioAttachment = await stopAndGetRecording();

@@ -46,6 +46,7 @@ const PhoneNumberScreen = () => {
     router.replace("/welcome");
   };
 
+  // validates the phone number before continuing
   const handleNext = async () => {
     if (!isValid || loading) return;
 

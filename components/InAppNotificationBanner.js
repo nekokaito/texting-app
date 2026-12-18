@@ -41,6 +41,7 @@ export default function InAppNotificationBanner() {
     });
   }, [translateY]);
 
+  // displays a temporary notification while the app is open
   const showBanner = useCallback(
     (payload) => {
       if (AppState.currentState !== "active") return;

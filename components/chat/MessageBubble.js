@@ -77,6 +77,7 @@ async function handleOpenUrl(rawUrl) {
   }
 }
 
+// renders links inside otherwise plain message text
 function renderLinkedText(content, linkStyle, onLongPress) {
   if (!content) return null;
   const parts = String(content).split(URL_SPLIT_REGEX);
@@ -312,6 +313,7 @@ async function downloadVideoToDevice(
   return result.uri;
 }
 
+// shows image and video previews and handles opening them
 function MediaAttachmentView({
   url,
   isVideo,
@@ -634,6 +636,7 @@ function DocumentAttachmentView({
   );
 }
 
+// chooses how to display each message and its status
 function MessageBubble({
   message,
   replyPreview,

@@ -6,6 +6,7 @@ import {
   recordVideoFromCamera,
 } from "../services/attachmentService";
 
+// passes camera and picker results into the chat attachment flow
 export function useChatAttachments({
   onAttachmentSelected,
   onCloseMenu,

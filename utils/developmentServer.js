@@ -2,10 +2,12 @@ const addressPattern =
   /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::(\d{1,5}))?$/i;
 
 export function apiUrlFromAddress(value) {
-  const address = value.trim().toLowerCase();
+  const input = value.trim().toLowerCase();
+  const scheme = input.match(/^(https?):\/\//)?.[1];
+  const address = input.replace(/^https?:\/\//, "").replace(/\/$/, "");
   const match = address.match(addressPattern);
   if (!match || (match[2] && (+match[2] < 1 || +match[2] > 65535))) {
-    throw new Error("Enter a hostname or IPv4 address with a valid port.");
+    throw new Error("Enter a server URL or hostname with a valid port.");
   }
 
   const host = match[1];
@@ -30,7 +32,10 @@ export function apiUrlFromAddress(value) {
       (first === 172 && second >= 16 && second <= 31) ||
       (first === 169 && second === 254)
     : host === "localhost" || host.endsWith(".local");
-  return `${isLocal ? "http" : "https"}://${address}`;
+  if (scheme === "http" && !isLocal) {
+    throw new Error("Use HTTPS for a remote server.");
+  }
+  return `${scheme || (isLocal ? "http" : "https")}://${address}`;
 }
 
 export async function checkApiServer(url, timeoutMs = 5000) {

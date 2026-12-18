@@ -7,7 +7,12 @@ import {
   View,
   useColorScheme,
 } from "react-native";
-import { Button } from "react-native-paper";
+import {
+  Button,
+  MD3DarkTheme,
+  MD3LightTheme,
+  Snackbar,
+} from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_URL, setApiUrl } from "../constants/API";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
@@ -18,16 +23,19 @@ import { getItem, removeItem, saveItem } from "../utils/storage";
 const ADDRESS_KEY = "development_api_url";
 const enabled =
   __DEV__ || process.env.EXPO_PUBLIC_DEVELOPMENT_SERVER === "true";
-const disconnected =
-  "The server is not connected. The address may be incorrect.";
+const disconnected = "Connection failed. Check the API address and try again.";
 
 export default function DevelopmentServerGate({ children }) {
   const [ready, setReady] = useState(!enabled);
   const [checking, setChecking] = useState(enabled);
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
-  const colors =
-    useColorScheme() === "dark" ? darkYellowColors : lightYellowColors;
+  const [showConnected, setShowConnected] = useState(false);
+  const dark = useColorScheme() === "dark";
+  // the startup screen renders before the app's paper theme provider
+  const colors = dark
+    ? { ...MD3DarkTheme.colors, ...darkYellowColors }
+    : { ...MD3LightTheme.colors, ...lightYellowColors };
 
   useEffect(() => {
     if (!enabled) return;
@@ -51,7 +59,7 @@ export default function DevelopmentServerGate({ children }) {
       if (!active) return;
 
       setApiUrl(url);
-      setAddress(url.replace(/^https?:\/\//i, ""));
+      setAddress(url);
       setChecking(false);
       if (reachable) setReady(true);
       else setError(disconnected);
@@ -67,13 +75,10 @@ export default function DevelopmentServerGate({ children }) {
     if (checking) return;
     let url;
     try {
-      const parsed = apiUrlFromAddress(address);
-      url =
-        address.trim() === API_URL.replace(/^https?:\/\//i, "")
-          ? API_URL
-          : parsed;
+      const input = address.trim();
+      url = API_URL && input === API_URL ? API_URL : apiUrlFromAddress(input);
     } catch (validationError) {
-      setError(validationError.message);
+      setError(`Invalid API address. ${validationError.message}`);
       return;
     }
 
@@ -92,6 +97,7 @@ export default function DevelopmentServerGate({ children }) {
       }
       await saveItem(ADDRESS_KEY, url);
       setApiUrl(url);
+      setShowConnected(true);
       setReady(true);
     } catch {
       setError("The server address could not be saved. Try again.");
@@ -100,7 +106,21 @@ export default function DevelopmentServerGate({ children }) {
     }
   }
 
-  if (ready) return children;
+  if (ready) {
+    return (
+      <>
+        {children}
+        <Snackbar
+          visible={showConnected}
+          onDismiss={() => setShowConnected(false)}
+          duration={2500}
+          wrapperStyle={{ bottom: 32 }}
+        >
+          Connected to the API server.
+        </Snackbar>
+      </>
+    );
+  }
 
   return (
     <SafeAreaView
@@ -121,9 +141,12 @@ export default function DevelopmentServerGate({ children }) {
             autoCapitalize="none"
             autoCorrect={false}
             editable={!checking}
-            onChangeText={setAddress}
+            onChangeText={(value) => {
+              setAddress(value);
+              setError("");
+            }}
             onSubmitEditing={connect}
-            placeholder="192.168.1.10:3000"
+            placeholder="https://api.example.com"
             placeholderTextColor={colors.onSurfaceVariant}
             style={[
               styles.input,

@@ -115,6 +115,7 @@ export default function NoticesPage() {
     setAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  // uploads attachments before posting the notice
   const handlePublishNotice = async () => {
     if (!title.trim() || !content.trim()) {
       Alert.alert("Validation", "Title and content are required.");
@@ -216,9 +217,7 @@ export default function NoticesPage() {
                 size={48}
                 color={colors.onSurfaceVariant}
               />
-              <Text
-                style={[styles.emptyTitle, { color: colors.onBackground }]}
-              >
+              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
                 No Notices Yet
               </Text>
               <Text

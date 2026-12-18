@@ -15,6 +15,7 @@ export default function Index() {
     checkSession();
   }, []);
 
+  // checks the saved session before choosing the first screen
   const checkSession = async () => {
     try {
       const raw = await getItem(SESSION_KEY);

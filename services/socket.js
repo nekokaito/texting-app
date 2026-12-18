@@ -1,10 +1,10 @@
 import { io } from "socket.io-client";
+import { API_URL } from "../constants/API";
 import { getItem } from "../utils/storage";
-
-const SOCKET_URL = process.env.EXPO_PUBLIC_API_URL;
 
 let socket = null;
 
+// opens or reuses the signed-in user's socket connection
 export async function connectSocket() {
   const sessionString = await getItem("user_session");
 
@@ -17,7 +17,7 @@ export async function connectSocket() {
 
   try {
     session = JSON.parse(sessionString);
-  } catch (error) {
+  } catch {
     console.log("[Socket] Invalid session data");
     return null;
   }
@@ -35,7 +35,7 @@ export async function connectSocket() {
 
   console.log("[Socket] Connecting...");
 
-  socket = io(SOCKET_URL, {
+  socket = io(API_URL, {
     transports: ["websocket"],
     auth: {
       token,

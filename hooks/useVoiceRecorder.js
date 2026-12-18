@@ -42,6 +42,7 @@ export function useVoiceRecorder() {
     };
   }, [audioRecorder, resetAudioMode]);
 
+  // requests microphone permission and starts recording
   const startRecording = useCallback(async () => {
     if (isPreparing || recorderState.isRecording) return false;
 
@@ -91,6 +92,7 @@ export function useVoiceRecorder() {
     await resetAudioMode();
   }, [audioRecorder, recorderState.isRecording, resetAudioMode]);
 
+  // stops recording and returns the audio for sending
   const stopAndGetRecording = useCallback(async () => {
     const durationMs = recorderState.durationMillis || 0;
 

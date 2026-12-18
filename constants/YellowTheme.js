@@ -1,6 +1,9 @@
 export const brandYellow = "#F5DF25";
 export const onBrandYellow = "#101110";
 
+export const getDefaultWallpaperColor = (dark) =>
+  dark ? "#000000" : "#FFFFFF";
+
 export const lightYellowColors = {
   primary: "#665B00",
   onPrimary: "#FFFFFF",

@@ -78,6 +78,7 @@ export default function OTP() {
     await saveItem(SESSION_KEY, JSON.stringify(session));
   };
 
+  // verifies the code and continues the sign-in or registration flow
   const verifyCode = async () => {
     if (
       loading ||
@@ -150,6 +151,7 @@ export default function OTP() {
     }
   };
 
+  // requests a fresh code for the same phone number
   const resendCode = async () => {
     if (loading || !cleanPhoneNumber || !otpPurpose) {
       return;

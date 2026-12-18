@@ -39,6 +39,7 @@ const RegisterPasswordScreen = () => {
     router.back();
   };
 
+  // checks the password before submitting registration
   const handleNext = async () => {
     if (!isValid || loading) return;
 

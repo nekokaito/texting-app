@@ -25,6 +25,7 @@ const PasswordScreen = () => {
     router.back();
   };
 
+  // signs in with the entered password and saves the session
   const handleNext = async () => {
     if (!isValid || loading) return;
 

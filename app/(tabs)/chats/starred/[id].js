@@ -19,7 +19,10 @@ import {
   handleSessionExpired,
   isTokenExpiredError,
 } from "../../../../utils/authSession";
-import { getProxyMediaUrl, openDocumentInApp } from "../../../../utils/mediaUtils";
+import {
+  getProxyMediaUrl,
+  openDocumentInApp,
+} from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
 const PAGE_SIZE = 10;
@@ -92,6 +95,7 @@ export default function StarredMessagesPage() {
     aspectRatio: 16 / 9,
   });
 
+  // loads starred messages one page at a time
   const fetchStarredPage = useCallback(
     async ({ cursor = null, append = false } = {}) => {
       if (!chatId) return;
@@ -148,10 +152,7 @@ export default function StarredMessagesPage() {
         setHasMore(Boolean(data.hasMore));
         setNextCursor(data.nextCursor ?? null);
       } catch (err) {
-        Alert.alert(
-          "Error",
-          err.message || "Could not load starred messages.",
-        );
+        Alert.alert("Error", err.message || "Could not load starred messages.");
       } finally {
         if (append) {
           loadingMoreRef.current = false;
@@ -270,10 +271,7 @@ export default function StarredMessagesPage() {
     return (
       <Pressable
         key={att.ATTACHMENT_ID ?? index}
-        style={[
-          styles.docChip,
-          { backgroundColor: colors.secondaryContainer },
-        ]}
+        style={[styles.docChip, { backgroundColor: colors.secondaryContainer }]}
         onPress={() =>
           openDocumentInApp(canonicalUrl, att.FILE_NAME || "Document")
         }
@@ -294,8 +292,7 @@ export default function StarredMessagesPage() {
   };
 
   const renderStarredItem = ({ item }) => {
-    const senderName =
-      item.SENDER_FULL_NAME || item.SENDER_USERNAME || "User";
+    const senderName = item.SENDER_FULL_NAME || item.SENDER_USERNAME || "User";
     const isForwarded = item.IS_FORWARDED === "Y";
     const isEdited = item.IS_EDITED === "Y";
     const attachments = Array.isArray(item.ATTACHMENTS) ? item.ATTACHMENTS : [];
@@ -310,7 +307,9 @@ export default function StarredMessagesPage() {
             <Text style={[styles.senderName, { color: colors.primary }]}>
               {senderName}
             </Text>
-            <Text style={[styles.timestamp, { color: colors.onSurfaceVariant }]}>
+            <Text
+              style={[styles.timestamp, { color: colors.onSurfaceVariant }]}
+            >
               {formatStarredTimestamp(item.SENT_AT)}
             </Text>
           </View>
@@ -412,9 +411,7 @@ export default function StarredMessagesPage() {
                 size={46}
                 color={colors.onSurfaceVariant}
               />
-              <Text
-                style={[styles.emptyTitle, { color: colors.onBackground }]}
-              >
+              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
                 No Starred Messages
               </Text>
               <Text

@@ -1,5 +1,9 @@
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { brandYellow } from "../constants/YellowTheme";
+
+// Keep Android's measurement and rendering on the same typeface.
+const chatLabelFont =
+  Platform.OS === "android" ? { fontFamily: "sans-serif" } : {};
 
 export const createChatStyles = (theme) =>
   StyleSheet.create({
@@ -15,6 +19,7 @@ export const createChatStyles = (theme) =>
     },
 
     headerLoading: {
+      ...chatLabelFont,
       fontSize: 15,
       color: theme.colors.onSurfaceVariant,
     },
@@ -56,16 +61,13 @@ export const createChatStyles = (theme) =>
     },
 
     headerStatus: {
+      ...chatLabelFont,
       fontSize: 12,
       color: theme.colors.onSurfaceVariant,
     },
 
     chatBackground: {
       flex: 1,
-    },
-
-    backgroundImage: {
-      opacity: theme.dark ? 0.15 : 0.45,
     },
 
     messageList: {
@@ -88,6 +90,10 @@ export const createChatStyles = (theme) =>
       paddingVertical: 6,
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceVariant,
+    },
+
+    chatActivityNoticeText: {
+      ...chatLabelFont,
       color: theme.colors.onSurfaceVariant,
       textAlign: "center",
       fontSize: 13,
@@ -147,6 +153,7 @@ export const createChatStyles = (theme) =>
     },
 
     messageTime: {
+      ...chatLabelFont,
       fontSize: 11,
       marginLeft: 8,
       marginBottom: 1,
@@ -210,7 +217,9 @@ export const createChatStyles = (theme) =>
       paddingHorizontal: 6,
       paddingVertical: 8,
       borderRadius: 30,
-      backgroundColor: `${theme.colors.secondaryContainer}D9`,
+      backgroundColor: theme.dark
+        ? "#4B472BD9"
+        : `${theme.colors.secondaryContainer}D9`,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.outlineVariant,
     },
@@ -268,9 +277,12 @@ export const createChatStyles = (theme) =>
     },
 
     statusText: {
+      ...chatLabelFont,
       fontSize: 15,
       color: theme.colors.onSurfaceVariant,
       marginTop: 12,
+      alignSelf: "stretch",
+      textAlign: "center",
     },
 
     retryButton: {
@@ -417,8 +429,37 @@ export const createChatStyles = (theme) =>
     chatAttachmentMediaBox: {
       position: "relative",
       borderRadius: 10,
+      borderWidth: 1,
+      borderColor: theme.colors.outlineVariant,
       overflow: "hidden",
       backgroundColor: "#000000",
+    },
+
+    mediaMessageBubble: {
+      paddingHorizontal: 0,
+      paddingTop: 0,
+      paddingBottom: 0,
+      backgroundColor: "transparent",
+    },
+
+    lastMediaAttachment: {
+      marginBottom: 0,
+    },
+
+    mediaTimestamp: {
+      position: "absolute",
+      right: 4,
+      bottom: 4,
+      marginLeft: 0,
+      paddingHorizontal: 5,
+      borderRadius: 6,
+      backgroundColor: "rgba(0, 0, 0, 0.65)",
+      pointerEvents: "none",
+    },
+
+    mediaTimestampText: {
+      color: "#FFFFFF",
+      opacity: 1,
     },
 
     chatAttachmentImageDynamic: {

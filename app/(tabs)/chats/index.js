@@ -48,6 +48,7 @@ export default function ChatIndex() {
   const isFetchingRef = useRef(false);
   const isFirstSearchMountRef = useRef(true);
 
+  // loads a page of conversations for the chat list
   const fetchChatsPage = useCallback(
     async ({ reset = false, query = "" } = {}) => {
       if (isFetchingRef.current && !reset) return;
@@ -80,7 +81,9 @@ export default function ChatIndex() {
         }
 
         const user = session.user;
-        setCurrentUserId(user?.userId ?? user?.USER_ID ?? user?.user_id ?? user?.id ?? null);
+        setCurrentUserId(
+          user?.userId ?? user?.USER_ID ?? user?.user_id ?? user?.id ?? null,
+        );
 
         const currentOffset = reset ? 0 : offsetRef.current;
         const params = new URLSearchParams({
@@ -233,7 +236,9 @@ export default function ChatIndex() {
     [colors],
   );
 
-  const renderItem = ({ item }) => <ChatRow chat={item} currentUserId={currentUserId} />;
+  const renderItem = ({ item }) => (
+    <ChatRow chat={item} currentUserId={currentUserId} />
+  );
 
   const renderEmpty = () => {
     if (loading) return null;

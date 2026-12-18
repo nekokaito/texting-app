@@ -4,9 +4,7 @@ async function parseResponse(response) {
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(
-      data.message || data.error || "Request failed.",
-    );
+    throw new Error(data.message || data.error || "Request failed.");
   }
 
   return data;
@@ -39,6 +37,7 @@ export async function fetchChats(token) {
   return parseResponse(response);
 }
 
+// sends text or attachment details to the message endpoint
 export async function createMessage({
   token,
   chatId,

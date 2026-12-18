@@ -9,7 +9,8 @@
 - Do what was asked; handle edge cases and invalid input explicitly.
 - Validate external input. Don't log secrets.
 - Descriptive names, short single-purpose functions, shallow nesting.
-- Prefer simple, obvious solutions. Comment why, not what.
+- Prefer simple, obvious solutions.
+- When adding or changing code, place one short, lowercase comment directly above important sections that need context. Use plain language to explain their purpose or why they work that way. Skip obvious code and repeated explanations.
 - Fail loudly with useful errors. Never swallow errors silently.
 - Release resources (connections, handles) when done.
 - Cache only for a real hot path shown by profiling or the task. Don't trade clarity for speculative gains.
@@ -18,6 +19,7 @@
 ## Consistency and scope
 
 - Follow the existing style, naming, patterns, and linter/formatter config.
+- Use Prettier with the project's default settings to format frontend code. Run `npm run format` to apply formatting and `npm run format:check` to verify it.
 - Smallest correct change. Don't refactor, rename, or reformat unrelated code.
 - Extract or deduplicate logic only in code you're already touching. Shared code goes in a module.
 - No new dependencies unless clearly needed.
@@ -67,7 +69,9 @@
 - Don't commit secrets or touch `.env` contents.
 
 ## Needs you
+
 When you are blocked, waiting on a decision, or need me to do something, end your reply with a line starting "Needs you:".
+
 - Write the question itself, never just the fact that one exists. Not "there is a decision to make about caching" but "Cache for 5 minutes or 1 hour?"
 - Give the options and which one you would pick, so I can answer in one short line.
 - If a helper or subagent hands you a question, pass the question through in full.

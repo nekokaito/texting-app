@@ -24,6 +24,7 @@ import GroupAcademicSection from "../../../../components/chat-info/GroupAcademic
 import GroupMembersSection from "../../../../components/chat-info/GroupMembersSection";
 import { useChatInfo } from "../../../../hooks/useChatInfo";
 
+// brings together chat settings and group details
 export default function ChatInfoPage() {
   const { id: rawId } = useLocalSearchParams();
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
@@ -35,6 +36,7 @@ export default function ChatInfoPage() {
     loading,
     chat,
     user,
+    isOnline,
     members,
     userRole,
     error,
@@ -74,6 +76,7 @@ export default function ChatInfoPage() {
           options={{
             title: "Info",
             headerBackTitleVisible: false,
+            headerShadowVisible: false,
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.onBackground,
           }}
@@ -106,6 +109,7 @@ export default function ChatInfoPage() {
           options={{
             title: "Info",
             headerBackTitleVisible: false,
+            headerShadowVisible: false,
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.onBackground,
           }}
@@ -155,19 +159,13 @@ export default function ChatInfoPage() {
 
   const username = isGroup ? null : user?.username || chat.OTHER_USERNAME;
   const phoneNumber = isGroup ? null : user?.phoneNumber || null;
-  const isOnline = isGroup
-    ? false
-    : user?.isOnline !== undefined
-      ? user.isOnline
-      : chat.OTHER_IS_ONLINE;
-
   const wallpaperSubtitle = savingWallpaper
     ? "Updating wallpaper..."
     : wallpaper?.type === "image"
       ? "Custom Photo"
       : wallpaper?.type === "color"
         ? wallpaper.label || "Custom Color"
-        : "Default Pattern";
+        : "Default";
 
   return (
     <>
@@ -175,6 +173,7 @@ export default function ChatInfoPage() {
         options={{
           title: isGroup ? "Group Info" : "Info",
           headerBackTitleVisible: false,
+          headerShadowVisible: false,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onBackground,
         }}
@@ -220,9 +219,7 @@ export default function ChatInfoPage() {
         {isGroup && <GroupMembersSection chatId={id} members={members} />}
 
         {/* MEDIA, LINKS AND DOCS */}
-        <Text
-          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-        >
+        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
           Media, Links and Docs
         </Text>
         <Surface
@@ -253,9 +250,7 @@ export default function ChatInfoPage() {
         </Surface>
 
         {/* CHAT OPTIONS */}
-        <Text
-          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-        >
+        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
           Chat Settings
         </Text>
         <Surface
@@ -359,9 +354,7 @@ export default function ChatInfoPage() {
         </Surface>
 
         {/* PRIVACY */}
-        <Text
-          style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}
-        >
+        <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
           Privacy and Security
         </Text>
         <Surface
@@ -420,7 +413,11 @@ export default function ChatInfoPage() {
                     "This will later create a BLOCKED_USER record.",
                     [
                       { text: "Cancel", style: "cancel" },
-                      { text: "Block", style: "destructive", onPress: () => {} },
+                      {
+                        text: "Block",
+                        style: "destructive",
+                        onPress: () => {},
+                      },
                     ],
                   )
                 }
@@ -499,7 +496,13 @@ export default function ChatInfoPage() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  contentContainer: { paddingBottom: 40 },
+  contentContainer: {
+    alignSelf: "center",
+    width: "94%",
+    maxWidth: 640,
+    paddingTop: 8,
+    paddingBottom: 40,
+  },
   loadingContainer: { flex: 1, alignItems: "center", justifyContent: "center" },
   loadingText: { marginTop: 12, fontSize: 15 },
   errorContainer: {
@@ -518,13 +521,19 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 8,
   },
-  card: { marginHorizontal: 0, paddingHorizontal: 16, borderRadius: 0 },
-  infoRow: { minHeight: 62, flexDirection: "row", alignItems: "center" },
+  card: { paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16 },
+  infoRow: {
+    minHeight: 64,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
   infoContent: { flex: 1, marginLeft: 15 },
   infoTitle: { fontSize: 16 },
   infoValue: { fontSize: 13, marginTop: 3 },
   actionRow: {
     minHeight: 56,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 15,

@@ -31,6 +31,7 @@ export function registerPlaybackStopper(id, stopFn) {
   };
 }
 
+// stops other media before starting a new player
 export function stopAllMediaPlayback(exceptId = null) {
   for (const [id, stopFn] of playbackStoppers.entries()) {
     if (id !== exceptId) {
@@ -161,9 +162,7 @@ export default function VoiceMessagePlayer({
           <ActivityIndicator
             size="small"
             color={
-              isMine
-                ? theme.colors.onPrimary
-                : theme.colors.onPrimaryContainer
+              isMine ? theme.colors.onPrimary : theme.colors.onPrimaryContainer
             }
           />
         ) : (
@@ -171,9 +170,7 @@ export default function VoiceMessagePlayer({
             name={status.playing ? "pause" : "play"}
             size={19}
             color={
-              isMine
-                ? theme.colors.onPrimary
-                : theme.colors.onPrimaryContainer
+              isMine ? theme.colors.onPrimary : theme.colors.onPrimaryContainer
             }
             style={!status.playing ? { marginLeft: 2 } : undefined}
           />

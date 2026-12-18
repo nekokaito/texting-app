@@ -8,7 +8,7 @@ const loadedChats = new Set();
 const listenersByChat = new Map();
 
 export const PRESET_WALLPAPERS = [
-  { id: "default", type: "default", label: "Default Pattern" },
+  { id: "default", type: "default", label: "Default" },
   { id: "midnight", type: "color", color: "#0F172A", label: "Midnight" },
   { id: "obsidian", type: "color", color: "#12101C", label: "Deep Violet" },
   { id: "forest", type: "color", color: "#0F241D", label: "Dark Pine" },
@@ -88,7 +88,10 @@ async function persistChatWallpaperLocal(chatId, config) {
   try {
     await saveItem(storageKey, serialized);
   } catch (err) {
-    console.warn("[Wallpaper] Failed to persist local chat wallpaper:", err?.message);
+    console.warn(
+      "[Wallpaper] Failed to persist local chat wallpaper:",
+      err?.message,
+    );
   }
 }
 
@@ -117,6 +120,7 @@ export async function loadChatWallpaper(chatId) {
   return wallpapersByChat.get(key) || { type: "default" };
 }
 
+// updates the local wallpaper using the server's value
 export async function syncChatWallpaperFromServer(chatId, serverWallpaper) {
   const key = getChatKey(chatId);
   if (!key) return null;
@@ -146,10 +150,12 @@ async function getWallpaperToken(token) {
   if (token) return token;
   const rawSession = await getItem("user_session");
   const sessionToken = rawSession ? JSON.parse(rawSession)?.token : null;
-  if (!sessionToken) throw new Error("Sign in to change this chat's wallpaper.");
+  if (!sessionToken)
+    throw new Error("Sign in to change this chat's wallpaper.");
   return sessionToken;
 }
 
+// saves the wallpaper on the server before updating local state
 async function saveChatWallpaper(chatId, config, tokenOverride) {
   const token = await getWallpaperToken(tokenOverride);
   const response = await fetch(`${API_URL}/api/chats/${chatId}/wallpaper`, {
@@ -178,12 +184,15 @@ export async function setChatWallpaperImage(chatId, pickedAsset, token) {
   const authToken = await getWallpaperToken(token);
   let uri = pickedUri;
   if (!/^https?:\/\//i.test(uri)) {
-    const uploaded = await uploadAttachmentToCloudinary({
-      uri: pickedUri,
-      name: pickedAsset.fileName || "wallpaper.jpg",
-      mimeType: pickedAsset.mimeType || "image/jpeg",
-      kind: "image",
-    }, authToken);
+    const uploaded = await uploadAttachmentToCloudinary(
+      {
+        uri: pickedUri,
+        name: pickedAsset.fileName || "wallpaper.jpg",
+        mimeType: pickedAsset.mimeType || "image/jpeg",
+        kind: "image",
+      },
+      authToken,
+    );
     uri = uploaded?.fileUrl;
     if (!uri) throw new Error("Could not upload the chat wallpaper.");
   }
@@ -194,13 +203,18 @@ export async function setChatWallpaperImage(chatId, pickedAsset, token) {
 export async function setChatWallpaperPreset(chatId, preset, token) {
   const key = getChatKey(chatId);
   if (!key) return { type: "default" };
-  if (!preset || preset.type === "default") return resetChatWallpaper(key, token);
+  if (!preset || preset.type === "default")
+    return resetChatWallpaper(key, token);
 
-  return saveChatWallpaper(key, {
-    type: "color",
-    color: preset.color,
-    label: preset.label,
-  }, token);
+  return saveChatWallpaper(
+    key,
+    {
+      type: "color",
+      color: preset.color,
+      label: preset.label,
+    },
+    token,
+  );
 }
 
 export async function resetChatWallpaper(chatId, token) {

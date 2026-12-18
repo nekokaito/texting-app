@@ -51,9 +51,16 @@ function getPhoneVariants(phone) {
   return Array.from(variants);
 }
 
+// reads contacts from the phone for member selection
 async function readDeviceContacts() {
-  const { Contact, ContactField, ContactsSortOrder, getContactsAsync, Fields, SortTypes } =
-    ContactsModule;
+  const {
+    Contact,
+    ContactField,
+    ContactsSortOrder,
+    getContactsAsync,
+    Fields,
+    SortTypes,
+  } = ContactsModule;
 
   if (Contact && typeof Contact.getAllDetails === "function") {
     return await Contact.getAllDetails(
@@ -131,7 +138,9 @@ export default function AddMembersScreen() {
               if (!num) return;
 
               if (displayName && displayName !== "Unknown") {
-                getPhoneVariants(num).forEach((v) => phoneNameMap.set(v, displayName));
+                getPhoneVariants(num).forEach((v) =>
+                  phoneNameMap.set(v, displayName),
+                );
               }
 
               syncPayload.push({
@@ -160,12 +169,15 @@ export default function AddMembersScreen() {
       let existingMemberIds = new Set();
       if (chatId) {
         try {
-          const membersRes = await fetch(`${API_URL}/api/chats/${chatId}/members`, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
+          const membersRes = await fetch(
+            `${API_URL}/api/chats/${chatId}/members`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
             },
-          });
+          );
           const membersData = await membersRes.json();
           if (membersRes.ok) {
             const memberList = membersData?.members || membersData || [];
@@ -210,7 +222,9 @@ export default function AddMembersScreen() {
         seenIds.add(uId);
 
         let deviceSavedName = null;
-        for (const v of getPhoneVariants(item.PHONE_NUMBER || item.phoneNumber)) {
+        for (const v of getPhoneVariants(
+          item.PHONE_NUMBER || item.phoneNumber,
+        )) {
           if (phoneNameMap.has(v)) {
             deviceSavedName = phoneNameMap.get(v);
             break;
@@ -361,10 +375,7 @@ export default function AddMembersScreen() {
               color={colors.onSurfaceVariant}
             />
             <Text
-              style={[
-                styles.emptyText,
-                { color: colors.onSurfaceVariant },
-              ]}
+              style={[styles.emptyText, { color: colors.onSurfaceVariant }]}
             >
               No saved contacts available to add.
             </Text>
@@ -443,10 +454,7 @@ export default function AddMembersScreen() {
 
                     <View style={styles.userInfo}>
                       <Text
-                        style={[
-                          styles.userName,
-                          { color: colors.onSurface },
-                        ]}
+                        style={[styles.userName, { color: colors.onSurface }]}
                       >
                         {fullName}
                       </Text>
@@ -466,9 +474,15 @@ export default function AddMembersScreen() {
 
                     <View style={{ width: 44, alignItems: "center" }}>
                       <AppIcon
-                        name={isSelected ? "checkbox-marked" : "checkbox-blank-outline"}
+                        name={
+                          isSelected
+                            ? "checkbox-marked"
+                            : "checkbox-blank-outline"
+                        }
                         size={24}
-                        color={isSelected ? colors.primary : colors.onSurfaceVariant}
+                        color={
+                          isSelected ? colors.primary : colors.onSurfaceVariant
+                        }
                       />
                     </View>
                   </Pressable>
@@ -479,10 +493,7 @@ export default function AddMembersScreen() {
 
             <Surface
               elevation={2}
-              style={[
-                styles.bottomBar,
-                { backgroundColor: colors.surface },
-              ]}
+              style={[styles.bottomBar, { backgroundColor: colors.surface }]}
             >
               <Button
                 mode="contained"
@@ -491,7 +502,10 @@ export default function AddMembersScreen() {
                 disabled={submitting || selectedUserIds.length === 0}
                 style={styles.addButton}
               >
-                Add {selectedUserIds.length > 0 ? `(${selectedUserIds.length})` : ""}
+                Add{" "}
+                {selectedUserIds.length > 0
+                  ? `(${selectedUserIds.length})`
+                  : ""}
               </Button>
             </Surface>
           </>

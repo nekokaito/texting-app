@@ -19,9 +19,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { useTheme } from "react-native-paper";
+import { Menu, Portal, useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import ChatWallpaperModal from "../../../components/chat-info/ChatWallpaperModal";
 import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
@@ -29,6 +30,7 @@ import MediaViewerModal from "../../../components/chat/MediaViewerModal";
 import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
+import { useChatActions } from "../../../hooks/useChatActions";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
@@ -36,12 +38,11 @@ import { getCachedChats } from "../../../services/chatCacheService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
-  getChatWallpaper,
   loadChatWallpaper,
-  onChatWallpaperChange,
   syncChatWallpaperFromServer,
 } from "../../../services/wallpaperService";
 import { createChatStyles } from "../../../styles/chatStyles";
+import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 
 const keyExtractor = (item, index) => String(item.message_id ?? index);
 
@@ -64,14 +65,22 @@ export default function ChatPage() {
   const isNearBottomRef = useRef(true);
   const isScreenFocusedRef = useRef(true);
 
-  const [wallpaper, setWallpaper] = useState(() => getChatWallpaper(chatId));
+  const {
+    isChatMuted,
+    fetchMuteStatus,
+    applyMute,
+    wallpaper,
+    setWallpaper,
+    wallpaperModalVisible,
+    setWallpaperModalVisible,
+    savingWallpaper,
+    handlePickWallpaperPhoto,
+    handleSelectWallpaperPreset,
+    handleResetWallpaper,
+  } = useChatActions(chatId);
+  const [chatMenuVisible, setChatMenuVisible] = useState(false);
+  const [muteStatusLoading, setMuteStatusLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
-
-  useEffect(() => {
-    setWallpaper(getChatWallpaper(chatId));
-    loadChatWallpaper(chatId).then(setWallpaper);
-    return onChatWallpaperChange(chatId, setWallpaper);
-  }, [chatId]);
 
   const cachedHeaderChat = useMemo(
     () =>
@@ -159,6 +168,7 @@ export default function ChatPage() {
     [messages],
   );
 
+  // loads notices and assignments for the pinned area
   const loadPinnedAnnouncements = useCallback(async () => {
     if (!chatId || !token) return;
 
@@ -243,6 +253,7 @@ export default function ChatPage() {
     };
   }, [chatInfo, messages, currentUserId, chatId]);
 
+  // restores the last saved position in the message list
   const applySavedScrollOffset = useCallback(() => {
     const savedOffset = scrollOffsetRef.current;
     if (savedOffset <= 0) return;
@@ -321,6 +332,7 @@ export default function ChatPage() {
     ]),
   );
 
+  // reports a seen message to the server
   const markMessageAsSeen = useCallback(
     (message) => {
       if (!message?.message_id || !chatId || !currentUserId) return;
@@ -450,7 +462,9 @@ export default function ChatPage() {
         return;
       }
       if ("wallpaper" in payload) {
-        syncChatWallpaperFromServer(chatId, payload.wallpaper).then(setWallpaper);
+        syncChatWallpaperFromServer(chatId, payload.wallpaper).then(
+          setWallpaper,
+        );
       }
     };
 
@@ -655,7 +669,9 @@ export default function ChatPage() {
 
       const online = status === "ONLINE";
       setOtherUserOnline(online);
-      setOtherUserLastSeen(online ? null : formatLastSeen(statusUpdate?.lastSeen));
+      setOtherUserLastSeen(
+        online ? null : formatLastSeen(statusUpdate?.lastSeen),
+      );
     };
 
     socket.on("user_status", handleUserStatus);
@@ -790,24 +806,30 @@ export default function ChatPage() {
   const renderMessageItem = useCallback(
     ({ item, index }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {
-        return <Text style={styles.chatActivityNotice}>{item.content}</Text>;
+        return (
+          <View style={styles.chatActivityNotice}>
+            <Text style={styles.chatActivityNoticeText}>{item.content}</Text>
+          </View>
+        );
       }
 
-      return <MessageBubble
-        message={item}
-        replyPreview={
-          item.reply_to
-            ? messageByIdMap.get(String(item.reply_to)) || null
-            : null
-        }
-        currentUserId={currentUserId}
-        theme={theme}
-        styles={styles}
-        onLongPress={handleMessageLongPress}
-        onOpenMedia={handleOpenMedia}
-        onOpenAnnouncement={handleOpenAnnouncement}
-        isLastMessage={index === 0}
-      />;
+      return (
+        <MessageBubble
+          message={item}
+          replyPreview={
+            item.reply_to
+              ? messageByIdMap.get(String(item.reply_to)) || null
+              : null
+          }
+          currentUserId={currentUserId}
+          theme={theme}
+          styles={styles}
+          onLongPress={handleMessageLongPress}
+          onOpenMedia={handleOpenMedia}
+          onOpenAnnouncement={handleOpenAnnouncement}
+          isLastMessage={index === 0}
+        />
+      );
     },
     [
       messageByIdMap,
@@ -842,26 +864,75 @@ export default function ChatPage() {
           />
         ),
         headerRight: () => (
-          <Pressable
-            onPress={() => {
-              prepareForNavigation();
-              router.push(`/chats/info/${chatId}`);
-            }}
-            hitSlop={10}
-            style={{ padding: 5, marginRight: 6 }}
+          <Menu
+            visible={chatMenuVisible}
+            onDismiss={() => setChatMenuVisible(false)}
+            anchor={
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Chat options"
+                accessibilityState={{ expanded: chatMenuVisible }}
+                onPress={async () => {
+                  setChatMenuVisible(true);
+                  setMuteStatusLoading(true);
+                  try {
+                    await fetchMuteStatus(token);
+                  } finally {
+                    setMuteStatusLoading(false);
+                  }
+                }}
+                hitSlop={10}
+                style={{ padding: 5, marginRight: 6 }}
+              >
+                <AppIcon
+                  name="ellipsis-horizontal"
+                  size={30}
+                  color={theme.colors.primary}
+                />
+              </Pressable>
+            }
           >
-            <AppIcon
-              name="information-circle-outline"
-              size={30}
-              color={theme.colors.primary}
+            <Menu.Item
+              title={isChatMuted ? "Unmute" : "Mute"}
+              leadingIcon="bell-outline"
+              disabled={!token || muteStatusLoading}
+              onPress={() => {
+                setChatMenuVisible(false);
+                applyMute(isChatMuted ? "unmute" : "off");
+              }}
             />
-          </Pressable>
+            <Menu.Item
+              title="Change wallpaper"
+              leadingIcon="image-outline"
+              disabled={
+                !token || loading || (displayError && messages.length === 0)
+              }
+              onPress={() => {
+                setChatMenuVisible(false);
+                setWallpaperModalVisible(true);
+              }}
+            />
+            <Menu.Item
+              title="Delete chat"
+              leadingIcon="trash-outline"
+              disabled
+            />
+            <Menu.Item
+              title="View info"
+              leadingIcon="information-circle-outline"
+              onPress={() => {
+                setChatMenuVisible(false);
+                prepareForNavigation();
+                router.push(`/chats/info/${chatId}`);
+              }}
+            />
+          </Menu>
         ),
       }}
     />
   );
 
-  if (loading) {
+  if (loading && !sessionError) {
     return (
       <View style={styles.errorContainer}>
         {screenHeader}
@@ -881,9 +952,11 @@ export default function ChatPage() {
           color={theme.colors.onSurfaceVariant}
         />
         <Text style={styles.errorText}>{displayError}</Text>
-        <Pressable style={styles.retryButton} onPress={handleRetry}>
-          <Text style={styles.retryButtonText}>Try again</Text>
-        </Pressable>
+        {!sessionError && (
+          <Pressable style={styles.retryButton} onPress={handleRetry}>
+            <Text style={styles.retryButtonText}>Try again</Text>
+          </Pressable>
+        )}
       </View>
     );
   }
@@ -892,7 +965,15 @@ export default function ChatPage() {
     <View style={styles.container}>
       {screenHeader}
 
-      <View style={[styles.chatBackground, { paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.chatBackground,
+          {
+            backgroundColor: getDefaultWallpaperColor(theme.dark),
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         {wallpaper?.type === "image" && wallpaper?.uri ? (
           <Image
             source={{ uri: wallpaper.uri }}
@@ -921,24 +1002,6 @@ export default function ChatPage() {
             }}
             pointerEvents="none"
           />
-        ) : !theme.dark ? (
-          <Image
-            source={require("../../../assets/images/pattern.png")}
-            style={[
-              {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                width: "100%",
-                height: "100%",
-              },
-              styles.backgroundImage,
-            ]}
-            resizeMode="repeat"
-            pointerEvents="none"
-          />
         ) : null}
 
         <KeyboardAvoidingView
@@ -959,8 +1022,7 @@ export default function ChatPage() {
               {pinnedItems.length > 1 && (
                 <View style={pinnedStyles.indicatorColumn}>
                   {pinnedItems.map((pItem, idx) => {
-                    const isCurrent =
-                      idx === pinnedIndex % pinnedItems.length;
+                    const isCurrent = idx === pinnedIndex % pinnedItems.length;
                     return (
                       <View
                         key={pItem.key}
@@ -1207,7 +1269,9 @@ export default function ChatPage() {
             }
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+                <Text style={styles.emptyText}>
+                  No messages yet. Say hello!
+                </Text>
               </View>
             }
           />
@@ -1243,6 +1307,18 @@ export default function ChatPage() {
           />
         </KeyboardAvoidingView>
       </View>
+
+      <Portal>
+        <ChatWallpaperModal
+          visible={wallpaperModalVisible}
+          wallpaper={wallpaper}
+          savingWallpaper={savingWallpaper}
+          onClose={() => setWallpaperModalVisible(false)}
+          onPickPhoto={handlePickWallpaperPhoto}
+          onSelectPreset={handleSelectWallpaperPreset}
+          onReset={handleResetWallpaper}
+        />
+      </Portal>
 
       <MediaViewerModal
         visible={viewerVisible}

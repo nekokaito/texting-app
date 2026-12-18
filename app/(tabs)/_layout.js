@@ -1,5 +1,9 @@
 import { Tabs, usePathname } from "expo-router";
-import { PlatformPressable, useLinkBuilder, useLocale } from "expo-router/react-navigation";
+import {
+  PlatformPressable,
+  useLinkBuilder,
+  useLocale,
+} from "expo-router/react-navigation";
 import { MessageCircle, Settings, Users } from "lucide-react-native";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
@@ -22,6 +26,7 @@ const BAR_HEIGHT = 64;
 const BUBBLE_SIZE = 42;
 const BAR_GAP = 12;
 
+// renders the tab bar and handles tab presses
 function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
   const { colors, dark } = useTheme();
   const { buildHref } = useLinkBuilder();
@@ -32,10 +37,12 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
   const activeIndex = useSharedValue(index);
 
   useEffect(() => {
-    activeIndex.set(withTiming(index, {
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-    }));
+    activeIndex.set(
+      withTiming(index, {
+        duration: 260,
+        easing: Easing.out(Easing.cubic),
+      }),
+    );
   }, [activeIndex, index]);
 
   const bubbleStyle = useAnimatedStyle(() => {
@@ -61,7 +68,9 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
         style={[
           styles.tabBar,
           {
-            backgroundColor: dark ? "#4B472BD9" : `${colors.secondaryContainer}D9`,
+            backgroundColor: dark
+              ? "#4B472BD9"
+              : `${colors.secondaryContainer}D9`,
             borderColor: colors.outlineVariant,
           },
         ]}
@@ -72,7 +81,11 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
         >
           <Animated.View
             pointerEvents="none"
-            style={[styles.bubble, { backgroundColor: colors.primaryContainer }, bubbleStyle]}
+            style={[
+              styles.bubble,
+              { backgroundColor: colors.primaryContainer },
+              bubbleStyle,
+            ]}
           />
           {routes.map((route, routeIndex) => {
             const { options } = descriptors[route.key];
@@ -100,11 +113,17 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
                     navigateToTab(route.key);
                   }
                 }}
-                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
+                onLongPress={() =>
+                  emitter.emit({ type: "tabLongPress", target: route.key })
+                }
               >
                 <Icon
                   size={22}
-                  color={focused ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+                  color={
+                    focused
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant
+                  }
                 />
               </PlatformPressable>
             );
@@ -123,8 +142,9 @@ export default function TabsLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Tabs
-        tabBar={(props) => hideTabBar ? null : <BottomNavbar {...props} />}
+        tabBar={(props) => (hideTabBar ? null : <BottomNavbar {...props} />)}
         screenOptions={{
+          animation: "shift",
           sceneStyle: { backgroundColor: colors.background },
           headerStyle: { backgroundColor: colors.background },
           headerShadowVisible: false,

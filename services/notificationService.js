@@ -88,6 +88,7 @@ export async function setupNotificationCategories() {
   }
 }
 
+// registers this device to receive push notifications
 export async function registerForPushNotificationsAsync() {
   try {
     if (Platform.OS === "web" || !Device.isDevice) {
@@ -168,6 +169,7 @@ export async function registerForPushNotificationsAsync() {
   }
 }
 
+// handles opening a chat, replying, or muting from a notification
 export async function handleNotificationResponse(response, router) {
   if (Platform.OS === "web") return;
 
@@ -176,8 +178,7 @@ export async function handleNotificationResponse(response, router) {
     const data = response?.notification?.request?.content?.data || {};
     const chatId = data?.chatId;
     const assignmentId = data?.assignmentId;
-    const notificationIdentifier =
-      response?.notification?.request?.identifier;
+    const notificationIdentifier = response?.notification?.request?.identifier;
 
     const storedSession = await getItem("user_session");
     const token = storedSession ? JSON.parse(storedSession)?.token : null;

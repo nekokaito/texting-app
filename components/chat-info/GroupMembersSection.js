@@ -24,11 +24,7 @@ export default function GroupMembersSection({ chatId, members }) {
         style={[styles.card, { backgroundColor: colors.surface }]}
       >
         <Pressable style={styles.actionRow} onPress={handleAddMembers}>
-          <AppIcon
-            name="person-add-outline"
-            size={24}
-            color={colors.primary}
-          />
+          <AppIcon name="person-add-outline" size={24} color={colors.primary} />
           <Text
             style={[
               styles.actionText,
@@ -133,7 +129,7 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 0,
     paddingHorizontal: 16,
-    borderRadius: 0,
+    borderRadius: 16,
   },
   actionRow: {
     minHeight: 56,

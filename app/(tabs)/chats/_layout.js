@@ -41,7 +41,12 @@ export default function ChatsLayout() {
               {...props}
               onPress={props.onPress ?? router.back}
               backImage={({ tintColor }) => (
-                <AppIcon name="arrow-back" size={24} color={tintColor} direction={direction} />
+                <AppIcon
+                  name="arrow-back"
+                  size={24}
+                  color={tintColor}
+                  direction={direction}
+                />
               )}
             />
           ) : null,
@@ -81,11 +86,7 @@ export default function ChatsLayout() {
 
               <Link href="/contacts" asChild>
                 <TouchableOpacity>
-                  <AppIcon
-                    name="add-circle"
-                    color={colors.primary}
-                    size={28}
-                  />
+                  <AppIcon name="add-circle" color={colors.primary} size={28} />
                 </TouchableOpacity>
               </Link>
             </View>

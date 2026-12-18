@@ -45,9 +45,8 @@ function hashString(input) {
 function getSafeLocalDocFileName(originalUrl, fileName) {
   const cleanUrl = String(originalUrl || "").split("?")[0];
   const urlLeaf = cleanUrl.split("/").pop() || "";
-  const baseCandidate = (fileName && fileName !== "Attachment"
-    ? fileName
-    : urlLeaf || "document.pdf"
+  const baseCandidate = (
+    fileName && fileName !== "Attachment" ? fileName : urlLeaf || "document.pdf"
   ).replace(/[^a-zA-Z0-9._-]/g, "_");
 
   const prefix = hashString(cleanUrl || baseCandidate);
@@ -141,6 +140,7 @@ async function downloadDocumentToDevice(originalUrl, downloadUrl, fileName) {
 /**
  * Downloads the document to the device and opens it in the phone's native PDF viewer / app chooser.
  */
+// opens a shared document using the current platform
 export async function openDocumentInApp(url, fileName) {
   if (!url) return;
   const proxiedUrl = getProxyMediaUrl(url, fileName);

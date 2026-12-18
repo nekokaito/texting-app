@@ -41,6 +41,7 @@ export default function InAppNotificationBanner() {
     });
   }, [translateY]);
 
+  // displays a temporary notification while the app is open
   const showBanner = useCallback(
     (payload) => {
       if (AppState.currentState !== "active") return;
@@ -163,7 +164,8 @@ export default function InAppNotificationBanner() {
         style={[
           styles.card,
           {
-            backgroundColor: theme.colors.elevation?.level3 || theme.colors.surface,
+            backgroundColor:
+              theme.colors.elevation?.level3 || theme.colors.surface,
             borderColor: theme.colors.outlineVariant,
           },
         ]}

@@ -1,25 +1,18 @@
-import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
 
 import { API_URL } from "../constants/API";
-import {
-  getChatWallpaper,
-  loadChatWallpaper,
-  onChatWallpaperChange,
-  resetChatWallpaper,
-  setChatWallpaperImage,
-  setChatWallpaperPreset,
-  syncChatWallpaperFromServer,
-} from "../services/wallpaperService";
 import {
   handleSessionExpired,
   isTokenExpiredError,
 } from "../utils/authSession";
 import { getItem } from "../utils/storage";
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { syncChatWallpaperFromServer } from "../services/wallpaperService";
+import { subscribeToChatPresence } from "../services/chatPresence";
+import { getSocket } from "../services/socket";
+import { useChatActions } from "./useChatActions";
 
 export function useChatInfo(id) {
   const router = useRouter();
@@ -27,16 +20,25 @@ export function useChatInfo(id) {
   const [loading, setLoading] = useState(true);
   const [chat, setChat] = useState(null);
   const [user, setUser] = useState(null);
+  const [presence, setPresence] = useState(null);
   const [members, setMembers] = useState([]);
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
-  const [isChatMuted, setIsChatMuted] = useState(false);
   const [exitingGroup, setExitingGroup] = useState(false);
 
-  // Per-Chat Wallpaper State
-  const [wallpaper, setWallpaper] = useState(() => getChatWallpaper(id));
-  const [wallpaperModalVisible, setWallpaperModalVisible] = useState(false);
-  const [savingWallpaper, setSavingWallpaper] = useState(false);
+  const {
+    isChatMuted,
+    fetchMuteStatus,
+    handleMuteOptions,
+    wallpaper,
+    setWallpaper,
+    wallpaperModalVisible,
+    setWallpaperModalVisible,
+    savingWallpaper,
+    handlePickWallpaperPhoto,
+    handleSelectWallpaperPreset,
+    handleResetWallpaper,
+  } = useChatActions(id);
 
   // Notices & Assignments State
   const [notices, setNotices] = useState([]);
@@ -47,12 +49,6 @@ export function useChatInfo(id) {
     useState(false);
   const [currentSubmissions, setCurrentSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
-
-  useEffect(() => {
-    if (!id) return;
-    loadChatWallpaper(id).then(setWallpaper);
-    return onChatWallpaperChange(id, setWallpaper);
-  }, [id]);
 
   const fetchNotices = useCallback(
     async (tokenOverride) => {
@@ -92,25 +88,7 @@ export function useChatInfo(id) {
     [id],
   );
 
-  const fetchMuteStatus = useCallback(
-    async (tokenOverride) => {
-      try {
-        const storedSession = await getItem("user_session");
-        const token = tokenOverride || JSON.parse(storedSession)?.token;
-        const res = await fetch(`${API_URL}/api/notifications/mute/${id}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setIsChatMuted(Boolean(data.isMuted));
-        }
-      } catch (err) {
-        console.error("Fetch mute status error:", err);
-      }
-    },
-    [id],
-  );
-
+  // loads conversation details and group membership
   const loadChatInfo = useCallback(async () => {
     if (!id) {
       setError("Chat ID is missing.");
@@ -137,13 +115,16 @@ export function useChatInfo(id) {
         return;
       }
 
-      const chatsResponse = await fetch(`${API_URL}/api/chats?limit=50&offset=0`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
+      const chatsResponse = await fetch(
+        `${API_URL}/api/chats?limit=50&offset=0`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
         },
-      });
+      );
 
       const chatsData = await chatsResponse.json().catch(() => ({}));
 
@@ -166,7 +147,9 @@ export function useChatInfo(id) {
 
       setChat(currentChat);
       if (currentChat.WALLPAPER) {
-        syncChatWallpaperFromServer(id, currentChat.WALLPAPER).then(setWallpaper);
+        syncChatWallpaperFromServer(id, currentChat.WALLPAPER).then(
+          setWallpaper,
+        );
       }
 
       const chatType = currentChat.CHAT_TYPE || "DIRECT";
@@ -194,7 +177,9 @@ export function useChatInfo(id) {
         const userData = await userResponse.json();
 
         if (!userResponse.ok || !userData?.user) {
-          throw new Error(userData?.error || "Failed to load user information.");
+          throw new Error(
+            userData?.error || "Failed to load user information.",
+          );
         }
 
         setUser(userData.user);
@@ -229,7 +214,14 @@ export function useChatInfo(id) {
     } finally {
       setLoading(false);
     }
-  }, [id, router, fetchMuteStatus, fetchNotices, fetchAssignments]);
+  }, [
+    id,
+    router,
+    fetchMuteStatus,
+    fetchNotices,
+    fetchAssignments,
+    setWallpaper,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -237,118 +229,20 @@ export function useChatInfo(id) {
     }, [loadChatInfo]),
   );
 
-  const handlePickWallpaperPhoto = async () => {
-    try {
-      setWallpaperModalVisible(false);
-      await wait(250);
+  const otherUserId = chat?.CHAT_TYPE !== "GROUP" ? chat?.OTHER_USER_ID : null;
+  useFocusEffect(
+    useCallback(() => {
+      setPresence(null);
+      const socket = getSocket();
+      if (!socket || !otherUserId) return;
 
-      if (Platform.OS !== "web") {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert(
-            "Permission Required",
-            "Please allow photo library access to choose a wallpaper.",
-          );
-          return;
-        }
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions?.Images ?? ["images"],
-        allowsEditing: true,
-        quality: 0.9,
+      return subscribeToChatPresence(socket, otherUserId, (online) => {
+        setPresence({ userId: otherUserId, online });
       });
+    }, [otherUserId]),
+  );
 
-      if (result.canceled || !result.assets?.[0]?.uri) return;
-
-      setSavingWallpaper(true);
-      const updated = await setChatWallpaperImage(id, result.assets[0]);
-      setWallpaper(updated);
-    } catch (err) {
-      Alert.alert("Wallpaper Error", err.message || "Could not set wallpaper.");
-    } finally {
-      setSavingWallpaper(false);
-    }
-  };
-
-  const handleSelectWallpaperPreset = async (preset) => {
-    try {
-      setSavingWallpaper(true);
-      const updated = await setChatWallpaperPreset(id, preset);
-      setWallpaper(updated);
-      setWallpaperModalVisible(false);
-    } catch (err) {
-      Alert.alert("Wallpaper Error", err.message || "Could not set wallpaper.");
-    } finally {
-      setSavingWallpaper(false);
-    }
-  };
-
-  const handleResetWallpaper = async () => {
-    try {
-      setSavingWallpaper(true);
-      const updated = await resetChatWallpaper(id);
-      setWallpaper(updated);
-      setWallpaperModalVisible(false);
-    } catch (err) {
-      Alert.alert(
-        "Wallpaper Error",
-        err.message || "Could not reset wallpaper.",
-      );
-    } finally {
-      setSavingWallpaper(false);
-    }
-  };
-
-  const handleMuteOptions = () => {
-    const applyMute = async (muteOption) => {
-      try {
-        const storedSession = await getItem("user_session");
-        const token = JSON.parse(storedSession)?.token;
-        const res = await fetch(`${API_URL}/api/notifications/mute`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ chatId: Number(id), muteOption }),
-        });
-        if (res.ok) {
-          setIsChatMuted(muteOption !== "unmute");
-        } else {
-          const errData = await res.json().catch(() => ({}));
-          Alert.alert(
-            "Error",
-            errData.error || "Could not update mute settings.",
-          );
-        }
-      } catch {
-        Alert.alert("Error", "Could not update mute settings.");
-      }
-    };
-
-    if (isChatMuted) {
-      Alert.alert(
-        "Notifications Muted",
-        "Unmute notifications for this chat?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Unmute", onPress: () => applyMute("unmute") },
-        ],
-      );
-      return;
-    }
-
-    Alert.alert("Mute Notifications", "Choose mute duration:", [
-      { text: "15 Minutes", onPress: () => applyMute("15m") },
-      { text: "1 Hour", onPress: () => applyMute("1h") },
-      { text: "2 Hours", onPress: () => applyMute("2h") },
-      { text: "6 Hours", onPress: () => applyMute("6h") },
-      { text: "Until I turn it back on", onPress: () => applyMute("off") },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  };
-
+  // leaves the group and updates navigation
   const performExitGroup = async () => {
     if (!id || exitingGroup) return;
 
@@ -448,6 +342,11 @@ export function useChatInfo(id) {
     loading,
     chat,
     user,
+    isOnline:
+      Boolean(otherUserId) &&
+      (presence?.userId === otherUserId
+        ? presence.online
+        : chat.OTHER_IS_ONLINE === "Y" || chat.OTHER_IS_ONLINE === true),
     members,
     userRole,
     error,

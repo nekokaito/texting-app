@@ -6,7 +6,9 @@ async function ensureCameraPermission() {
   if (Platform.OS === "web") return;
   const permission = await ImagePicker.requestCameraPermissionsAsync();
   if (!permission.granted) {
-    throw new Error("Camera permission is required to capture photos or videos.");
+    throw new Error(
+      "Camera permission is required to capture photos or videos.",
+    );
   }
 }
 

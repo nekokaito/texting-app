@@ -23,6 +23,7 @@ import { uploadAttachmentToCloudinary } from "../../services/mediaService";
 import { openDocumentInApp } from "../../utils/mediaUtils";
 import { getItem } from "../../utils/storage";
 
+// shows group forms for notices, assignments, and submissions
 export default function AcademicModals({
   chatId,
   noticeModalVisible,

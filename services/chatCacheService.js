@@ -23,8 +23,7 @@ const PRELOAD_MESSAGES_LIMIT = 25;
 
 const VIDEO_EXT_REGEX =
   /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|wmv|flv|mpeg|mpg|ts|hevc)(\?|$)/i;
-const IMAGE_EXT_REGEX =
-  /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
+const IMAGE_EXT_REGEX = /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 
 // Instant 0ms synchronous in-memory caches
 let cachedChatList = [];
@@ -107,6 +106,7 @@ async function getSessionToken() {
   }
 }
 
+// restores saved chat data into memory at startup
 export async function hydrateChatCache() {
   if (hydratedOnce && cachedChatList.length > 0) return;
   try {
@@ -158,7 +158,9 @@ async function persistChatCache() {
     }
 
     const aspectRatios = {};
-    const ratioEntries = Array.from(sharedAspectRatioCache.entries()).slice(-300);
+    const ratioEntries = Array.from(sharedAspectRatioCache.entries()).slice(
+      -300,
+    );
     for (const [k, v] of ratioEntries) {
       aspectRatios[k] = v;
     }
@@ -250,6 +252,7 @@ export function extractMediaDescriptors(messages = []) {
   return items;
 }
 
+// warms media previews so they can display sooner
 export async function primeMediaCache({
   rawUrl,
   fileName = "media",
@@ -273,9 +276,7 @@ export async function primeMediaCache({
     sharedAspectRatioCache.set(rawCanonical, ratio);
   }
 
-  const sourceUrl = isVideo
-    ? getVideoThumbnailUrl(canonicalUrl)
-    : canonicalUrl;
+  const sourceUrl = isVideo ? getVideoThumbnailUrl(canonicalUrl) : canonicalUrl;
   const displayUri = String(getProxyMediaUrl(sourceUrl, fileName));
 
   const tasks = [];
@@ -374,6 +375,7 @@ export function getCachedRawMessages(chatId) {
   return cachedMessagesByChat.get(Number(chatId)) || null;
 }
 
+// combines incoming messages with the cached conversation
 export function mergeRawChatMessages(chatId, incomingMessages = [], meta = {}) {
   const id = Number(chatId);
   const existingEntry = cachedMessagesByChat.get(id);
@@ -411,6 +413,7 @@ export function mergeRawChatMessages(chatId, incomingMessages = [], meta = {}) {
   return updated;
 }
 
+// preloads recent conversations and their media
 export async function preloadTopChatsAndMedia(force = false) {
   const token = await getSessionToken();
   if (!token) {
@@ -535,7 +538,9 @@ export function clearChatCache() {
   activeSessionKey = null;
   hydratedOnce = false;
   if (DISK_CACHE_PATH && FileSystem?.deleteAsync) {
-    FileSystem.deleteAsync(DISK_CACHE_PATH, { idempotent: true }).catch(() => {});
+    FileSystem.deleteAsync(DISK_CACHE_PATH, { idempotent: true }).catch(
+      () => {},
+    );
   }
   if (Platform.OS === "web" && typeof window !== "undefined") {
     window.localStorage?.removeItem(`chat_cache_${CACHE_VERSION}`);

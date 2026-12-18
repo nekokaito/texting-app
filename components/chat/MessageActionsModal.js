@@ -55,6 +55,7 @@ function getChatTitle(chat) {
   );
 }
 
+// shows available actions for the selected message
 export default function MessageActionsModal({
   visible,
   message,
@@ -186,10 +187,7 @@ export default function MessageActionsModal({
       animationType="fade"
       onRequestClose={() => !isBusy && onClose?.()}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={() => !isBusy && onClose?.()}
-      >
+      <Pressable style={styles.backdrop} onPress={() => !isBusy && onClose?.()}>
         <Pressable
           style={[
             styles.sheet,
@@ -460,11 +458,7 @@ export default function MessageActionsModal({
                 style={styles.actionRow}
                 onPress={() => setDeleteConfirmMode(true)}
               >
-                <AppIcon
-                  name="trash-outline"
-                  size={22}
-                  color={colors.error}
-                />
+                <AppIcon name="trash-outline" size={22} color={colors.error} />
                 <Text style={[styles.actionLabel, { color: colors.error }]}>
                   Delete
                 </Text>
@@ -605,9 +599,7 @@ export default function MessageActionsModal({
 
                         <AppIcon
                           name={
-                            isSelected
-                              ? "checkmark-circle"
-                              : "ellipse-outline"
+                            isSelected ? "checkmark-circle" : "ellipse-outline"
                           }
                           size={24}
                           color={

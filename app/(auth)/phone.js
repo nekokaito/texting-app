@@ -46,6 +46,7 @@ const PhoneNumberScreen = () => {
     router.replace("/welcome");
   };
 
+  // validates the phone number before continuing
   const handleNext = async () => {
     if (!isValid || loading) return;
 
@@ -54,25 +55,20 @@ const PhoneNumberScreen = () => {
     try {
       const cleanPhoneNumber = phoneNumber.replace(/\s/g, "");
 
-      const checkResponse = await fetch(
-        `${API_URL}/api/auth/check-phone`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            phoneNumber: cleanPhoneNumber,
-          }),
-        }
-      );
+      const checkResponse = await fetch(`${API_URL}/api/auth/check-phone`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          phoneNumber: cleanPhoneNumber,
+        }),
+      });
 
       const checkData = await checkResponse.json();
 
       if (!checkResponse.ok) {
-        throw new Error(
-          checkData.message || "Unable to check phone number"
-        );
+        throw new Error(checkData.message || "Unable to check phone number");
       }
 
       if (checkData.exists === true) {
@@ -95,10 +91,7 @@ const PhoneNumberScreen = () => {
     } catch (error) {
       console.log("Phone check error:", error);
 
-      Alert.alert(
-        "Unable to continue",
-        error.message || "Please try again."
-      );
+      Alert.alert("Unable to continue", error.message || "Please try again.");
     } finally {
       setLoading(false);
     }
@@ -121,11 +114,7 @@ const PhoneNumberScreen = () => {
             disabled={loading}
             activeOpacity={0.7}
           >
-            <AppIcon
-              name="arrow-back"
-              size={26}
-              color={colors.primary}
-            />
+            <AppIcon name="arrow-back" size={26} color={colors.primary} />
           </TouchableOpacity>
 
           <Text
@@ -150,8 +139,7 @@ const PhoneNumberScreen = () => {
             },
           ]}
         >
-          Please enter your phone number. We will use it to verify your
-          account.
+          Please enter your phone number. We will use it to verify your account.
         </Text>
 
         <View
@@ -235,8 +223,8 @@ const PhoneNumberScreen = () => {
             },
           ]}
         >
-          Make sure you enter a phone number that you can receive SMS
-          messages on.
+          Make sure you enter a phone number that you can receive SMS messages
+          on.
         </Text>
 
         <View style={styles.bottom}>
@@ -281,25 +269,18 @@ const PhoneNumberScreen = () => {
               styles.button,
               {
                 backgroundColor:
-                  isValid && !loading
-                    ? colors.primary
-                    : colors.surfaceVariant,
+                  isValid && !loading ? colors.primary : colors.surfaceVariant,
               },
             ]}
           >
             {loading ? (
-              <ActivityIndicator
-                size="small"
-                color={colors.onPrimary}
-              />
+              <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
               <Text
                 style={[
                   styles.buttonText,
                   {
-                    color: isValid
-                      ? colors.onPrimary
-                      : colors.onSurfaceVariant,
+                    color: isValid ? colors.onPrimary : colors.onSurfaceVariant,
                   },
                 ]}
               >
@@ -428,4 +409,3 @@ const styles = StyleSheet.create({
 });
 
 export default PhoneNumberScreen;
-

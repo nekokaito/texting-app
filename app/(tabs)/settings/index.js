@@ -1,8 +1,10 @@
-import { useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
   RefreshControl,
   ScrollView,
@@ -32,6 +34,8 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [ringProgress] = useState(() => new Animated.Value(0));
+  const showAvatar = !loading && Boolean(profile);
 
   // Fetch the authenticated user's profile
   const fetchProfile = useCallback(async () => {
@@ -91,9 +95,29 @@ export default function SettingsPage() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchProfile();
-  }, [fetchProfile]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchProfile();
+    }, [fetchProfile]),
+  );
+
+  // wait for the avatar to appear, then replay the ring on each visit
+  useFocusEffect(
+    useCallback(() => {
+      if (!showAvatar) return;
+
+      ringProgress.setValue(0);
+      const animation = Animated.timing(ringProgress, {
+        toValue: 1,
+        duration: 2400,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: true,
+        isInteraction: false,
+      });
+      animation.start();
+      return () => animation.stop();
+    }, [ringProgress, showAvatar]),
+  );
 
   // Refresh profile
   const handleRefresh = () => {
@@ -101,7 +125,7 @@ export default function SettingsPage() {
     fetchProfile();
   };
 
-  // Logout
+  // ends the session and returns to sign-in
   const handleLogout = async () => {
     try {
       await removeItem("user_session");
@@ -135,6 +159,7 @@ export default function SettingsPage() {
     {
       name: "Privacy",
       icon: "lock-outline",
+      route: "/settings/privacy",
     },
     {
       name: "Chats",
@@ -170,11 +195,13 @@ export default function SettingsPage() {
         fontSize: 17,
         color: colors.onSurface,
       }}
-      onPress={() => {
-        // Add navigation for each setting when its screen is ready
-      }}
+      onPress={item.route ? () => router.push(item.route) : undefined}
       left={() => (
-        <List.Icon icon={item.icon} color={colors.primary} style={styles.settingIcon} />
+        <List.Icon
+          icon={item.icon}
+          color={colors.primary}
+          style={styles.settingIcon}
+        />
       )}
       right={() => (
         <List.Icon icon="chevron-right" color={colors.onSurfaceVariant} />
@@ -237,9 +264,9 @@ export default function SettingsPage() {
           {/* Profile Section */}
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => {
-              // Navigate to the profile screen when available
-            }}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile"
+            onPress={() => router.push("/settings/profile")}
             style={[
               styles.profileContainer,
               {
@@ -264,29 +291,66 @@ export default function SettingsPage() {
               </View>
             ) : profile ? (
               <View style={styles.profileContent}>
-                {profile.profilePicture ? (
-                  <Image
-                    source={{
-                      uri: profile.profilePicture,
-                    }}
-                    style={styles.profileImage}
-                  />
-                ) : (
-                  <View
+                <View style={styles.avatarFrame}>
+                  <Animated.View
+                    pointerEvents="none"
                     style={[
-                      styles.profilePlaceholder,
+                      styles.avatarRing,
                       {
-                        backgroundColor: colors.surfaceVariant,
+                        borderColor: colors.primary,
+                        opacity: ringProgress.interpolate({
+                          inputRange: [0, 0.65, 1],
+                          outputRange: [0.2, 0.2, 1],
+                        }),
                       },
                     ]}
-                  >
-                    <List.Icon
-                      icon="account-outline"
-                      color={colors.onSurfaceVariant}
-                      style={styles.profilePlaceholderIcon}
+                  />
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.avatarRing,
+                      {
+                        borderTopColor: colors.primary,
+                        borderRightColor: colors.primary,
+                        opacity: ringProgress.interpolate({
+                          inputRange: [0, 0.65, 1],
+                          outputRange: [1, 1, 0],
+                        }),
+                        transform: [
+                          {
+                            rotate: ringProgress.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: ["0deg", "360deg"],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  {profile.profilePicture ? (
+                    <Image
+                      source={{
+                        uri: profile.profilePicture,
+                      }}
+                      style={styles.profileImage}
                     />
-                  </View>
-                )}
+                  ) : (
+                    <View
+                      style={[
+                        styles.profilePlaceholder,
+                        {
+                          backgroundColor: colors.surfaceVariant,
+                        },
+                      ]}
+                    >
+                      <List.Icon
+                        icon="account-outline"
+                        color={colors.onSurfaceVariant}
+                        style={styles.profilePlaceholderIcon}
+                      />
+                    </View>
+                  )}
+                </View>
 
                 <View style={styles.profileInfo}>
                   <Text
@@ -428,6 +492,20 @@ const styles = StyleSheet.create({
   profileContent: {
     flexDirection: "row",
     alignItems: "center",
+  },
+
+  avatarFrame: {
+    width: 74,
+    height: 74,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  avatarRing: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 37,
+    borderWidth: 2,
+    borderColor: "transparent",
   },
 
   profileImage: {

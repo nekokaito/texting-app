@@ -92,6 +92,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     [chatId, currentUserId],
   );
 
+  // adds a live message and handles its delivery receipt
   const addIncomingMessage = useCallback(
     async (rawMessage) => {
       await prepareMediaBatch([rawMessage], 2500);
@@ -105,6 +106,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     [chatId, addMessageIfMissing, markAsDelivered],
   );
 
+  // refreshes recent messages while keeping the cached window available
   const fetchMessages = useCallback(async () => {
     if (!chatId || !token) return;
 
@@ -196,6 +198,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     }
   }, [chatId, token]);
 
+  // adds older messages to the visible conversation
   const loadOlderMessages = useCallback(async () => {
     if (
       !chatId ||
@@ -296,6 +299,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     setText("");
   }, []);
 
+  // saves the edited text and updates the local message
   const saveEditedMessage = async () => {
     if (!editingMessage || sending) return false;
 
@@ -464,6 +468,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     [chatId, token],
   );
 
+  // sends a copy of a message to the selected chats
   const forwardMessage = useCallback(
     async (message, targetChatIds = []) => {
       if (!message?.message_id || !token || targetChatIds.length === 0) return;
@@ -544,6 +549,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     [chatId, token, fetchMessages],
   );
 
+  // updates the conversation after a message is deleted
   const applyDeletedMessageLocally = useCallback(
     (targetId, mode = "me") => {
       if (!targetId) return;
@@ -722,6 +728,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     }
   };
 
+  // uploads the attachment before creating its chat message
   const sendAttachment = async (attachmentOverride = null) => {
     const targetAttachment = attachmentOverride || selectedAttachment;
     if (!targetAttachment || sending || uploading) return false;
@@ -759,8 +766,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
           String(targetAttachment.mimeType || "").startsWith("image/"));
 
       const resolvedMimeType =
-        targetAttachment.mimeType &&
-        targetAttachment.mimeType.includes("/")
+        targetAttachment.mimeType && targetAttachment.mimeType.includes("/")
           ? targetAttachment.mimeType
           : isAudioUpload
             ? "audio/mp4"

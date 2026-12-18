@@ -149,6 +149,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // uploads question files before publishing the assignment
   const handleCreateAssignment = async () => {
     if (!title.trim()) {
       Alert.alert("Validation", "Assignment title is required.");
@@ -197,6 +198,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // uploads the selected files before submitting the assignment
   const handleSubmitAssignment = async () => {
     if (!submissionFile || !selectedAssignment) {
       Alert.alert("Validation", "Please choose a file to submit.");
@@ -332,9 +334,7 @@ export default function AssignmentsPage() {
                 size={48}
                 color={colors.onSurfaceVariant}
               />
-              <Text
-                style={[styles.emptyTitle, { color: colors.onBackground }]}
-              >
+              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
                 No Assignments Yet
               </Text>
               <Text
@@ -604,7 +604,9 @@ export default function AssignmentsPage() {
                       >
                         {file.name}
                       </Text>
-                      <Pressable onPress={() => removeQuestionAttachmentAt(idx)}>
+                      <Pressable
+                        onPress={() => removeQuestionAttachmentAt(idx)}
+                      >
                         <AppIcon
                           name="close-circle"
                           size={17}

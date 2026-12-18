@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "958865369248",
+    "project_id": "texting-app-79fcd",
+    "storage_bucket": "texting-app-79fcd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:958865369248:android:3d4542999085df6e4ac1c5",
+        "android_client_info": {
+          "package_name": "com.ius.texting"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA2AzWsg9gNkBUSGsbT0Kk8s3rp0trQGUg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

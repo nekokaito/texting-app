@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import * as Device from "expo-device";
+import { AndroidImportance } from "expo-notifications";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 
@@ -44,23 +45,6 @@ if (Platform.OS !== "web") {
 
 export async function setupNotificationCategories() {
   if (Platform.OS === "web") return;
-
-  if (Platform.OS === "android") {
-    try {
-      await Notifications.setNotificationChannelAsync("messages", {
-        name: "Messages & Reminders",
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 200, 150, 200],
-        lightColor: "#0084FF",
-        sound: "default",
-      });
-    } catch (channelErr) {
-      console.warn(
-        "[Notifications] Android channel setup skipped:",
-        channelErr?.message,
-      );
-    }
-  }
 
   try {
     await Notifications.setNotificationCategoryAsync(MESSAGE_CATEGORY_ID, [
@@ -107,6 +91,17 @@ export async function registerForPushNotificationsAsync() {
       return null;
     }
 
+    // android needs a channel before requesting permission or a push token
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("messages", {
+        name: "Messages & Reminders",
+        importance: AndroidImportance.MAX,
+        vibrationPattern: [0, 200, 150, 200],
+        lightColor: "#0084FF",
+        sound: "default",
+      });
+    }
+
     const { status: existingStatus } =
       await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
@@ -125,15 +120,13 @@ export async function registerForPushNotificationsAsync() {
       Constants?.expoConfig?.extra?.eas?.projectId ??
       Constants?.easConfig?.projectId;
 
-    let tokenResponse;
-    try {
-      tokenResponse = projectId
-        ? await Notifications.getExpoPushTokenAsync({ projectId })
-        : await Notifications.getExpoPushTokenAsync();
-    } catch {
-      tokenResponse = await Notifications.getExpoPushTokenAsync();
+    if (!projectId) {
+      throw new Error("Missing EAS project ID for push notifications.");
     }
 
+    const tokenResponse = await Notifications.getExpoPushTokenAsync({
+      projectId,
+    });
     const pushToken = tokenResponse?.data;
     if (!pushToken) return null;
 
@@ -157,9 +150,10 @@ export async function registerForPushNotificationsAsync() {
 
     if (res.ok) {
       lastRegisteredKey = registrationKey;
-      console.log("[Notifications] Registered push token:", pushToken);
+      console.log("[Notifications] Push token registered.");
     } else {
       console.warn("[Notifications] Failed to save token:", res.status);
+      return null;
     }
 
     return pushToken;

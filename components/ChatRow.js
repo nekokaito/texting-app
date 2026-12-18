@@ -108,7 +108,6 @@ export default function ChatRow({ chat, currentUserId }) {
               styles.row,
               (pressed || menuVisible) && {
                 backgroundColor: `${colors.primary}14`,
-                borderColor: `${colors.primary}66`,
               },
             ]}
           >
@@ -210,8 +209,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     marginTop: 10,
     borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "transparent",
   },
   rowContent: {
     flex: 1,

@@ -35,6 +35,7 @@ export default function ChatInfoPage() {
     loading,
     chat,
     user,
+    isOnline,
     members,
     userRole,
     error,
@@ -74,6 +75,7 @@ export default function ChatInfoPage() {
           options={{
             title: "Info",
             headerBackTitleVisible: false,
+            headerShadowVisible: false,
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.onBackground,
           }}
@@ -106,6 +108,7 @@ export default function ChatInfoPage() {
           options={{
             title: "Info",
             headerBackTitleVisible: false,
+            headerShadowVisible: false,
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.onBackground,
           }}
@@ -155,19 +158,13 @@ export default function ChatInfoPage() {
 
   const username = isGroup ? null : user?.username || chat.OTHER_USERNAME;
   const phoneNumber = isGroup ? null : user?.phoneNumber || null;
-  const isOnline = isGroup
-    ? false
-    : user?.isOnline !== undefined
-      ? user.isOnline
-      : chat.OTHER_IS_ONLINE;
-
   const wallpaperSubtitle = savingWallpaper
     ? "Updating wallpaper..."
     : wallpaper?.type === "image"
       ? "Custom Photo"
       : wallpaper?.type === "color"
         ? wallpaper.label || "Custom Color"
-        : "Default Pattern";
+        : "Default";
 
   return (
     <>
@@ -175,6 +172,7 @@ export default function ChatInfoPage() {
         options={{
           title: isGroup ? "Group Info" : "Info",
           headerBackTitleVisible: false,
+          headerShadowVisible: false,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onBackground,
         }}
@@ -499,7 +497,13 @@ export default function ChatInfoPage() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  contentContainer: { paddingBottom: 40 },
+  contentContainer: {
+    alignSelf: "center",
+    width: "94%",
+    maxWidth: 640,
+    paddingTop: 8,
+    paddingBottom: 40,
+  },
   loadingContainer: { flex: 1, alignItems: "center", justifyContent: "center" },
   loadingText: { marginTop: 12, fontSize: 15 },
   errorContainer: {
@@ -518,13 +522,19 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 8,
   },
-  card: { marginHorizontal: 0, paddingHorizontal: 16, borderRadius: 0 },
-  infoRow: { minHeight: 62, flexDirection: "row", alignItems: "center" },
+  card: { paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16 },
+  infoRow: {
+    minHeight: 64,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
   infoContent: { flex: 1, marginLeft: 15 },
   infoTitle: { fontSize: 16 },
   infoValue: { fontSize: 13, marginTop: 3 },
   actionRow: {
     minHeight: 56,
+    paddingVertical: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 15,

@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 0,
     paddingHorizontal: 16,
-    borderRadius: 0,
+    borderRadius: 16,
   },
   actionRow: {
     minHeight: 56,

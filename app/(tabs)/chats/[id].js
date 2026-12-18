@@ -42,6 +42,7 @@ import {
   syncChatWallpaperFromServer,
 } from "../../../services/wallpaperService";
 import { createChatStyles } from "../../../styles/chatStyles";
+import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 
 const keyExtractor = (item, index) => String(item.message_id ?? index);
 
@@ -798,7 +799,11 @@ export default function ChatPage() {
   const renderMessageItem = useCallback(
     ({ item, index }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {
-        return <Text style={styles.chatActivityNotice}>{item.content}</Text>;
+        return (
+          <View style={styles.chatActivityNotice}>
+            <Text style={styles.chatActivityNoticeText}>{item.content}</Text>
+          </View>
+        );
       }
 
       return <MessageBubble
@@ -908,7 +913,7 @@ export default function ChatPage() {
     />
   );
 
-  if (loading) {
+  if (loading && !sessionError) {
     return (
       <View style={styles.errorContainer}>
         {screenHeader}
@@ -928,9 +933,11 @@ export default function ChatPage() {
           color={theme.colors.onSurfaceVariant}
         />
         <Text style={styles.errorText}>{displayError}</Text>
-        <Pressable style={styles.retryButton} onPress={handleRetry}>
-          <Text style={styles.retryButtonText}>Try again</Text>
-        </Pressable>
+        {!sessionError && (
+          <Pressable style={styles.retryButton} onPress={handleRetry}>
+            <Text style={styles.retryButtonText}>Try again</Text>
+          </Pressable>
+        )}
       </View>
     );
   }
@@ -939,7 +946,15 @@ export default function ChatPage() {
     <View style={styles.container}>
       {screenHeader}
 
-      <View style={[styles.chatBackground, { paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.chatBackground,
+          {
+            backgroundColor: getDefaultWallpaperColor(theme.dark),
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         {wallpaper?.type === "image" && wallpaper?.uri ? (
           <Image
             source={{ uri: wallpaper.uri }}
@@ -966,24 +981,6 @@ export default function ChatPage() {
               bottom: 0,
               backgroundColor: wallpaper.color,
             }}
-            pointerEvents="none"
-          />
-        ) : !theme.dark ? (
-          <Image
-            source={require("../../../assets/images/pattern.png")}
-            style={[
-              {
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                width: "100%",
-                height: "100%",
-              },
-              styles.backgroundImage,
-            ]}
-            resizeMode="repeat"
             pointerEvents="none"
           />
         ) : null}

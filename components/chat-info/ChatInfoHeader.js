@@ -28,26 +28,38 @@ export default function ChatInfoHeader({
       elevation={0}
       style={[styles.profileSection, { backgroundColor: colors.background }]}
     >
-      {profileImage ? (
-        <Image source={profileImage} style={styles.profileImage} />
-      ) : (
-        <View
-          style={[
-            styles.profileImage,
-            {
-              backgroundColor: colors.surfaceVariant,
-              alignItems: "center",
-              justifyContent: "center",
-            },
-          ]}
-        >
-          <AppIcon
-            name={isGroup ? "people" : "person"}
-            size={55}
-            color={colors.onSurfaceVariant}
+      <View style={styles.avatar}>
+        {profileImage ? (
+          <Image source={profileImage} style={styles.profileImage} />
+        ) : (
+          <View
+            style={[
+              styles.profileImage,
+              styles.profilePlaceholder,
+              { backgroundColor: colors.surfaceVariant },
+            ]}
+          >
+            <AppIcon
+              name={isGroup ? "people" : "person"}
+              size={55}
+              color={colors.onSurfaceVariant}
+            />
+          </View>
+        )}
+        {!isGroup && (
+          <View
+            accessible
+            accessibilityLabel={isOnline ? "Online" : "Offline"}
+            style={[
+              styles.statusDot,
+              {
+                backgroundColor: isOnline ? "#34C759" : "#8E8E93",
+                borderColor: colors.background,
+              },
+            ]}
           />
-        </View>
-      )}
+        )}
+      </View>
 
       <Text style={[styles.name, { color: colors.onBackground }]}>
         {displayName}
@@ -78,22 +90,6 @@ export default function ChatInfoHeader({
           {phoneNumber}
         </Text>
       )}
-
-      {!isGroup && (
-        <View style={styles.statusContainer}>
-          <View
-            style={[
-              styles.statusDot,
-              {
-                backgroundColor: isOnline ? "#34C759" : colors.onSurfaceVariant,
-              },
-            ]}
-          />
-          <Text style={[styles.statusText, { color: colors.onSurfaceVariant }]}>
-            {isOnline ? "Online" : "Offline"}
-          </Text>
-        </View>
-      )}
     </Surface>
   );
 }
@@ -101,44 +97,50 @@ export default function ChatInfoHeader({
 const styles = StyleSheet.create({
   profileSection: {
     alignItems: "center",
+    paddingHorizontal: 16,
     paddingTop: 22,
     paddingBottom: 20,
+  },
+  avatar: {
+    marginBottom: 12,
   },
   profileImage: {
     width: 104,
     height: 104,
     borderRadius: 52,
-    marginBottom: 12,
+  },
+  profilePlaceholder: {
+    alignItems: "center",
+    justifyContent: "center",
   },
   name: {
     fontSize: 24,
     fontWeight: "700",
+    textAlign: "center",
   },
   memberCountSubtitle: {
     fontSize: 14,
     fontWeight: "500",
     marginTop: 4,
+    textAlign: "center",
   },
   username: {
     fontSize: 15,
     marginTop: 3,
+    textAlign: "center",
   },
   phone: {
     fontSize: 15,
     marginTop: 5,
-  },
-  statusContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 8,
+    textAlign: "center",
   },
   statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  statusText: {
-    fontSize: 13,
+    position: "absolute",
+    right: 4,
+    bottom: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 3,
   },
 });

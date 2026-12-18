@@ -1,5 +1,9 @@
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { brandYellow } from "../constants/YellowTheme";
+
+// Keep Android's measurement and rendering on the same typeface.
+const chatLabelFont =
+  Platform.OS === "android" ? { fontFamily: "sans-serif" } : {};
 
 export const createChatStyles = (theme) =>
   StyleSheet.create({
@@ -15,6 +19,7 @@ export const createChatStyles = (theme) =>
     },
 
     headerLoading: {
+      ...chatLabelFont,
       fontSize: 15,
       color: theme.colors.onSurfaceVariant,
     },
@@ -56,16 +61,13 @@ export const createChatStyles = (theme) =>
     },
 
     headerStatus: {
+      ...chatLabelFont,
       fontSize: 12,
       color: theme.colors.onSurfaceVariant,
     },
 
     chatBackground: {
       flex: 1,
-    },
-
-    backgroundImage: {
-      opacity: theme.dark ? 0.15 : 0.45,
     },
 
     messageList: {
@@ -88,6 +90,10 @@ export const createChatStyles = (theme) =>
       paddingVertical: 6,
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceVariant,
+    },
+
+    chatActivityNoticeText: {
+      ...chatLabelFont,
       color: theme.colors.onSurfaceVariant,
       textAlign: "center",
       fontSize: 13,
@@ -147,6 +153,7 @@ export const createChatStyles = (theme) =>
     },
 
     messageTime: {
+      ...chatLabelFont,
       fontSize: 11,
       marginLeft: 8,
       marginBottom: 1,
@@ -268,9 +275,12 @@ export const createChatStyles = (theme) =>
     },
 
     statusText: {
+      ...chatLabelFont,
       fontSize: 15,
       color: theme.colors.onSurfaceVariant,
       marginTop: 12,
+      alignSelf: "stretch",
+      textAlign: "center",
     },
 
     retryButton: {

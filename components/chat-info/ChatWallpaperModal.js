@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Button, useTheme } from "react-native-paper";
 
+import { getDefaultWallpaperColor } from "../../constants/YellowTheme";
 import { PRESET_WALLPAPERS } from "../../services/wallpaperService";
 
 export default function ChatWallpaperModal({
@@ -145,20 +146,14 @@ export default function ChatWallpaperModal({
                     },
                   ]}
                 >
-                  {preset.type === "default" && !dark ? (
-                    <Image
-                      source={require("../../assets/images/pattern.png")}
-                      style={styles.presetSwatch}
-                      resizeMode="repeat"
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.presetSwatch,
-                        { backgroundColor: preset.color ?? colors.background },
-                      ]}
-                    />
-                  )}
+                  <View
+                    style={[
+                      styles.presetSwatch,
+                      {
+                        backgroundColor: preset.color ?? getDefaultWallpaperColor(dark),
+                      },
+                    ]}
+                  />
                   <Text
                     numberOfLines={1}
                     style={{

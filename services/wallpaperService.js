@@ -8,7 +8,7 @@ const loadedChats = new Set();
 const listenersByChat = new Map();
 
 export const PRESET_WALLPAPERS = [
-  { id: "default", type: "default", label: "Default Pattern" },
+  { id: "default", type: "default", label: "Default" },
   { id: "midnight", type: "color", color: "#0F172A", label: "Midnight" },
   { id: "obsidian", type: "color", color: "#12101C", label: "Deep Violet" },
   { id: "forest", type: "color", color: "#0F241D", label: "Dark Pine" },

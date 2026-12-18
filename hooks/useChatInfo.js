@@ -10,6 +10,8 @@ import {
 import { getItem } from "../utils/storage";
 
 import { syncChatWallpaperFromServer } from "../services/wallpaperService";
+import { subscribeToChatPresence } from "../services/chatPresence";
+import { getSocket } from "../services/socket";
 import { useChatActions } from "./useChatActions";
 
 export function useChatInfo(id) {
@@ -18,6 +20,7 @@ export function useChatInfo(id) {
   const [loading, setLoading] = useState(true);
   const [chat, setChat] = useState(null);
   const [user, setUser] = useState(null);
+  const [presence, setPresence] = useState(null);
   const [members, setMembers] = useState([]);
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
@@ -211,6 +214,19 @@ export function useChatInfo(id) {
     }, [loadChatInfo]),
   );
 
+  const otherUserId = chat?.CHAT_TYPE !== "GROUP" ? chat?.OTHER_USER_ID : null;
+  useFocusEffect(
+    useCallback(() => {
+      setPresence(null);
+      const socket = getSocket();
+      if (!socket || !otherUserId) return;
+
+      return subscribeToChatPresence(socket, otherUserId, (online) => {
+        setPresence({ userId: otherUserId, online });
+      });
+    }, [otherUserId]),
+  );
+
   const performExitGroup = async () => {
     if (!id || exitingGroup) return;
 
@@ -310,6 +326,11 @@ export function useChatInfo(id) {
     loading,
     chat,
     user,
+    isOnline: Boolean(otherUserId) && (
+      presence?.userId === otherUserId
+        ? presence.online
+        : chat.OTHER_IS_ONLINE === "Y" || chat.OTHER_IS_ONLINE === true
+    ),
     members,
     userRole,
     error,

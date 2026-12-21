@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { playNavigationHaptic } from "../utils/navigationHaptics";
 import {
   Archive,
   Ban,
@@ -110,7 +111,10 @@ export default function ChatRow({ chat, currentUserId, online }) {
                 setMenuVisible(true);
             }}
             onPress={() => router.push(`/(tabs)/chats/${chatId}`)}
-            onLongPress={() => setMenuVisible(true)}
+            onLongPress={() => {
+              playNavigationHaptic("menu");
+              setMenuVisible(true);
+            }}
             style={({ pressed }) => [
               styles.row,
               (pressed || menuVisible) && {

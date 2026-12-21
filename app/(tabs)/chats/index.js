@@ -1,10 +1,9 @@
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -30,7 +29,6 @@ import { getItem } from "../../../utils/storage";
 
 const SESSION_KEY = "user_session";
 const PAGE_SIZE = 20;
-const isWeb = Platform.OS === "web";
 
 export default function ChatIndex() {
   const { colors } = useTheme();
@@ -267,24 +265,6 @@ export default function ChatIndex() {
     fetchChatsPage({ reset: false, query: searchQuery });
   }, [loading, refreshing, loadingMore, hasMore, fetchChatsPage, searchQuery]);
 
-  const headerSearchBarOptions = useMemo(
-    () => ({
-      placeholder: "Search chats...",
-      textColor: colors.onSurface,
-      hintTextColor: colors.onSurfaceVariant,
-      headerIconColor: colors.primary,
-      barTintColor: colors.surfaceVariant,
-      onChangeText: (event) => {
-        const nextQuery =
-          typeof event === "string" ? event : (event?.nativeEvent?.text ?? "");
-        setSearchQuery(nextQuery);
-      },
-      onCancelButtonPress: () => setSearchQuery(""),
-      onClose: () => setSearchQuery(""),
-    }),
-    [colors],
-  );
-
   const renderItem = ({ item }) => (
     <ChatRow
       chat={item}
@@ -319,40 +299,26 @@ export default function ChatIndex() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Stack.Screen
-        options={{
-          title: "Chats",
-          headerTitleAlign: "left",
-          headerShadowVisible: false,
-          headerStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.onSurface,
-          headerTitleStyle: {
-            fontSize: 28,
-            fontWeight: "700",
-            color: colors.onSurface,
+      <Searchbar
+        icon="magnify"
+        clearIcon="close"
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        accessibilityLabel="Search chats"
+        placeholder="Search chats"
+        mode="bar"
+        elevation={0}
+        style={[
+          styles.searchBar,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.outlineVariant,
           },
-          ...(!isWeb ? { headerSearchBarOptions } : {}),
-        }}
+        ]}
+        inputStyle={styles.searchInput}
+        iconColor={colors.onSurfaceVariant}
+        placeholderTextColor={colors.onSurfaceVariant}
       />
-
-      {isWeb ? (
-        <Searchbar
-          icon="magnify"
-          clearIcon="close"
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Search chats..."
-          mode="bar"
-          elevation={0}
-          style={[
-            styles.webSearchBar,
-            { backgroundColor: colors.surfaceVariant },
-          ]}
-          inputStyle={styles.webSearchInput}
-          iconColor={colors.onSurfaceVariant}
-          placeholderTextColor={colors.onSurfaceVariant}
-        />
-      ) : null}
 
       {loading && chats.length === 0 ? (
         <View style={styles.loadingContainer}>
@@ -361,6 +327,8 @@ export default function ChatIndex() {
       ) : (
         <FlatList
           data={chats}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           renderItem={renderItem}
           keyExtractor={(item, index) =>
             item.CHAT_ID != null ? String(item.CHAT_ID) : String(index)
@@ -404,14 +372,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  webSearchBar: {
+  searchBar: {
     marginHorizontal: 16,
     marginTop: 8,
     marginBottom: 8,
-    borderRadius: 12,
-    height: 46,
+    borderRadius: 24,
+    borderWidth: 1,
+    height: 48,
   },
-  webSearchInput: {
+  searchInput: {
     fontSize: 15,
     minHeight: 0,
   },

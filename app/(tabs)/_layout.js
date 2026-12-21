@@ -16,6 +16,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useEditableProfile } from "../../utils/profileSettings";
+import { playNavigationHaptic } from "../../utils/navigationHaptics";
 
 const TAB_ICONS = {
   chats: MessageCircle,
@@ -131,6 +132,7 @@ function BottomNavbar({
                   });
 
                   if (!focused && !event.defaultPrevented) {
+                    playNavigationHaptic("tab");
                     navigateToTab(route.key);
                   }
                 }}

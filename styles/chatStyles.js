@@ -122,7 +122,7 @@ export const createChatStyles = (theme) =>
     },
 
     otherBubble: {
-      backgroundColor: theme.colors.elevation.level1,
+      backgroundColor: theme.dark ? "#222222" : theme.colors.elevation.level1,
       borderTopLeftRadius: 4,
     },
 

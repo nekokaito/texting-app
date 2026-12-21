@@ -13,6 +13,7 @@ import { useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { connectSocket, getSocket } from "../services/socket";
+import { playIncomingMessageHaptic } from "../utils/navigationHaptics";
 
 export default function InAppNotificationBanner() {
   const router = useRouter();
@@ -80,14 +81,17 @@ export default function InAppNotificationBanner() {
 
     const handleIncomingNotif = (payload) => {
       if (!active) return;
+      if (AppState.currentState === "active" && payload?.type === "MESSAGE") {
+        playIncomingMessageHaptic();
+      }
       showBanner(payload);
     };
 
     const bindListener = async () => {
       const sock = getSocket() || (await connectSocket());
       if (!active || !sock) return;
+      boundSocket?.off("notification:new", handleIncomingNotif);
       boundSocket = sock;
-      sock.off("notification:new", handleIncomingNotif);
       sock.on("notification:new", handleIncomingNotif);
     };
 

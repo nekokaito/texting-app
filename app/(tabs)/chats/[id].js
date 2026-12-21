@@ -873,6 +873,8 @@ export default function ChatPage() {
         headerRight: () => (
           <Menu
             visible={chatMenuVisible}
+            anchorPosition="bottom"
+            style={{ marginTop: 8 }}
             onDismiss={() => setChatMenuVisible(false)}
             anchor={
               <Pressable

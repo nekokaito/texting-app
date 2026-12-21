@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -29,6 +30,11 @@ import { getItem } from "../../../utils/storage";
 
 const SESSION_KEY = "user_session";
 const PAGE_SIZE = 20;
+const CHAT_CATEGORIES = [
+  { value: "all", label: "All", empty: "No conversations yet." },
+  { value: "unread", label: "Unread", empty: "No unread chats." },
+  { value: "groups", label: "Groups", empty: "No group chats yet." },
+];
 
 export default function ChatIndex() {
   const { colors } = useTheme();
@@ -42,6 +48,7 @@ export default function ChatIndex() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [category, setCategory] = useState(CHAT_CATEGORIES[0]);
   const [error, setError] = useState("");
   const [currentUserId, setCurrentUserId] = useState(null);
   const [presence, setPresence] = useState({});
@@ -99,6 +106,9 @@ export default function ChatIndex() {
         if (query.trim()) {
           params.set("search", query.trim());
         }
+        if (category.value !== "all") {
+          params.set("category", category.value);
+        }
 
         const response = await fetchWithDatabaseRetry(
           `${API_URL}/api/chats?${params.toString()}`,
@@ -149,7 +159,7 @@ export default function ChatIndex() {
         if (reset) {
           offsetRef.current = incoming.length;
           setChats(incoming);
-          if (!query.trim()) {
+          if (!query.trim() && category.value === "all") {
             setCachedChats(incoming);
           }
         } else {
@@ -182,7 +192,7 @@ export default function ChatIndex() {
         }
       }
     },
-    [router],
+    [category, router],
   );
 
   useEffect(() => {
@@ -265,6 +275,17 @@ export default function ChatIndex() {
     fetchChatsPage({ reset: false, query: searchQuery });
   }, [loading, refreshing, loadingMore, hasMore, fetchChatsPage, searchQuery]);
 
+  function selectCategory(nextCategory) {
+    if (category === nextCategory) return;
+    // prevent the previous category or disk cache from filling the new list
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    hasFetched.current = true;
+    setChats([]);
+    setLoading(true);
+    setCategory(nextCategory);
+  }
+
   const renderItem = ({ item }) => (
     <ChatRow
       chat={item}
@@ -289,9 +310,7 @@ export default function ChatIndex() {
     return (
       <View style={styles.messageContainer}>
         <Text style={{ color: colors.onSurfaceVariant }}>
-          {searchQuery.trim()
-            ? "No matching conversations."
-            : "No conversations yet."}
+          {searchQuery.trim() ? "No matching conversations." : category.empty}
         </Text>
       </View>
     );
@@ -319,6 +338,45 @@ export default function ChatIndex() {
         iconColor={colors.onSurfaceVariant}
         placeholderTextColor={colors.onSurfaceVariant}
       />
+      <View style={styles.categories} accessibilityRole="tablist">
+        {CHAT_CATEGORIES.map((item) => {
+          const selected = category === item;
+          return (
+            <Pressable
+              key={item.value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => selectCategory(item)}
+              style={({ pressed }) => [
+                styles.category,
+                {
+                  backgroundColor: selected
+                    ? colors.primaryContainer
+                    : pressed
+                      ? colors.surfaceVariant
+                      : colors.surface,
+                  borderColor: selected
+                    ? colors.primary
+                    : colors.outlineVariant,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.categoryLabel,
+                  {
+                    color: selected
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
+                  },
+                ]}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       {loading && chats.length === 0 ? (
         <View style={styles.loadingContainer}>
@@ -369,6 +427,22 @@ export default function ChatIndex() {
 }
 
 const styles = StyleSheet.create({
+  categories: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 4,
+  },
+  category: {
+    borderWidth: 1,
+    borderRadius: 24,
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 15,
+    paddingVertical: 6,
+  },
+  categoryLabel: { fontSize: 14, fontWeight: "600" },
   container: {
     flex: 1,
   },

@@ -2,7 +2,14 @@ import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Button, Menu, Snackbar, Text, useTheme } from "react-native-paper";
+import {
+  ActivityIndicator,
+  Button,
+  Menu,
+  Snackbar,
+  Text,
+  useTheme,
+} from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AppIcon from "../../../components/AppIcon";
 import ProfileAvatar from "../../../components/ProfileAvatar";
@@ -115,7 +122,7 @@ export default function MyProfile() {
   const edit = () => router.push("/profile/edit");
   const editField = (field) =>
     router.push({ pathname: "/profile/edit", params: { field } });
-  const displayName = profile?.fullName || profile?.username || "My profile";
+  const displayName = profile?.fullName || profile?.username || "";
   const initials = displayName
     .trim()
     .split(/\s+/)
@@ -129,9 +136,6 @@ export default function MyProfile() {
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text variant="titleLarge" accessibilityRole="header">
-          My profile
-        </Text>
         {profile ? (
           <>
             <View style={[styles.hero, { backgroundColor: colors.surface }]}>
@@ -143,27 +147,51 @@ export default function MyProfile() {
               <Text variant="headlineSmall" style={styles.name}>
                 {displayName}
               </Text>
-              <Button
-                icon="camera-outline"
-                mode="contained-tonal"
-                onPress={setPhoto}
-                loading={savingPhoto}
-                disabled={savingPhoto}
-              >
-                Set photo
-              </Button>
             </View>
             <View style={styles.actions}>
-              <Button icon="pencil-outline" mode="outlined" onPress={edit}>
-                Edit info
-              </Button>
-              <Button
-                icon="cog-outline"
-                mode="outlined"
-                onPress={() => router.navigate("/settings")}
-              >
-                Settings
-              </Button>
+              {[
+                {
+                  label: "Set Photo",
+                  icon: "camera-outline",
+                  onPress: setPhoto,
+                  busy: savingPhoto,
+                },
+                { label: "Edit Info", icon: "pencil-outline", onPress: edit },
+                {
+                  label: "Settings",
+                  icon: "cog-outline",
+                  onPress: () => router.navigate("/settings"),
+                },
+              ].map(({ label, icon, onPress, busy }) => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    disabled: Boolean(busy),
+                    busy: Boolean(busy),
+                  }}
+                  disabled={busy}
+                  onPress={onPress}
+                  style={({ pressed }) => [
+                    styles.action,
+                    {
+                      backgroundColor: pressed
+                        ? colors.surfaceVariant
+                        : colors.surface,
+                      borderColor: colors.outlineVariant,
+                    },
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator size={22} color={colors.primary} />
+                  ) : (
+                    <AppIcon name={icon} size={22} color={colors.primary} />
+                  )}
+                  <Text variant="labelMedium" style={styles.actionLabel}>
+                    {label}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
             <View
               style={[
@@ -267,15 +295,21 @@ const styles = StyleSheet.create({
     gap: 13,
   },
   name: { textAlign: "center", fontWeight: "700" },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+  actions: { flexDirection: "row", gap: 8 },
+  action: {
+    flex: 1,
+    alignItems: "center",
     justifyContent: "center",
-    gap: 10,
+    minHeight: 70,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 8,
+    gap: 6,
   },
+  actionLabel: { textAlign: "center" },
   details: {
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     overflow: "hidden",
     paddingVertical: 4,
   },

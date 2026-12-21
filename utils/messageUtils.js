@@ -64,6 +64,8 @@ export function normalizeMessage(message = {}) {
     content: message.MESSAGE_TEXT ?? message.content ?? "",
     message_type: message.MESSAGE_TYPE ?? message.message_type ?? "TEXT",
     created_at: message.SENT_AT ?? message.created_at ?? null,
+    message_status:
+      message.MESSAGE_STATUS ?? message.message_status ?? message.status,
     reply_to: message.REPLY_TO ?? message.reply_to ?? null,
     is_forwarded:
       message.IS_FORWARDED === "Y" ||
@@ -77,6 +79,10 @@ export function normalizeMessage(message = {}) {
       message.IS_STARRED === "Y" ||
       message.IS_STARRED === true ||
       message.is_starred === true,
+    is_deleted:
+      message.DELETED_FOR_ALL === "Y" ||
+      message.deleted_for_all === true ||
+      message.is_deleted === true,
     attachments: Array.isArray(rawAttachments) ? rawAttachments : [],
   };
 }
@@ -92,6 +98,23 @@ export function formatMessageTime(date) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+// keep live read receipts when an older response completes
+export function mergeRecentMessages(previous, fresh) {
+  const messages = new Map(
+    previous.map((message) => [message.message_id, message]),
+  );
+  for (const message of fresh) {
+    const existing = messages.get(message.message_id);
+    messages.set(
+      message.message_id,
+      existing?.message_status === "SEEN" && message.message_status !== "SEEN"
+        ? { ...message, message_status: "SEEN" }
+        : message,
+    );
+  }
+  return [...messages.values()].sort((a, b) => a.message_id - b.message_id);
 }
 
 export function formatChatListTime(value, now = Date.now()) {

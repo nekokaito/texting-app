@@ -365,14 +365,18 @@ export default function ChatPage() {
     if (!socket) return;
 
     const join = () => socket.emit("join_chat", { chatId });
+    const rejoin = () => {
+      join();
+      fetchMessages();
+    };
     if (socket.connected) join();
-    socket.on("connect", join);
+    socket.on("connect", rejoin);
 
     return () => {
-      socket.off("connect", join);
+      socket.off("connect", rejoin);
       if (socket.connected) socket.emit("leave_chat", { chatId });
     };
-  }, [chatId, token, chatSocket]);
+  }, [chatId, token, chatSocket, fetchMessages]);
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -517,19 +521,25 @@ export default function ChatPage() {
         statusUpdate.STATUS ??
         statusUpdate.message_status;
 
-      if (!messageId || !status) return;
+      if (!status || (!messageId && !Array.isArray(statusUpdate.messageIds)))
+        return;
+      const ids = new Set((statusUpdate.messageIds ?? [messageId]).map(String));
+      const nextStatus = String(status).toUpperCase();
 
       setMessages((previousMessages) =>
         previousMessages.map((message) => {
           if (
-            String(message.message_id) !== String(messageId) ||
-            String(message.sender_id) === String(statusUpdate.userId)
+            !ids.has(String(message.message_id)) ||
+            String(message.sender_id) !== String(currentUserId) ||
+            String(message.sender_id) === String(statusUpdate.userId) ||
+            message.message_status === "SEEN" ||
+            message.message_status === nextStatus
           ) {
             return message;
           }
           return {
             ...message,
-            message_status: String(status).toUpperCase(),
+            message_status: nextStatus,
           };
         }),
       );
@@ -540,7 +550,7 @@ export default function ChatPage() {
     return () => {
       socket.off("message_status", handleMessageStatus);
     };
-  }, [chatId, token, setMessages, chatSocket]);
+  }, [chatId, token, setMessages, chatSocket, currentUserId]);
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -811,7 +821,7 @@ export default function ChatPage() {
   );
 
   const renderMessageItem = useCallback(
-    ({ item, index }) => {
+    ({ item }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {
         return (
           <View style={styles.chatActivityNotice}>
@@ -834,7 +844,6 @@ export default function ChatPage() {
           onLongPress={handleMessageLongPress}
           onOpenMedia={handleOpenMedia}
           onOpenAnnouncement={handleOpenAnnouncement}
-          isLastMessage={index === 0}
         />
       );
     },

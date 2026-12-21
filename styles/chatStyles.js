@@ -568,13 +568,6 @@ export const createChatStyles = (theme) =>
       opacity: 0.75,
     },
 
-    messageStatusText: {
-      color: theme.colors.onSurfaceVariant,
-      fontSize: 11,
-      marginTop: 3,
-      textAlign: "right",
-      opacity: 0.65,
-    },
     cameraIconContainer: {
       width: 42,
       height: 42,

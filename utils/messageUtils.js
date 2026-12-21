@@ -93,3 +93,17 @@ export function formatMessageTime(date) {
     minute: "2-digit",
   });
 }
+
+export function formatChatListTime(value, now = Date.now()) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+
+  return now - date.getTime() >= 24 * 60 * 60 * 1000
+    ? date.toLocaleDateString("en-US")
+    : date.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      });
+}

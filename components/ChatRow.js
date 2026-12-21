@@ -1,8 +1,8 @@
-import { format } from "date-fns";
 import { useRouter } from "expo-router";
 import {
   Archive,
   Ban,
+  Check,
   CheckCheck,
   Image as PhotoIcon,
   Mic,
@@ -14,7 +14,11 @@ import {
 import { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Menu, Portal, Snackbar, useTheme } from "react-native-paper";
-import { formatChatPreview, getChatPreviewType } from "../utils/messageUtils";
+import {
+  formatChatListTime,
+  formatChatPreview,
+  getChatPreviewType,
+} from "../utils/messageUtils";
 
 const demoActions = [
   { title: "Archive", Icon: Archive },
@@ -31,7 +35,7 @@ const mediaIcons = new Map([
   ["AUDIO", (props) => <Mic {...props} />],
 ]);
 
-export default function ChatRow({ chat, currentUserId }) {
+export default function ChatRow({ chat, currentUserId, online }) {
   const { colors } = useTheme();
   const router = useRouter();
   const [menuVisible, setMenuVisible] = useState(false);
@@ -68,16 +72,16 @@ export default function ChatRow({ chat, currentUserId }) {
     chat.CREATED_AT ??
     chat.created_at;
 
-  // Format the date safely.
-  let formattedDate = "";
-
-  if (lastMessageDate) {
-    const date = new Date(lastMessageDate);
-
-    if (!Number.isNaN(date.getTime())) {
-      formattedDate = format(date, "MM.dd.yy");
-    }
-  }
+  const formattedDate = formatChatListTime(lastMessageDate);
+  const unreadCount = Number(chat.UNREAD_COUNT) || 0;
+  const senderId = chat.LAST_MESSAGE_SENDER_ID;
+  const isMine =
+    currentUserId != null && String(senderId) === String(currentUserId);
+  const seen = Number(chat.LAST_MESSAGE_SEEN) === 1;
+  const Tick = seen ? CheckCheck : Check;
+  const isOnline =
+    !(chat.isGroup || chat.CHAT_TYPE === "GROUP") &&
+    (online ?? chat.otherUser?.isOnline ?? chat.OTHER_IS_ONLINE === "Y");
 
   // Do not render a row without a valid chat ID.
   if (chatId == null) {
@@ -114,37 +118,46 @@ export default function ChatRow({ chat, currentUserId }) {
               },
             ]}
           >
-            {profileImage ? (
-              <Image
-                source={{ uri: profileImage }}
-                style={{
-                  width: 50,
-                  height: 50,
-                  borderRadius: 50,
-                }}
-              />
-            ) : (
-              <View
-                style={{
-                  width: 50,
-                  height: 50,
-                  borderRadius: 50,
-                  backgroundColor: colors.primaryContainer,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text
+            <View>
+              {profileImage ? (
+                <Image
+                  source={{ uri: profileImage }}
                   style={{
-                    fontSize: 18,
-                    fontWeight: "bold",
-                    color: colors.onPrimaryContainer,
+                    width: 50,
+                    height: 50,
+                    borderRadius: 50,
+                  }}
+                />
+              ) : (
+                <View
+                  style={{
+                    width: 50,
+                    height: 50,
+                    borderRadius: 50,
+                    backgroundColor: colors.primaryContainer,
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
                 >
-                  {displayName.substring(0, 1).toUpperCase()}
-                </Text>
-              </View>
-            )}
+                  <Text
+                    style={{
+                      fontSize: 18,
+                      fontWeight: "bold",
+                      color: colors.onPrimaryContainer,
+                    }}
+                  >
+                    {displayName.substring(0, 1).toUpperCase()}
+                  </Text>
+                </View>
+              )}
+              {isOnline && (
+                <View
+                  accessible
+                  accessibilityLabel="Online"
+                  style={[styles.onlineDot, { borderColor: colors.background }]}
+                />
+              )}
+            </View>
 
             <View style={styles.rowContent}>
               <Text
@@ -166,7 +179,9 @@ export default function ChatRow({ chat, currentUserId }) {
                 <Text
                   style={[
                     styles.previewText,
-                    { color: colors.onSurfaceVariant },
+                    unreadCount > 0
+                      ? { color: colors.onSurface, fontWeight: "600" }
+                      : { color: colors.onSurfaceVariant },
                   ]}
                   numberOfLines={1}
                 >
@@ -175,12 +190,37 @@ export default function ChatRow({ chat, currentUserId }) {
               </View>
             </View>
 
-            <Text
-              style={[styles.rowDate, { color: colors.onSurfaceVariant }]}
-              numberOfLines={1}
-            >
-              {formattedDate}
-            </Text>
+            <View style={styles.metadata}>
+              <View style={styles.timestamp}>
+                {isMine && (
+                  <Tick
+                    size={15}
+                    color={colors.primary}
+                    accessibilityLabel={seen ? "Read" : "Sent"}
+                  />
+                )}
+                <Text
+                  style={{ color: colors.onSurfaceVariant }}
+                  numberOfLines={1}
+                >
+                  {formattedDate}
+                </Text>
+              </View>
+              {unreadCount > 0 && (
+                <View
+                  accessible
+                  accessibilityLabel={`${unreadCount} unread messages`}
+                  style={[
+                    styles.unreadBadge,
+                    { backgroundColor: colors.primary },
+                  ]}
+                >
+                  <Text style={{ color: colors.onPrimary, fontWeight: "700" }}>
+                    {unreadCount}
+                  </Text>
+                </View>
+              )}
+            </View>
           </Pressable>
         }
       >
@@ -229,9 +269,34 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  rowDate: {
-    alignSelf: "flex-start",
-    maxWidth: "30%",
+  onlineDot: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    width: 13,
+    height: 13,
+    borderWidth: 2,
+    borderRadius: 7,
+    backgroundColor: "#F6D64A",
+  },
+  metadata: {
+    alignSelf: "stretch",
+    alignItems: "flex-end",
+    justifyContent: "center",
+    gap: 4,
+  },
+  timestamp: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  unreadBadge: {
+    minWidth: 22,
+    minHeight: 22,
+    paddingHorizontal: 5,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
   },
   preview: {
     flexDirection: "row",

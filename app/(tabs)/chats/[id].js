@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Image,
   Keyboard,
@@ -35,6 +36,7 @@ import { useChatActions } from "../../../hooks/useChatActions";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
+import { useSocket } from "../../../hooks/useSocket";
 import { getCachedChats } from "../../../services/chatCacheService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
@@ -49,6 +51,7 @@ const keyExtractor = (item, index) => String(item.message_id ?? index);
 
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
+  const chatSocket = useSocket();
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -333,40 +336,48 @@ export default function ChatPage() {
     ]),
   );
 
-  // reports a seen message to the server
-  const markMessageAsSeen = useCallback(
-    (message) => {
-      if (!message?.message_id || !chatId || !currentUserId) return;
-      if (String(message.sender_id) === String(currentUserId)) return;
+  const latestMessageId = messages[messages.length - 1]?.message_id;
 
-      const socket = getSocket();
-      if (!socket) return;
+  // only mark messages seen while this conversation is visible
+  useFocusEffect(
+    useCallback(() => {
+      if (!chatSocket || !chatId || !latestMessageId || loading) return;
 
-      socket.emit("message_seen", {
-        messageId: message.message_id,
-        chatId: Number(chatId),
-      });
-    },
-    [chatId, currentUserId],
+      const markSeen = () => {
+        if (chatSocket.connected && AppState.currentState === "active") {
+          chatSocket.emit("chat_seen", { chatId, throughId: latestMessageId });
+        }
+      };
+      markSeen();
+      chatSocket.on("connect", markSeen);
+      const subscription = AppState.addEventListener("change", markSeen);
+      return () => {
+        chatSocket.off("connect", markSeen);
+        subscription.remove();
+      };
+    }, [chatSocket, chatId, latestMessageId, loading]),
   );
 
   useEffect(() => {
     if (!chatId || !token) return;
 
-    const socket = getSocket();
+    const socket = chatSocket;
     if (!socket) return;
 
-    socket.emit("join_chat", { chatId });
+    const join = () => socket.emit("join_chat", { chatId });
+    if (socket.connected) join();
+    socket.on("connect", join);
 
     return () => {
-      socket.emit("leave_chat", { chatId });
+      socket.off("connect", join);
+      if (socket.connected) socket.emit("leave_chat", { chatId });
     };
-  }, [chatId, token]);
+  }, [chatId, token, chatSocket]);
 
   useEffect(() => {
     if (!chatId || !token) return;
 
-    const socket = getSocket();
+    const socket = chatSocket;
     if (!socket) return;
 
     const handleReceiveMessage = (message) => {
@@ -394,16 +405,6 @@ export default function ChatPage() {
         setPinnedDismissed(false);
         setPinnedIndex(0);
         loadPinnedAnnouncements();
-      }
-
-      const messageId = message.MESSAGE_ID ?? message.message_id;
-      const senderId = message.SENDER_ID ?? message.sender_id;
-
-      if (messageId && senderId && String(senderId) !== String(currentUserId)) {
-        markMessageAsSeen({
-          message_id: messageId,
-          sender_id: senderId,
-        });
       }
     };
 
@@ -485,18 +486,17 @@ export default function ChatPage() {
   }, [
     chatId,
     token,
-    currentUserId,
     addIncomingMessage,
     applyDeletedMessageLocally,
     loadPinnedAnnouncements,
-    markMessageAsSeen,
+    chatSocket,
     setMessages,
   ]);
 
   useEffect(() => {
     if (!chatId || !token) return;
 
-    const socket = getSocket();
+    const socket = chatSocket;
     if (!socket) return;
 
     const handleMessageStatus = (statusUpdate) => {
@@ -521,7 +521,10 @@ export default function ChatPage() {
 
       setMessages((previousMessages) =>
         previousMessages.map((message) => {
-          if (String(message.message_id) !== String(messageId)) {
+          if (
+            String(message.message_id) !== String(messageId) ||
+            String(message.sender_id) === String(statusUpdate.userId)
+          ) {
             return message;
           }
           return {
@@ -537,7 +540,7 @@ export default function ChatPage() {
     return () => {
       socket.off("message_status", handleMessageStatus);
     };
-  }, [chatId, token, setMessages]);
+  }, [chatId, token, setMessages, chatSocket]);
 
   useEffect(() => {
     if (!chatId || !token) return;

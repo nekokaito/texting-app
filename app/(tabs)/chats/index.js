@@ -15,6 +15,7 @@ import { Searchbar, useTheme } from "react-native-paper";
 import ChatRow from "../../../components/ChatRow";
 import { API_URL } from "../../../constants/API";
 import { defaultStyles } from "../../../constants/Styles";
+import { useSocket } from "../../../hooks/useSocket";
 import {
   getCachedChats,
   hydrateChatCache,
@@ -34,6 +35,7 @@ const isWeb = Platform.OS === "web";
 export default function ChatIndex() {
   const { colors } = useTheme();
   const router = useRouter();
+  const socket = useSocket();
 
   const initialCached = getCachedChats();
   const [chats, setChats] = useState(initialCached);
@@ -44,15 +46,20 @@ export default function ChatIndex() {
   const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState("");
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [presence, setPresence] = useState({});
 
   const offsetRef = useRef(initialCached.length);
   const isFetchingRef = useRef(false);
-  const isFirstSearchMountRef = useRef(true);
+  const activeRequest = useRef(null);
+  const hasFetched = useRef(false);
 
   // loads a page of conversations for the chat list
   const fetchChatsPage = useCallback(
     async ({ reset = false, query = "" } = {}) => {
       if (isFetchingRef.current && !reset) return;
+      activeRequest.current?.abort();
+      const controller = new AbortController();
+      activeRequest.current = controller;
       isFetchingRef.current = true;
 
       try {
@@ -99,6 +106,7 @@ export default function ChatIndex() {
           `${API_URL}/api/chats?${params.toString()}`,
           {
             method: "GET",
+            signal: controller.signal,
             headers: {
               Authorization: `Bearer ${session.token}`,
               "Content-Type": "application/json",
@@ -131,6 +139,8 @@ export default function ChatIndex() {
           );
         }
 
+        if (controller.signal.aborted) return;
+        hasFetched.current = true;
         const incoming = data.chats;
         setHasMore(
           data.hasMore !== undefined
@@ -153,11 +163,12 @@ export default function ChatIndex() {
               (c) => !seen.has(String(c.CHAT_ID ?? c.chat_id)),
             );
             const combined = [...prev, ...uniqueNew];
-            offsetRef.current = combined.length;
             return combined;
           });
+          offsetRef.current = currentOffset + incoming.length;
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         if (isTokenExpiredError(null, err?.message)) {
           await handleSessionExpired(router);
           return;
@@ -165,10 +176,12 @@ export default function ChatIndex() {
         console.warn("Fetch chats warning:", err.message);
         setError(err.message || "Something went wrong.");
       } finally {
-        isFetchingRef.current = false;
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (activeRequest.current === controller) {
+          isFetchingRef.current = false;
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+        }
       }
     },
     [router],
@@ -178,7 +191,7 @@ export default function ChatIndex() {
     if (getCachedChats().length === 0) {
       hydrateChatCache().then(() => {
         const hydrated = getCachedChats();
-        if (hydrated.length > 0) {
+        if (!hasFetched.current && hydrated.length > 0) {
           setChats(hydrated);
           offsetRef.current = hydrated.length;
           setLoading(false);
@@ -189,24 +202,59 @@ export default function ChatIndex() {
 
   useFocusEffect(
     useCallback(() => {
-      if (getCachedChats().length === 0 && chats.length === 0) {
-        setLoading(true);
-      }
-      fetchChatsPage({ reset: true, query: searchQuery });
-    }, [fetchChatsPage, searchQuery]),
+      let timer;
+      let running = false;
+      let refreshQueued = false;
+      let focused = true;
+
+      // coalesce socket updates and apply the server's latest ordering
+      const refresh = async () => {
+        if (running) {
+          refreshQueued = true;
+          return;
+        }
+        running = true;
+        do {
+          refreshQueued = false;
+          await fetchChatsPage({ reset: true, query: searchQuery });
+        } while (focused && refreshQueued);
+        running = false;
+      };
+      const scheduleRefresh = () => {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 150);
+      };
+      scheduleRefresh();
+      socket?.on("chat_list_changed", scheduleRefresh);
+      socket?.on("connect", scheduleRefresh);
+      return () => {
+        focused = false;
+        clearTimeout(timer);
+        activeRequest.current?.abort();
+        socket?.off("chat_list_changed", scheduleRefresh);
+        socket?.off("connect", scheduleRefresh);
+      };
+    }, [fetchChatsPage, searchQuery, socket]),
   );
 
   useEffect(() => {
-    if (isFirstSearchMountRef.current) {
-      isFirstSearchMountRef.current = false;
-      return;
-    }
-    const timer = setTimeout(() => {
-      setLoading(true);
-      fetchChatsPage({ reset: true, query: searchQuery });
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchQuery, fetchChatsPage]);
+    if (!socket) return;
+    const onStatus = ({ userId, status }) => {
+      if (userId != null) {
+        setPresence((previous) => ({
+          ...previous,
+          [userId]: status === "ONLINE",
+        }));
+      }
+    };
+    const resetPresence = () => setPresence({});
+    socket.on("user_status", onStatus);
+    socket.on("disconnect", resetPresence);
+    return () => {
+      socket.off("user_status", onStatus);
+      socket.off("disconnect", resetPresence);
+    };
+  }, [socket]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -238,7 +286,11 @@ export default function ChatIndex() {
   );
 
   const renderItem = ({ item }) => (
-    <ChatRow chat={item} currentUserId={currentUserId} />
+    <ChatRow
+      chat={item}
+      currentUserId={currentUserId}
+      online={presence[item.otherUser?.userId ?? item.OTHER_USER_ID]}
+    />
   );
 
   const renderEmpty = () => {

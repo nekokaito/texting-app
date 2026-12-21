@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -230,7 +231,7 @@ export default function ContactsPage() {
       /*
        * Get registered contacts from backend.
        */
-      const response = await fetch(`${API_URL}/api/contacts`, {
+      const response = await fetchWithDatabaseRetry(`${API_URL}/api/contacts`, {
         method: "GET",
         headers: {
           Authorization: `Bearer ${token}`,

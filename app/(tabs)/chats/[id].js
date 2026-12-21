@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import AppIcon from "../../../components/AppIcon";
 import { useHeaderHeight } from "@react-navigation/elements";
 import {
@@ -174,10 +175,10 @@ export default function ChatPage() {
 
     try {
       const [noticesRes, assignmentsRes] = await Promise.all([
-        fetch(`${API_URL}/api/chats/${chatId}/notices`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${chatId}/notices`, {
           headers: { Authorization: `Bearer ${token}` },
         }).catch(() => null),
-        fetch(`${API_URL}/api/chats/${chatId}/assignments`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${chatId}/assignments`, {
           headers: { Authorization: `Bearer ${token}` },
         }).catch(() => null),
       ]);
@@ -549,13 +550,16 @@ export default function ChatPage() {
           setChatInfoLoading(true);
         }
 
-        const response = await fetch(`${API_URL}/api/chats?limit=50&offset=0`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
+        const response = await fetchWithDatabaseRetry(
+          `${API_URL}/api/chats?limit=50&offset=0`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+            },
           },
-        });
+        );
 
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {

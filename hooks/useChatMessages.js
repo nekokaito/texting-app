@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
@@ -144,7 +145,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         ? `afterId=${latestId}&limit=${INITIAL_BATCH_LIMIT}`
         : `limit=${INITIAL_BATCH_LIMIT}`;
 
-      const response = await fetch(
+      const response = await fetchWithDatabaseRetry(
         `${API_URL}/api/messages/${chatId}?${query}`,
         {
           headers: {
@@ -219,7 +220,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     setLoadingOlder(true);
 
     try {
-      const response = await fetch(
+      const response = await fetchWithDatabaseRetry(
         `${API_URL}/api/messages/${chatId}?limit=${OLDER_PAGE_LIMIT}&beforeId=${oldestId}`,
         {
           headers: {

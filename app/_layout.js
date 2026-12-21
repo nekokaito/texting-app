@@ -13,6 +13,7 @@ import { paperIconSettings } from "../components/AppIcon";
 
 import InAppNotificationBanner from "../components/InAppNotificationBanner";
 import DevelopmentServerGate from "../components/DevelopmentServerGate";
+import DatabaseIssueDialog from "../components/DatabaseIssueDialog";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
 import { preloadTopChatsAndMedia } from "../services/chatCacheService";
 import {
@@ -163,6 +164,7 @@ function AppNavigation() {
         />
 
         <InAppNotificationBanner />
+        <DatabaseIssueDialog />
 
         <Stack
           screenOptions={{

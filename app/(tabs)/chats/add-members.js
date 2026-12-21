@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import AppIcon from "../../../components/AppIcon";
 import * as ContactsModule from "expo-contacts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -169,7 +170,7 @@ export default function AddMembersScreen() {
       let existingMemberIds = new Set();
       if (chatId) {
         try {
-          const membersRes = await fetch(
+          const membersRes = await fetchWithDatabaseRetry(
             `${API_URL}/api/chats/${chatId}/members`,
             {
               headers: {
@@ -192,7 +193,7 @@ export default function AddMembersScreen() {
       }
 
       // 3. Fetch ONLY the user's registered contacts (never all registered users)
-      const response = await fetch(`${API_URL}/api/contacts`, {
+      const response = await fetchWithDatabaseRetry(`${API_URL}/api/contacts`, {
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",

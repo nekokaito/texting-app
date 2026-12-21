@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 
@@ -65,13 +66,16 @@ export default function SettingsPage() {
         return;
       }
 
-      const response = await fetch(`${API_URL}/api/user/profile`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
+      const response = await fetchWithDatabaseRetry(
+        `${API_URL}/api/user/profile`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
         },
-      });
+      );
 
       const data = await response.json();
 

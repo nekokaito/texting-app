@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../utils/databaseRetry";
 import AppIcon from "../../components/AppIcon";
 import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
@@ -196,12 +197,15 @@ export default function CreateGroupPage() {
 
       // Fetch registered contacts from backend
       let rawList = [];
-      const contactsRes = await fetch(`${API_URL}/api/contacts`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
+      const contactsRes = await fetchWithDatabaseRetry(
+        `${API_URL}/api/contacts`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
         },
-      });
+      );
 
       if (contactsRes.ok) {
         const contactsData = await contactsRes.json().catch(() => ({}));

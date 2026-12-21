@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
 import { API_URL } from "../constants/API";
 
 async function parseResponse(response) {
@@ -11,7 +12,7 @@ async function parseResponse(response) {
 }
 
 export async function fetchChatMessages(chatId, token) {
-  const response = await fetch(
+  const response = await fetchWithDatabaseRetry(
     `${API_URL}/api/messages/${encodeURIComponent(chatId)}`,
     {
       method: "GET",
@@ -26,7 +27,7 @@ export async function fetchChatMessages(chatId, token) {
 }
 
 export async function fetchChats(token) {
-  const response = await fetch(`${API_URL}/api/chats`, {
+  const response = await fetchWithDatabaseRetry(`${API_URL}/api/chats`, {
     method: "GET",
     headers: {
       Authorization: `Bearer ${token}`,

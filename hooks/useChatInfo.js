@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
@@ -55,9 +56,12 @@ export function useChatInfo(id) {
       try {
         const storedSession = await getItem("user_session");
         const token = tokenOverride || JSON.parse(storedSession)?.token;
-        const res = await fetch(`${API_URL}/api/chats/${id}/notices`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await fetchWithDatabaseRetry(
+          `${API_URL}/api/chats/${id}/notices`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
         if (res.ok) {
           const data = await res.json();
           setNotices(data.notices || []);
@@ -74,9 +78,12 @@ export function useChatInfo(id) {
       try {
         const storedSession = await getItem("user_session");
         const token = tokenOverride || JSON.parse(storedSession)?.token;
-        const res = await fetch(`${API_URL}/api/chats/${id}/assignments`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await fetchWithDatabaseRetry(
+          `${API_URL}/api/chats/${id}/assignments`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
         if (res.ok) {
           const data = await res.json();
           setAssignments(data.assignments || []);
@@ -115,7 +122,7 @@ export function useChatInfo(id) {
         return;
       }
 
-      const chatsResponse = await fetch(
+      const chatsResponse = await fetchWithDatabaseRetry(
         `${API_URL}/api/chats?limit=50&offset=0`,
         {
           method: "GET",
@@ -166,13 +173,16 @@ export function useChatInfo(id) {
           throw new Error("The other user's ID was not found.");
         }
 
-        const userResponse = await fetch(`${API_URL}/api/user/${otherUserId}`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
+        const userResponse = await fetchWithDatabaseRetry(
+          `${API_URL}/api/user/${otherUserId}`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
           },
-        });
+        );
 
         const userData = await userResponse.json();
 
@@ -186,9 +196,12 @@ export function useChatInfo(id) {
         setMembers([]);
       } else {
         setUser(null);
-        const membersRes = await fetch(`${API_URL}/api/chats/${id}/members`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const membersRes = await fetchWithDatabaseRetry(
+          `${API_URL}/api/chats/${id}/members`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
         if (membersRes.ok) {
           const membersData = await membersRes.json();
           const memberList = membersData.members || [];
@@ -318,7 +331,7 @@ export function useChatInfo(id) {
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession)?.token;
 
-      const res = await fetch(
+      const res = await fetchWithDatabaseRetry(
         `${API_URL}/api/assignments/${assignmentId}/submissions`,
         {
           headers: { Authorization: `Bearer ${token}` },

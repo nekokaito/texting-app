@@ -2,12 +2,14 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { API_URL } from "../constants/API";
 import { getItem } from "./storage";
+import { fetchWithDatabaseRetry } from "./databaseRetry";
 
 export async function requestProfile(path = "", method = "GET", body, signal) {
   const session = JSON.parse((await getItem("user_session")) || "null");
   if (!session?.token) throw new Error("Please log in again.");
 
-  const response = await fetch(`${API_URL}/api/user/profile${path}`, {
+  const request = method === "GET" ? fetchWithDatabaseRetry : fetch;
+  const response = await request(`${API_URL}/api/user/profile${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${session.token}`,

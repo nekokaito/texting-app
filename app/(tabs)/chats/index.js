@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -94,7 +95,7 @@ export default function ChatIndex() {
           params.set("search", query.trim());
         }
 
-        const response = await fetch(
+        const response = await fetchWithDatabaseRetry(
           `${API_URL}/api/chats?${params.toString()}`,
           {
             method: "GET",

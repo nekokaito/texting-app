@@ -35,7 +35,7 @@ export default function ChangePhone() {
 
   function leave() {
     if (router.canGoBack()) router.back();
-    else router.replace("/settings/profile");
+    else router.replace("/profile");
   }
 
   async function submit(action) {

@@ -220,7 +220,7 @@ export default function ChatInfoPage() {
 
         {/* MEDIA, LINKS AND DOCS */}
         <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-          Media, Links and Docs
+          Shared Content
         </Text>
         <Surface
           elevation={1}
@@ -241,6 +241,27 @@ export default function ChatInfoPage() {
                 Photos, videos, shared links & documents
               </Text>
             </View>
+            <AppIcon
+              name="chevron-forward"
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+          <View
+            style={[
+              styles.separator,
+              { backgroundColor: colors.outlineVariant },
+            ]}
+          />
+
+          <Pressable
+            style={styles.actionRow}
+            onPress={() => router.push(`/chats/starred/${id}`)}
+          >
+            <AppIcon name="star-outline" size={24} color={colors.primary} />
+            <Text style={[styles.actionText, { color: colors.onSurface }]}>
+              Starred Messages
+            </Text>
             <AppIcon
               name="chevron-forward"
               size={20}
@@ -281,28 +302,6 @@ export default function ChatInfoPage() {
                 {isChatMuted ? "Muted" : "On"}
               </Text>
             </View>
-            <AppIcon
-              name="chevron-forward"
-              size={20}
-              color={colors.onSurfaceVariant}
-            />
-          </Pressable>
-
-          <View
-            style={[
-              styles.separator,
-              { backgroundColor: colors.outlineVariant },
-            ]}
-          />
-
-          <Pressable
-            style={styles.actionRow}
-            onPress={() => router.push(`/chats/starred/${id}`)}
-          >
-            <AppIcon name="star-outline" size={24} color={colors.primary} />
-            <Text style={[styles.actionText, { color: colors.onSurface }]}>
-              Starred Messages
-            </Text>
             <AppIcon
               name="chevron-forward"
               size={20}

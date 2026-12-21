@@ -123,7 +123,7 @@ export function useChatInfo(id) {
       }
 
       const chatsResponse = await fetchWithDatabaseRetry(
-        `${API_URL}/api/chats?limit=50&offset=0`,
+        `${API_URL}/api/chats?chatId=${encodeURIComponent(id)}`,
         {
           method: "GET",
           headers: {

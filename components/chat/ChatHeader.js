@@ -19,6 +19,21 @@ export default function ChatHeader({
     "Chat";
 
   const picture = chat?.OTHER_PROFILE_PICTURE;
+  const isGroup = chat?.CHAT_TYPE === "GROUP" || chat?.isGroup;
+  const memberCount = chat?.MEMBER_COUNT;
+  const status = isGroup
+    ? [
+        `Group #${chat.CHAT_ID ?? chat.chatId}`,
+        memberCount != null &&
+          `${memberCount} ${Number(memberCount) === 1 ? "member" : "members"}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : isOnline
+      ? "Online"
+      : lastSeen
+        ? `Last seen ${lastSeen}`
+        : "Offline";
 
   return (
     <View style={styles.headerContainer}>
@@ -41,8 +56,8 @@ export default function ChatHeader({
           {displayName}
         </Text>
 
-        <Text style={styles.headerStatus}>
-          {isOnline ? "Online" : lastSeen ? `Last seen ${lastSeen}` : "Offline"}
+        <Text numberOfLines={1} style={styles.headerStatus}>
+          {status}
         </Text>
       </View>
     </View>

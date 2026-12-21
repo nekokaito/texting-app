@@ -5,6 +5,20 @@ const mediaPreviewLabels = new Map([
   ["DOCUMENT", "Attachment"],
 ]);
 
+export function selectGroupPins(items) {
+  // reserve space for the latest item of each kind
+  const latest = new Map();
+  for (const item of items) {
+    if (
+      !latest.has(item.kind) ||
+      latest.get(item.kind).createdAt < item.createdAt
+    ) {
+      latest.set(item.kind, item);
+    }
+  }
+  return [...latest.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export function getChatPreviewType(chat) {
   const type =
     chat.LAST_MESSAGE_TYPE ??

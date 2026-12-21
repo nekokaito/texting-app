@@ -1,7 +1,13 @@
+import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import { Image as ExpoImage } from "expo-image";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -121,7 +127,7 @@ export default function StarredMessagesPage() {
           query.set("beforeStarId", String(cursor));
         }
 
-        const res = await fetch(
+        const res = await fetchWithDatabaseRetry(
           `${API_URL}/api/chats/${chatId}/starred?${query.toString()}`,
           {
             headers: {
@@ -165,9 +171,11 @@ export default function StarredMessagesPage() {
     [chatId, router],
   );
 
-  useEffect(() => {
-    fetchStarredPage({ cursor: null, append: false });
-  }, [fetchStarredPage]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchStarredPage({ cursor: null, append: false });
+    }, [fetchStarredPage]),
+  );
 
   const handleLoadMore = () => {
     if (!hasMore || loading || loadingMore || !nextCursor) return;

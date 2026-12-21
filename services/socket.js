@@ -29,10 +29,11 @@ export async function connectSocket() {
     return null;
   }
 
-  if (socket?.connected) {
+  if (socket?.active && socket.auth.token === token) {
     return socket;
   }
 
+  socket?.disconnect();
   console.log("[Socket] Connecting...");
 
   socket = io(API_URL, {

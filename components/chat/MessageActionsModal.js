@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../utils/databaseRetry";
 import AppIcon from "../AppIcon";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -98,12 +99,15 @@ export default function MessageActionsModal({
     const loadChats = async () => {
       try {
         setLoadingChats(true);
-        const res = await fetch(`${API_URL}/api/chats?limit=50&offset=0`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
+        const res = await fetchWithDatabaseRetry(
+          `${API_URL}/api/chats?limit=50&offset=0`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json",
+            },
           },
-        });
+        );
         const data = await res.json().catch(() => ({}));
         if (!cancelled && res.ok && Array.isArray(data.chats)) {
           setChats(data.chats);

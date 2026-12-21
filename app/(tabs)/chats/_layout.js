@@ -3,7 +3,7 @@ import { Link, Stack as WebStack, useRouter } from "expo-router";
 import { Stack as JSStack } from "expo-router/js-stack";
 import { HeaderBackButton, useLocale } from "expo-router/react-navigation";
 import { useEffect } from "react";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, TouchableOpacity } from "react-native";
 import { useTheme } from "react-native-paper";
 
 import { connectSocket } from "../../../services/socket";
@@ -68,40 +68,20 @@ export default function ChatsLayout() {
             color: colors.onSurface,
           },
           headerRight: () => (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 24,
-                marginRight: isWeb ? 16 : 0,
-              }}
-            >
-              <TouchableOpacity>
+            <Link href="/contacts" asChild>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Start a chat with a contact"
+                style={{ padding: 10, marginEnd: 8 }}
+              >
                 <AppIcon
-                  name="camera-outline"
+                  name="person-add-outline"
                   color={colors.primary}
-                  size={28}
+                  size={26}
                 />
               </TouchableOpacity>
-
-              <Link href="/contacts" asChild>
-                <TouchableOpacity>
-                  <AppIcon name="add-circle" color={colors.primary} size={28} />
-                </TouchableOpacity>
-              </Link>
-            </View>
+            </Link>
           ),
-          ...(!isWeb
-            ? {
-                headerSearchBarOptions: {
-                  placeholder: "Search chats...",
-                  textColor: colors.onSurface,
-                  hintTextColor: colors.onSurfaceVariant,
-                  headerIconColor: colors.primary,
-                  barTintColor: colors.surfaceVariant,
-                },
-              }
-            : {}),
         }}
       />
 

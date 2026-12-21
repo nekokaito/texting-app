@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -7,6 +8,7 @@ import {
   Linking,
   Pressable,
   RefreshControl,
+  ScrollView,
   SectionList,
   StyleSheet,
   View,
@@ -14,14 +16,18 @@ import {
 import {
   Avatar,
   Button,
+  Dialog,
   Divider,
   Icon,
+  Menu,
+  Portal,
   Searchbar,
   Text,
   useTheme,
 } from "react-native-paper";
 import { API_URL } from "../../../constants/API";
 import { getItem } from "../../../utils/storage";
+import { playNavigationHaptic } from "../../../utils/navigationHaptics";
 
 const SESSION_KEY = "user_session";
 
@@ -230,7 +236,7 @@ export default function ContactsPage() {
       /*
        * Get registered contacts from backend.
        */
-      const response = await fetch(`${API_URL}/api/contacts`, {
+      const response = await fetchWithDatabaseRetry(`${API_URL}/api/contacts`, {
         method: "GET",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -509,6 +515,118 @@ export default function ContactsPage() {
   /*
    * Contact row.
    */
+  const [contactAction, setContactAction] = useState(null);
+  const [contactBusy, setContactBusy] = useState(false);
+  const [eligibleGroups, setEligibleGroups] = useState([]);
+
+  async function loadGroups() {
+    setEligibleGroups([]);
+    setContactAction({ ...contactAction, mode: "groups", error: null });
+    setContactBusy(true);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const groups = [];
+      let offset = 0;
+      let hasMore;
+      do {
+        const response = await fetch(
+          `${API_URL}/api/chats?limit=50&offset=${offset}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+        const data = await response.json();
+        if (!response.ok)
+          throw new Error(data.error || "Could not load groups.");
+        groups.push(
+          ...data.chats.filter(
+            (chat) =>
+              chat.CHAT_TYPE === "GROUP" &&
+              ["ADMIN", "OWNER"].includes(chat.MY_ROLE),
+          ),
+        );
+        offset += data.chats.length;
+        hasMore = data.hasMore && data.chats.length > 0;
+      } while (hasMore);
+      setEligibleGroups(groups);
+    } catch (error) {
+      setContactAction({
+        ...contactAction,
+        mode: "groups",
+        error: error.message,
+      });
+    } finally {
+      setContactBusy(false);
+    }
+  }
+
+  // submit through the same membership endpoint as the add-members screen
+  async function addToGroup(group) {
+    setContactBusy(true);
+    setContactAction({ ...contactAction, error: null });
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const response = await fetch(
+        `${API_URL}/api/chats/${group.CHAT_ID}/members`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ memberIds: [contactAction.id] }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error || "Could not add this contact.");
+      setContactAction({
+        ...contactAction,
+        mode: "added",
+        groupName: group.CHAT_NAME,
+        error: null,
+      });
+    } catch (error) {
+      setContactAction({ ...contactAction, error: error.message });
+    } finally {
+      setContactBusy(false);
+    }
+  }
+
+  // use the registered account ID rather than the address-book entry ID
+  async function runContactAction(block = false) {
+    const id = contactAction.id;
+    setContactBusy(true);
+    setContactAction({ ...contactAction, error: null });
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const url = `${API_URL}/api/user/${id}${block ? "/block" : ""}`;
+      const headers = { Authorization: `Bearer ${token}` };
+      const response = block
+        ? await fetch(url, { method: "POST", headers })
+        : await fetch(url, { headers });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error || "Could not complete the action.");
+      setContactAction({
+        ...contactAction,
+        mode: block ? "blocked" : "profile",
+        profile: data.user,
+      });
+    } catch (error) {
+      setContactAction({
+        ...contactAction,
+        mode: block ? "confirm" : "error",
+        error: error.message,
+      });
+    } finally {
+      setContactBusy(false);
+    }
+  }
+
   const renderContact = ({ item }) => {
     const registeredUser = item.user;
 
@@ -520,11 +638,42 @@ export default function ContactsPage() {
 
     const phone = registeredUser?.PHONE_NUMBER || item.phone || "";
     const username = registeredUser?.USERNAME;
+    const accountId = Number(
+      registeredUser?.CONTACT_USER_ID ??
+        registeredUser?.USER_ID ??
+        registeredUser?.userId,
+    );
+    const showActions =
+      item.registered && Number.isSafeInteger(accountId) && accountId > 0
+        ? (event) => {
+            if (event) playNavigationHaptic("menu");
+            setContactAction({
+              id: accountId,
+              name: displayName,
+              mode: "menu",
+              contact: item,
+              anchor: {
+                x: event?.nativeEvent?.pageX ?? 16,
+                y: event?.nativeEvent?.pageY ?? 120,
+              },
+            });
+          }
+        : undefined;
 
     return (
       <>
         <Pressable
           style={styles.contactRow}
+          onLongPress={showActions}
+          delayLongPress={250}
+          accessibilityActions={
+            showActions
+              ? [{ name: "contactOptions", label: "Contact options" }]
+              : undefined
+          }
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === "contactOptions") showActions?.();
+          }}
           onPress={() => {
             if (item.registered) {
               openRegisteredContact(item);
@@ -736,12 +885,131 @@ export default function ContactsPage() {
           styles.searchBar,
           {
             backgroundColor: theme.colors.surfaceVariant,
+            borderColor: theme.colors.outlineVariant,
           },
         ]}
         inputStyle={styles.searchInput}
         iconColor={theme.colors.onSurfaceVariant}
         placeholderTextColor={theme.colors.onSurfaceVariant}
       />
+      <Menu
+        visible={contactAction?.mode === "menu"}
+        anchor={contactAction?.anchor ?? { x: 0, y: 0 }}
+        contentStyle={[
+          styles.contactMenu,
+          { borderColor: theme.colors.outlineVariant },
+        ]}
+        onDismiss={() => {
+          if (!contactBusy) setContactAction(null);
+        }}
+      >
+        <Menu.Item
+          title="Chat"
+          disabled={contactBusy}
+          onPress={() => {
+            const contact = contactAction.contact;
+            setContactAction(null);
+            openRegisteredContact(contact);
+          }}
+        />
+        <Menu.Item
+          title="Add to group"
+          disabled={contactBusy}
+          onPress={loadGroups}
+        />
+        <Menu.Item
+          title="Block user"
+          disabled={contactBusy}
+          onPress={() =>
+            setContactAction({ ...contactAction, mode: "confirm" })
+          }
+        />
+        <Menu.Item
+          title="View profile"
+          disabled={contactBusy}
+          onPress={() => runContactAction()}
+        />
+      </Menu>
+      <Portal>
+        <Dialog
+          visible={Boolean(contactAction) && contactAction.mode !== "menu"}
+          dismissable={!contactBusy}
+          onDismiss={() => setContactAction(null)}
+        >
+          <Dialog.Title>
+            {contactAction?.profile?.fullName || contactAction?.name}
+          </Dialog.Title>
+          <Dialog.Content>
+            {contactAction?.mode === "confirm" && (
+              <Text>Block direct messages between you and this contact?</Text>
+            )}
+            {contactAction?.mode === "blocked" && <Text>User blocked.</Text>}
+            {contactAction?.mode === "added" && (
+              <Text>Added to {contactAction.groupName}.</Text>
+            )}
+            {contactAction?.mode === "groups" && (
+              <ScrollView style={{ maxHeight: 260 }}>
+                {eligibleGroups.map((group) => (
+                  <Button
+                    key={group.CHAT_ID}
+                    disabled={contactBusy}
+                    onPress={() => addToGroup(group)}
+                  >
+                    {group.CHAT_NAME}
+                  </Button>
+                ))}
+                {!eligibleGroups.length &&
+                  !contactBusy &&
+                  !contactAction.error && (
+                    <Text>No groups you can add members to.</Text>
+                  )}
+              </ScrollView>
+            )}
+            {contactAction?.mode === "profile" &&
+              (() => {
+                const profile = contactAction.profile;
+                return (
+                  <View style={{ alignItems: "flex-start", gap: 8 }}>
+                    {profile.profilePicture && (
+                      <Avatar.Image
+                        size={64}
+                        source={{ uri: profile.profilePicture }}
+                      />
+                    )}
+                    {profile.username && <Text>@{profile.username}</Text>}
+                    {profile.bio && <Text>{profile.bio}</Text>}
+                    {profile.phoneNumber && <Text>{profile.phoneNumber}</Text>}
+                  </View>
+                );
+              })()}
+            {contactBusy && <ActivityIndicator color={theme.colors.primary} />}
+            {contactAction?.error && (
+              <Text
+                accessibilityRole="alert"
+                style={{ color: theme.colors.error }}
+              >
+                {contactAction.error}
+              </Text>
+            )}
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button
+              disabled={contactBusy}
+              onPress={() => setContactAction(null)}
+            >
+              {contactAction?.mode === "confirm" ? "Cancel" : "Close"}
+            </Button>
+            {contactAction?.mode === "confirm" && (
+              <Button
+                disabled={contactBusy}
+                onPress={() => runContactAction(true)}
+              >
+                Block
+              </Button>
+            )}
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
 
       {/*
        * Create Group Action Row
@@ -891,12 +1159,21 @@ const styles = StyleSheet.create({
   searchBar: {
     marginHorizontal: 16,
     marginTop: 12,
-    borderRadius: 12,
-    height: 50,
+    marginBottom: 8,
+    borderRadius: 24,
+    borderWidth: 1,
+    height: 48,
+  },
+  contactMenu: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
   },
 
   searchInput: {
     fontSize: 16,
+    minHeight: 0,
+    paddingVertical: 0,
+    textAlignVertical: "center",
   },
 
   createGroupRow: {

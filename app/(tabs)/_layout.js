@@ -4,9 +4,9 @@ import {
   useLinkBuilder,
   useLocale,
 } from "expo-router/react-navigation";
-import { MessageCircle, Settings, Users } from "lucide-react-native";
-import { useEffect } from "react";
-import { StyleSheet, View } from "react-native";
+import { MessageCircle, Settings, UserRound, Users } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { Image, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useTheme } from "react-native-paper";
 import Animated, {
@@ -15,11 +15,14 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useEditableProfile } from "../../utils/profileSettings";
+import { playNavigationHaptic } from "../../utils/navigationHaptics";
 
 const TAB_ICONS = {
   chats: MessageCircle,
   contacts: Users,
   settings: Settings,
+  profile: UserRound,
 };
 
 const BAR_HEIGHT = 64;
@@ -27,7 +30,14 @@ const BUBBLE_SIZE = 42;
 const BAR_GAP = 12;
 
 // renders the tab bar and handles tab presses
-function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
+function BottomNavbar({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+  insets,
+  profilePicture,
+}) {
   const { colors, dark } = useTheme();
   const { buildHref } = useLinkBuilder();
   const { direction } = useLocale();
@@ -35,6 +45,7 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
   const tabCount = routes.length;
   const barWidth = useSharedValue(0);
   const activeIndex = useSharedValue(index);
+  const [failedPicture, setFailedPicture] = useState(null);
 
   useEffect(() => {
     activeIndex.set(
@@ -91,6 +102,17 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
             const { options } = descriptors[route.key];
             const Icon = TAB_ICONS[route.name];
             const focused = routeIndex === index;
+            const isProfile = route.name === "profile";
+            const showPhoto =
+              isProfile && profilePicture && profilePicture !== failedPicture;
+            const icon = (
+              <Icon
+                size={isProfile ? 17 : 22}
+                color={
+                  focused ? colors.onPrimaryContainer : colors.onSurfaceVariant
+                }
+              />
+            );
 
             return (
               <PlatformPressable
@@ -110,6 +132,7 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
                   });
 
                   if (!focused && !event.defaultPrevented) {
+                    playNavigationHaptic("tab");
                     navigateToTab(route.key);
                   }
                 }}
@@ -117,14 +140,25 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
                   emitter.emit({ type: "tabLongPress", target: route.key })
                 }
               >
-                <Icon
-                  size={22}
-                  color={
-                    focused
-                      ? colors.onPrimaryContainer
-                      : colors.onSurfaceVariant
-                  }
-                />
+                {showPhoto ? (
+                  <Image
+                    source={{ uri: profilePicture }}
+                    style={styles.tabAvatar}
+                    onError={() => setFailedPicture(profilePicture)}
+                  />
+                ) : isProfile ? (
+                  <View
+                    style={[
+                      styles.tabAvatar,
+                      styles.avatarFallback,
+                      { backgroundColor: colors.surfaceVariant },
+                    ]}
+                  >
+                    {icon}
+                  </View>
+                ) : (
+                  icon
+                )}
               </PlatformPressable>
             );
           })}
@@ -137,12 +171,17 @@ function BottomNavbar({ state, descriptors, emitter, navigateToTab, insets }) {
 export default function TabsLayout() {
   const { colors } = useTheme();
   const pathname = usePathname();
+  const { profile } = useEditableProfile({ watchPhoto: true });
   const hideTabBar = pathname.startsWith("/chats/");
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Tabs
-        tabBar={(props) => (hideTabBar ? null : <BottomNavbar {...props} />)}
+        tabBar={(props) =>
+          hideTabBar ? null : (
+            <BottomNavbar {...props} profilePicture={profile?.profilePicture} />
+          )
+        }
         screenOptions={{
           animation: "shift",
           sceneStyle: { backgroundColor: colors.background },
@@ -155,6 +194,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="chats" options={{ title: "Chats" }} />
         <Tabs.Screen name="contacts" options={{ title: "Contacts" }} />
         <Tabs.Screen name="settings" options={{ title: "Settings" }} />
+        <Tabs.Screen name="profile" options={{ title: "Profile" }} />
       </Tabs>
     </GestureHandlerRootView>
   );
@@ -179,6 +219,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  tabAvatar: { width: 28, height: 28, borderRadius: 14 },
+  avatarFallback: { alignItems: "center", justifyContent: "center" },
   bubble: {
     position: "absolute",
     start: 0,

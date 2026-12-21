@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import AppIcon from "../../../components/AppIcon";
 import { useHeaderHeight } from "@react-navigation/elements";
 import {
@@ -9,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Image,
   Keyboard,
@@ -34,6 +36,7 @@ import { useChatActions } from "../../../hooks/useChatActions";
 import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
+import { useSocket } from "../../../hooks/useSocket";
 import { getCachedChats } from "../../../services/chatCacheService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
@@ -44,10 +47,13 @@ import {
 import { createChatStyles } from "../../../styles/chatStyles";
 import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 
+import { selectGroupPins } from "../../../utils/messageUtils";
+
 const keyExtractor = (item, index) => String(item.message_id ?? index);
 
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
+  const chatSocket = useSocket();
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -100,8 +106,9 @@ export default function ChatPage() {
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
 
   const [pinnedItems, setPinnedItems] = useState([]);
-  const [pinnedIndex, setPinnedIndex] = useState(0);
-  const [pinnedDismissed, setPinnedDismissed] = useState(false);
+  const pinnedRequestId = useRef(0);
+  const [dismissedPinKeys, setDismissedPinKeys] = useState([]);
+  const lastFocusedChat = useRef(null);
 
   const [viewerVisible, setViewerVisible] = useState(false);
   const [activeMedia, setActiveMedia] = useState({
@@ -171,13 +178,14 @@ export default function ChatPage() {
   // loads notices and assignments for the pinned area
   const loadPinnedAnnouncements = useCallback(async () => {
     if (!chatId || !token) return;
+    const requestId = ++pinnedRequestId.current;
 
     try {
       const [noticesRes, assignmentsRes] = await Promise.all([
-        fetch(`${API_URL}/api/chats/${chatId}/notices`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${chatId}/notices`, {
           headers: { Authorization: `Bearer ${token}` },
         }).catch(() => null),
-        fetch(`${API_URL}/api/chats/${chatId}/assignments`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${chatId}/assignments`, {
           headers: { Authorization: `Bearer ${token}` },
         }).catch(() => null),
       ]);
@@ -219,12 +227,14 @@ export default function ChatPage() {
         }
       }
 
-      combined.sort((a, b) => b.createdAt - a.createdAt);
-      const topPinned = combined.slice(0, 3);
-
-      setPinnedItems(topPinned);
-      setPinnedIndex((prev) =>
-        topPinned.length === 0 ? 0 : Math.min(prev, topPinned.length - 1),
+      if (pinnedRequestId.current !== requestId) return;
+      setPinnedItems((previous) =>
+        selectGroupPins([
+          ...combined,
+          ...previous.filter(({ kind }) =>
+            kind === "NOTICE" ? !noticesRes?.ok : !assignmentsRes?.ok,
+          ),
+        ]),
       );
     } catch (err) {
       console.warn("[PinnedBanner] Failed to load pinned items:", err);
@@ -286,8 +296,9 @@ export default function ChatPage() {
     isUserDraggingRef.current = false;
     previousMessagesLengthRef.current = 0;
     isNearBottomRef.current = true;
-    setPinnedIndex(0);
-    setPinnedDismissed(false);
+    pinnedRequestId.current += 1;
+    setPinnedItems([]);
+    setDismissedPinKeys([]);
     setActionMessage(null);
   }, [chatId]);
 
@@ -317,6 +328,10 @@ export default function ChatPage() {
         loadChatWallpaper(chatId).then(setWallpaper);
       }
       loadPinnedAnnouncements();
+      if (token) {
+        if (lastFocusedChat.current === chatId) fetchMessages();
+        lastFocusedChat.current = chatId;
+      }
 
       return () => {
         if (outerRaf !== null) cancelAnimationFrame(outerRaf);
@@ -326,46 +341,60 @@ export default function ChatPage() {
       };
     }, [
       chatId,
+      token,
+      fetchMessages,
       loadPinnedAnnouncements,
       applySavedScrollOffset,
       prepareForNavigation,
     ]),
   );
 
-  // reports a seen message to the server
-  const markMessageAsSeen = useCallback(
-    (message) => {
-      if (!message?.message_id || !chatId || !currentUserId) return;
-      if (String(message.sender_id) === String(currentUserId)) return;
+  const latestMessageId = messages[messages.length - 1]?.message_id;
 
-      const socket = getSocket();
-      if (!socket) return;
+  // only mark messages seen while this conversation is visible
+  useFocusEffect(
+    useCallback(() => {
+      if (!chatSocket || !chatId || !latestMessageId || loading) return;
 
-      socket.emit("message_seen", {
-        messageId: message.message_id,
-        chatId: Number(chatId),
-      });
-    },
-    [chatId, currentUserId],
+      const markSeen = () => {
+        if (chatSocket.connected && AppState.currentState === "active") {
+          chatSocket.emit("chat_seen", { chatId, throughId: latestMessageId });
+        }
+      };
+      markSeen();
+      chatSocket.on("connect", markSeen);
+      const subscription = AppState.addEventListener("change", markSeen);
+      return () => {
+        chatSocket.off("connect", markSeen);
+        subscription.remove();
+      };
+    }, [chatSocket, chatId, latestMessageId, loading]),
   );
 
   useEffect(() => {
     if (!chatId || !token) return;
 
-    const socket = getSocket();
+    const socket = chatSocket;
     if (!socket) return;
 
-    socket.emit("join_chat", { chatId });
+    const join = () => socket.emit("join_chat", { chatId });
+    const rejoin = () => {
+      join();
+      fetchMessages();
+    };
+    if (socket.connected) join();
+    socket.on("connect", rejoin);
 
     return () => {
-      socket.emit("leave_chat", { chatId });
+      socket.off("connect", rejoin);
+      if (socket.connected) socket.emit("leave_chat", { chatId });
     };
-  }, [chatId, token]);
+  }, [chatId, token, chatSocket, fetchMessages]);
 
   useEffect(() => {
     if (!chatId || !token) return;
 
-    const socket = getSocket();
+    const socket = chatSocket;
     if (!socket) return;
 
     const handleReceiveMessage = (message) => {
@@ -377,33 +406,6 @@ export default function ChatPage() {
       }
 
       addIncomingMessage(message);
-
-      const msgType = String(
-        message.MESSAGE_TYPE ?? message.message_type ?? "",
-      ).toUpperCase();
-      const msgText = String(
-        message.MESSAGE_TEXT ?? message.content ?? "",
-      ).trim();
-
-      if (
-        msgType === "ANNOUNCEMENT" ||
-        /^📢\s*NOTICE:/i.test(msgText) ||
-        /^📝\s*ASSIGNMENT:/i.test(msgText)
-      ) {
-        setPinnedDismissed(false);
-        setPinnedIndex(0);
-        loadPinnedAnnouncements();
-      }
-
-      const messageId = message.MESSAGE_ID ?? message.message_id;
-      const senderId = message.SENDER_ID ?? message.sender_id;
-
-      if (messageId && senderId && String(senderId) !== String(currentUserId)) {
-        markMessageAsSeen({
-          message_id: messageId,
-          sender_id: senderId,
-        });
-      }
     };
 
     const handleMessageEdited = (payload) => {
@@ -451,8 +453,6 @@ export default function ChatPage() {
       if (incomingChatId && String(incomingChatId) !== String(chatId)) {
         return;
       }
-      setPinnedDismissed(false);
-      setPinnedIndex(0);
       loadPinnedAnnouncements();
     };
 
@@ -484,18 +484,17 @@ export default function ChatPage() {
   }, [
     chatId,
     token,
-    currentUserId,
     addIncomingMessage,
     applyDeletedMessageLocally,
     loadPinnedAnnouncements,
-    markMessageAsSeen,
+    chatSocket,
     setMessages,
   ]);
 
   useEffect(() => {
     if (!chatId || !token) return;
 
-    const socket = getSocket();
+    const socket = chatSocket;
     if (!socket) return;
 
     const handleMessageStatus = (statusUpdate) => {
@@ -516,16 +515,25 @@ export default function ChatPage() {
         statusUpdate.STATUS ??
         statusUpdate.message_status;
 
-      if (!messageId || !status) return;
+      if (!status || (!messageId && !Array.isArray(statusUpdate.messageIds)))
+        return;
+      const ids = new Set((statusUpdate.messageIds ?? [messageId]).map(String));
+      const nextStatus = String(status).toUpperCase();
 
       setMessages((previousMessages) =>
         previousMessages.map((message) => {
-          if (String(message.message_id) !== String(messageId)) {
+          if (
+            !ids.has(String(message.message_id)) ||
+            String(message.sender_id) !== String(currentUserId) ||
+            String(message.sender_id) === String(statusUpdate.userId) ||
+            message.message_status === "SEEN" ||
+            message.message_status === nextStatus
+          ) {
             return message;
           }
           return {
             ...message,
-            message_status: String(status).toUpperCase(),
+            message_status: nextStatus,
           };
         }),
       );
@@ -536,72 +544,77 @@ export default function ChatPage() {
     return () => {
       socket.off("message_status", handleMessageStatus);
     };
-  }, [chatId, token, setMessages]);
+  }, [chatId, token, setMessages, chatSocket, currentUserId]);
 
-  useEffect(() => {
-    if (!chatId || !token) return;
+  useFocusEffect(
+    useCallback(() => {
+      if (!chatId || !token) return;
 
-    let cancelled = false;
+      let cancelled = false;
 
-    const loadChatInfo = async () => {
-      try {
-        if (!cachedHeaderChat) {
-          setChatInfoLoading(true);
-        }
+      const loadChatInfo = async () => {
+        try {
+          if (!cachedHeaderChat) {
+            setChatInfoLoading(true);
+          }
 
-        const response = await fetch(`${API_URL}/api/chats?limit=50&offset=0`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        });
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(
-            data.message || data.error || "Failed to load chat details.",
+          const response = await fetchWithDatabaseRetry(
+            `${API_URL}/api/chats?chatId=${encodeURIComponent(chatId)}`,
+            {
+              method: "GET",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/json",
+              },
+            },
           );
-        }
 
-        const chats = Array.isArray(data.chats) ? data.chats : [];
-        const selectedChat = chats.find(
-          (item) => String(item.CHAT_ID ?? item.chat_id) === String(chatId),
-        );
-
-        if (!cancelled && selectedChat) {
-          setChatInfo(selectedChat);
-          if ("WALLPAPER" in selectedChat) {
-            syncChatWallpaperFromServer(
-              chatId,
-              selectedChat.WALLPAPER || null,
-            ).then(setWallpaper);
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(
+              data.message || data.error || "Failed to load chat details.",
+            );
           }
-          const initialOnline =
-            selectedChat.OTHER_IS_ONLINE === "Y" ||
-            selectedChat.OTHER_IS_ONLINE === true;
-          setOtherUserOnline(initialOnline);
-          if (initialOnline) {
-            setOtherUserLastSeen(null);
+
+          const chats = Array.isArray(data.chats) ? data.chats : [];
+          const selectedChat = chats.find(
+            (item) => String(item.CHAT_ID ?? item.chat_id) === String(chatId),
+          );
+
+          if (!cancelled && selectedChat) {
+            setChatInfo(selectedChat);
+            if ("WALLPAPER" in selectedChat) {
+              syncChatWallpaperFromServer(
+                chatId,
+                selectedChat.WALLPAPER || null,
+              ).then(setWallpaper);
+            }
+            const initialOnline =
+              selectedChat.OTHER_IS_ONLINE === "Y" ||
+              selectedChat.OTHER_IS_ONLINE === true;
+            setOtherUserOnline(initialOnline);
+            if (initialOnline) {
+              setOtherUserLastSeen(null);
+            }
+          }
+        } catch {
+          if (!cancelled && !cachedHeaderChat) {
+            setChatInfo(null);
+          }
+        } finally {
+          if (!cancelled) {
+            setChatInfoLoading(false);
           }
         }
-      } catch {
-        if (!cancelled && !cachedHeaderChat) {
-          setChatInfo(null);
-        }
-      } finally {
-        if (!cancelled) {
-          setChatInfoLoading(false);
-        }
-      }
-    };
+      };
 
-    loadChatInfo();
+      loadChatInfo();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [chatId, token, cachedHeaderChat]);
+      return () => {
+        cancelled = true;
+      };
+    }, [chatId, token, cachedHeaderChat]),
+  );
 
   useEffect(() => {
     if (!chatId || !token || !resolvedChatInfo?.OTHER_USER_ID) {
@@ -804,7 +817,7 @@ export default function ChatPage() {
   );
 
   const renderMessageItem = useCallback(
-    ({ item, index }) => {
+    ({ item }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {
         return (
           <View style={styles.chatActivityNotice}>
@@ -827,7 +840,6 @@ export default function ChatPage() {
           onLongPress={handleMessageLongPress}
           onOpenMedia={handleOpenMedia}
           onOpenAnnouncement={handleOpenAnnouncement}
-          isLastMessage={index === 0}
         />
       );
     },
@@ -841,11 +853,6 @@ export default function ChatPage() {
       handleOpenAnnouncement,
     ],
   );
-
-  const activePinnedItem =
-    !pinnedDismissed && pinnedItems.length > 0
-      ? pinnedItems[pinnedIndex % pinnedItems.length]
-      : null;
 
   const screenHeader = (
     <Stack.Screen
@@ -866,6 +873,8 @@ export default function ChatPage() {
         headerRight: () => (
           <Menu
             visible={chatMenuVisible}
+            anchorPosition="bottom"
+            style={{ marginTop: 8 }}
             onDismiss={() => setChatMenuVisible(false)}
             anchor={
               <Pressable
@@ -1009,153 +1018,118 @@ export default function ChatPage() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           keyboardVerticalOffset={headerHeight}
         >
-          {activePinnedItem && (
-            <View
-              style={[
-                pinnedStyles.banner,
-                {
-                  backgroundColor: theme.colors.surface,
-                  borderBottomColor: theme.colors.outlineVariant,
-                },
-              ]}
-            >
-              {pinnedItems.length > 1 && (
-                <View style={pinnedStyles.indicatorColumn}>
-                  {pinnedItems.map((pItem, idx) => {
-                    const isCurrent = idx === pinnedIndex % pinnedItems.length;
-                    return (
-                      <View
-                        key={pItem.key}
-                        style={[
-                          pinnedStyles.indicatorPill,
-                          {
-                            backgroundColor: isCurrent
-                              ? activePinnedItem.kind === "ASSIGNMENT"
-                                ? theme.colors.tertiary
-                                : theme.colors.primary
-                              : theme.colors.outlineVariant,
-                          },
-                        ]}
-                      />
-                    );
-                  })}
-                </View>
-              )}
-
-              <Pressable
-                style={pinnedStyles.bannerMain}
-                onPress={() => handleOpenAnnouncement(activePinnedItem.kind)}
+          {pinnedItems
+            .filter(({ key }) => !dismissedPinKeys.includes(key))
+            .map((activePinnedItem) => (
+              <View
+                key={activePinnedItem.key}
+                style={[
+                  pinnedStyles.banner,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderBottomColor: theme.colors.outlineVariant,
+                  },
+                ]}
               >
-                <View
-                  style={[
-                    pinnedStyles.iconBox,
-                    {
-                      backgroundColor:
-                        activePinnedItem.kind === "ASSIGNMENT"
-                          ? theme.colors.tertiaryContainer
-                          : theme.colors.primaryContainer,
-                    },
-                  ]}
+                <Pressable
+                  style={pinnedStyles.bannerMain}
+                  onPress={() => handleOpenAnnouncement(activePinnedItem.kind)}
                 >
-                  <AppIcon
-                    name={
-                      activePinnedItem.kind === "ASSIGNMENT"
-                        ? "document-text"
-                        : "megaphone"
-                    }
-                    size={16}
-                    color={
-                      activePinnedItem.kind === "ASSIGNMENT"
-                        ? theme.colors.onTertiaryContainer
-                        : theme.colors.onPrimaryContainer
-                    }
-                  />
-                </View>
-
-                <View style={pinnedStyles.textColumn}>
-                  <View style={pinnedStyles.labelRow}>
-                    <AppIcon
-                      name="pin"
-                      size={11}
-                      color={
-                        activePinnedItem.kind === "ASSIGNMENT"
-                          ? theme.colors.tertiary
-                          : theme.colors.primary
-                      }
-                    />
-                    <Text
-                      style={[
-                        pinnedStyles.labelText,
-                        {
-                          color:
-                            activePinnedItem.kind === "ASSIGNMENT"
-                              ? theme.colors.tertiary
-                              : theme.colors.primary,
-                        },
-                      ]}
-                    >
-                      {activePinnedItem.kind === "ASSIGNMENT"
-                        ? "Pinned Assignment"
-                        : "Pinned Notice"}
-                      {pinnedItems.length > 1
-                        ? ` (${(pinnedIndex % pinnedItems.length) + 1}/${
-                            pinnedItems.length
-                          })`
-                        : ""}
-                    </Text>
-                  </View>
-
-                  <Text
-                    numberOfLines={1}
+                  <View
                     style={[
-                      pinnedStyles.titleText,
-                      { color: theme.colors.onSurface },
+                      pinnedStyles.iconBox,
+                      {
+                        backgroundColor:
+                          activePinnedItem.kind === "ASSIGNMENT"
+                            ? theme.colors.tertiaryContainer
+                            : theme.colors.primaryContainer,
+                      },
                     ]}
                   >
-                    {activePinnedItem.title}
+                    <AppIcon
+                      name={
+                        activePinnedItem.kind === "ASSIGNMENT"
+                          ? "document-text"
+                          : "megaphone"
+                      }
+                      size={16}
+                      color={
+                        activePinnedItem.kind === "ASSIGNMENT"
+                          ? theme.colors.onTertiaryContainer
+                          : theme.colors.onPrimaryContainer
+                      }
+                    />
+                  </View>
+
+                  <View style={pinnedStyles.textColumn}>
+                    <View style={pinnedStyles.labelRow}>
+                      <AppIcon
+                        name="pin"
+                        size={11}
+                        color={
+                          activePinnedItem.kind === "ASSIGNMENT"
+                            ? theme.colors.tertiary
+                            : theme.colors.primary
+                        }
+                      />
+                      <Text
+                        style={[
+                          pinnedStyles.labelText,
+                          {
+                            color:
+                              activePinnedItem.kind === "ASSIGNMENT"
+                                ? theme.colors.tertiary
+                                : theme.colors.primary,
+                          },
+                        ]}
+                      >
+                        {activePinnedItem.kind === "ASSIGNMENT"
+                          ? "Pinned Assignment"
+                          : "Pinned Notice"}
+                      </Text>
+                    </View>
+
                     <Text
+                      numberOfLines={1}
                       style={[
-                        pinnedStyles.previewText,
-                        { color: theme.colors.onSurfaceVariant },
+                        pinnedStyles.titleText,
+                        { color: theme.colors.onSurface },
                       ]}
                     >
-                      {activePinnedItem.preview
-                        ? ` — ${activePinnedItem.preview}`
-                        : ""}
+                      {activePinnedItem.title}
+                      <Text
+                        style={[
+                          pinnedStyles.previewText,
+                          { color: theme.colors.onSurfaceVariant },
+                        ]}
+                      >
+                        {activePinnedItem.preview
+                          ? ` — ${activePinnedItem.preview}`
+                          : ""}
+                      </Text>
                     </Text>
-                  </Text>
-                </View>
-              </Pressable>
+                  </View>
+                </Pressable>
 
-              {pinnedItems.length > 1 && (
                 <Pressable
                   hitSlop={8}
+                  accessibilityLabel="Dismiss pinned item"
                   onPress={() =>
-                    setPinnedIndex((prev) => (prev + 1) % pinnedItems.length)
+                    setDismissedPinKeys((keys) => [
+                      ...keys,
+                      activePinnedItem.key,
+                    ])
                   }
                   style={pinnedStyles.actionIconBtn}
                 >
                   <AppIcon
-                    name="chevron-down"
+                    name="close"
                     size={18}
                     color={theme.colors.onSurfaceVariant}
                   />
                 </Pressable>
-              )}
-
-              <Pressable
-                hitSlop={8}
-                onPress={() => setPinnedDismissed(true)}
-                style={pinnedStyles.actionIconBtn}
-              >
-                <AppIcon
-                  name="close"
-                  size={18}
-                  color={theme.colors.onSurfaceVariant}
-                />
-              </Pressable>
-            </View>
-          )}
+              </View>
+            ))}
 
           {attachmentMenuVisible && (
             <AttachmentMenu
@@ -1365,16 +1339,6 @@ const pinnedStyles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 3,
-  },
-  indicatorColumn: {
-    justifyContent: "center",
-    gap: 3,
-    marginRight: 8,
-  },
-  indicatorPill: {
-    width: 3,
-    height: 9,
-    borderRadius: 2,
   },
   bannerMain: {
     flex: 1,

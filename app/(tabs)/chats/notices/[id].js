@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -57,10 +58,10 @@ export default function NoticesPage() {
       if (!token) return;
 
       const [noticesRes, membersRes] = await Promise.all([
-        fetch(`${API_URL}/api/chats/${id}/notices`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/notices`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
-        fetch(`${API_URL}/api/chats/${id}/members`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/members`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);

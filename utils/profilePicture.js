@@ -1,6 +1,17 @@
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
+import * as ImagePicker from "expo-image-picker";
 import { API_URL } from "../constants/API";
+
+export async function pickProfilePicture() {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.8,
+  });
+  return result.canceled ? null : (result.assets[0] ?? null);
+}
 
 async function readImageAsBase64(asset) {
   if (Platform.OS === "web") {

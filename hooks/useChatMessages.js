@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
@@ -16,7 +17,7 @@ import {
   handleSessionExpired,
   isTokenExpiredError,
 } from "../utils/authSession";
-import { normalizeMessage } from "../utils/messageUtils";
+import { mergeRecentMessages, normalizeMessage } from "../utils/messageUtils";
 
 const INITIAL_BATCH_LIMIT = 25;
 const OLDER_PAGE_LIMIT = 20;
@@ -94,14 +95,16 @@ export function useChatMessages({ chatId, token, currentUserId }) {
 
   // adds a live message and handles its delivery receipt
   const addIncomingMessage = useCallback(
-    async (rawMessage) => {
-      await prepareMediaBatch([rawMessage], 2500);
+    (rawMessage) => {
       if (chatId) {
         mergeRawChatMessages(chatId, [rawMessage]);
       }
       const normalizedMessage = normalizeMessage(rawMessage);
       addMessageIfMissing(normalizedMessage);
       markAsDelivered(normalizedMessage);
+      prepareMediaBatch([rawMessage], 2500).catch((error) => {
+        console.warn("Message media preparation failed:", error.message);
+      });
     },
     [chatId, addMessageIfMissing, markAsDelivered],
   );
@@ -130,22 +133,9 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         setLoading(false);
       }
 
-      const currentItems = messagesRef.current;
-      const latestLoaded =
-        currentItems.length > 0
-          ? currentItems[currentItems.length - 1]
-          : cached?.messages?.[cached.messages.length - 1] || null;
-
-      const latestId = latestLoaded
-        ? Number(latestLoaded.message_id ?? latestLoaded.MESSAGE_ID)
-        : null;
-
-      const query = latestId
-        ? `afterId=${latestId}&limit=${INITIAL_BATCH_LIMIT}`
-        : `limit=${INITIAL_BATCH_LIMIT}`;
-
-      const response = await fetch(
-        `${API_URL}/api/messages/${chatId}?${query}`,
+      // refresh the recent window so cached messages also get their receipts
+      const response = await fetchWithDatabaseRetry(
+        `${API_URL}/api/messages/${chatId}?limit=${INITIAL_BATCH_LIMIT}`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -165,28 +155,15 @@ export function useChatMessages({ chatId, token, currentUserId }) {
 
       const rawFetched = Array.isArray(data.messages) ? data.messages : [];
 
-      if (latestId) {
-        if (rawFetched.length > 0) {
-          await prepareMediaBatch(rawFetched, 800);
-          mergeRawChatMessages(chatId, rawFetched);
-          const normalizedDelta = rawFetched.map(normalizeMessage);
-          setMessages((prev) => {
-            const seen = new Set(prev.map((m) => String(m.message_id)));
-            const unique = normalizedDelta.filter(
-              (m) => !seen.has(String(m.message_id)),
-            );
-            return unique.length > 0 ? [...prev, ...unique] : prev;
-          });
-        }
-      } else {
-        await prepareMediaBatch(rawFetched, 1200);
-        const updatedCache = mergeRawChatMessages(chatId, rawFetched, {
-          hasMore: data.hasMore ?? rawFetched.length >= INITIAL_BATCH_LIMIT,
-        });
-        const win = getInitialWindow(updatedCache);
-        setMessages(win.items);
-        setHasMore(win.hasMore);
-      }
+      mergeRawChatMessages(chatId, rawFetched, {
+        hasMore: cached?.hasMore ?? data.hasMore,
+      });
+      const freshMessages = rawFetched.map(normalizeMessage);
+      setMessages((previous) => mergeRecentMessages(previous, freshMessages));
+      if (!cached?.messages.length) setHasMore(Boolean(data.hasMore));
+      prepareMediaBatch(rawFetched, 800).catch((error) => {
+        console.warn("Message media preparation failed:", error.message);
+      });
     } catch (err) {
       if (isTokenExpiredError(null, err?.message)) {
         await handleSessionExpired();
@@ -219,7 +196,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     setLoadingOlder(true);
 
     try {
-      const response = await fetch(
+      const response = await fetchWithDatabaseRetry(
         `${API_URL}/api/messages/${chatId}?limit=${OLDER_PAGE_LIMIT}&beforeId=${oldestId}`,
         {
           headers: {

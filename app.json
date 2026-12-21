@@ -2,7 +2,7 @@
   "expo": {
     "name": "Texting",
     "slug": "texting-app",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon.png",
     "scheme": "textingapp",
@@ -49,7 +49,13 @@
       "expo-image",
       "expo-video",
       "expo-audio",
-      ["expo-notifications", { "defaultChannel": "messages" }]
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "messages",
+          "icon": "./assets/images/android-notification-icon.png"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

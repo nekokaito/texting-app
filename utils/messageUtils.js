@@ -5,6 +5,20 @@ const mediaPreviewLabels = new Map([
   ["DOCUMENT", "Attachment"],
 ]);
 
+export function selectGroupPins(items) {
+  // reserve space for the latest item of each kind
+  const latest = new Map();
+  for (const item of items) {
+    if (
+      !latest.has(item.kind) ||
+      latest.get(item.kind).createdAt < item.createdAt
+    ) {
+      latest.set(item.kind, item);
+    }
+  }
+  return [...latest.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export function getChatPreviewType(chat) {
   const type =
     chat.LAST_MESSAGE_TYPE ??
@@ -64,6 +78,8 @@ export function normalizeMessage(message = {}) {
     content: message.MESSAGE_TEXT ?? message.content ?? "",
     message_type: message.MESSAGE_TYPE ?? message.message_type ?? "TEXT",
     created_at: message.SENT_AT ?? message.created_at ?? null,
+    message_status:
+      message.MESSAGE_STATUS ?? message.message_status ?? message.status,
     reply_to: message.REPLY_TO ?? message.reply_to ?? null,
     is_forwarded:
       message.IS_FORWARDED === "Y" ||
@@ -77,6 +93,10 @@ export function normalizeMessage(message = {}) {
       message.IS_STARRED === "Y" ||
       message.IS_STARRED === true ||
       message.is_starred === true,
+    is_deleted:
+      message.DELETED_FOR_ALL === "Y" ||
+      message.deleted_for_all === true ||
+      message.is_deleted === true,
     attachments: Array.isArray(rawAttachments) ? rawAttachments : [],
   };
 }
@@ -92,4 +112,35 @@ export function formatMessageTime(date) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+// keep live read receipts when an older response completes
+export function mergeRecentMessages(previous, fresh) {
+  const messages = new Map(
+    previous.map((message) => [message.message_id, message]),
+  );
+  for (const message of fresh) {
+    const existing = messages.get(message.message_id);
+    messages.set(
+      message.message_id,
+      existing?.message_status === "SEEN" && message.message_status !== "SEEN"
+        ? { ...message, message_status: "SEEN" }
+        : message,
+    );
+  }
+  return [...messages.values()].sort((a, b) => a.message_id - b.message_id);
+}
+
+export function formatChatListTime(value, now = Date.now()) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+
+  return now - date.getTime() >= 24 * 60 * 60 * 1000
+    ? date.toLocaleDateString("en-US")
+    : date.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      });
 }

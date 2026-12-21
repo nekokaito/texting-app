@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -69,10 +70,10 @@ export default function AssignmentsPage() {
       if (!token) return;
 
       const [assignmentsRes, membersRes] = await Promise.all([
-        fetch(`${API_URL}/api/chats/${id}/assignments`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/assignments`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
-        fetch(`${API_URL}/api/chats/${id}/members`, {
+        fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/members`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
@@ -256,7 +257,7 @@ export default function AssignmentsPage() {
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession || "{}")?.token;
 
-      const res = await fetch(
+      const res = await fetchWithDatabaseRetry(
         `${API_URL}/api/assignments/${assignmentId}/submissions`,
         {
           headers: { Authorization: `Bearer ${token}` },

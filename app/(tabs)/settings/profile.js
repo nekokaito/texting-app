@@ -1,5 +1,4 @@
-import * as ImagePicker from "expo-image-picker";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
@@ -14,7 +13,10 @@ import {
   ProfileLoadStatus,
   ProfileSettingsLayout,
 } from "../../../components/ProfileSettingsLayout";
-import { uploadProfilePicture } from "../../../utils/profilePicture";
+import {
+  pickProfilePicture,
+  uploadProfilePicture,
+} from "../../../utils/profilePicture";
 import {
   requestProfile,
   useEditableProfile,
@@ -22,6 +24,8 @@ import {
 
 export default function EditProfile() {
   const router = useRouter();
+  const pathname = usePathname();
+  const { field } = useLocalSearchParams();
   const { colors } = useTheme();
   const { profile, error: loadError, retry } = useEditableProfile();
   const [draft, setDraft] = useState({});
@@ -50,6 +54,7 @@ export default function EditProfile() {
   const lastName = lastNameEdit ?? savedLastName.join(" ");
   const email = draft.email ?? profile.email ?? "";
   const username = draft.username ?? profile.username ?? "";
+  const bio = draft.bio ?? profile.bio ?? "";
   const nextChange = profile.nextUsernameChange
     ? new Date(profile.nextUsernameChange)
     : null;
@@ -58,14 +63,9 @@ export default function EditProfile() {
 
   async function pickPhoto() {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-      if (!result.canceled && result.assets[0]) {
-        setPhoto({ ...result.assets[0], uploadedUrl: null });
+      const asset = await pickProfilePicture();
+      if (asset) {
+        setPhoto({ ...asset, uploadedUrl: null });
         setError("");
       }
     } catch {
@@ -96,7 +96,7 @@ export default function EditProfile() {
       }
       await requestProfile("", "PUT", changes);
       if (router.canGoBack()) router.back();
-      else router.replace("/settings");
+      else router.replace("/profile");
     } catch (error) {
       setError(error.message);
       retry();
@@ -152,6 +152,7 @@ export default function EditProfile() {
         <TextInput
           mode="outlined"
           label="Username"
+          autoFocus={field === "username" && !usernameLocked}
           value={username}
           onChangeText={(value) => update("username", value)}
           editable={!busy && !usernameLocked}
@@ -164,12 +165,31 @@ export default function EditProfile() {
             : "After you change your username, you can change it again in 15 days."}
         </Text>
       </View>
+      <TextInput
+        mode="outlined"
+        label="Bio"
+        autoFocus={field === "bio"}
+        value={bio}
+        onChangeText={(value) => update("bio", value)}
+        disabled={busy}
+        multiline
+        maxLength={250}
+      />
       <List.Item
         title="Phone number"
         description={profile.phoneNumber}
         left={(props) => <List.Icon {...props} icon="cellphone" />}
         right={(props) => <List.Icon {...props} icon="chevron-right" />}
-        onPress={busy ? undefined : () => router.push("/settings/change-phone")}
+        onPress={
+          busy
+            ? undefined
+            : () =>
+                router.push(
+                  pathname.startsWith("/profile")
+                    ? "/profile/change-phone"
+                    : "/settings/change-phone",
+                )
+        }
       />
       {error ? (
         <Text accessibilityRole="alert" style={{ color: colors.error }}>

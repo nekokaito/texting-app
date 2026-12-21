@@ -11,8 +11,7 @@ export default function ContactsLayout() {
         headerTitleStyle: { color: theme.colors.onSurface },
       }}
     >
-      {" "}
-      <Stack.Screen name="index" options={{ title: "Contacts" }} />{" "}
+      <Stack.Screen name="index" options={{ title: "Contacts" }} />
     </Stack>
   );
 }

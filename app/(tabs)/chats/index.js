@@ -1,9 +1,10 @@
-import { Stack, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -14,6 +15,7 @@ import { Searchbar, useTheme } from "react-native-paper";
 import ChatRow from "../../../components/ChatRow";
 import { API_URL } from "../../../constants/API";
 import { defaultStyles } from "../../../constants/Styles";
+import { useSocket } from "../../../hooks/useSocket";
 import {
   getCachedChats,
   hydrateChatCache,
@@ -28,11 +30,16 @@ import { getItem } from "../../../utils/storage";
 
 const SESSION_KEY = "user_session";
 const PAGE_SIZE = 20;
-const isWeb = Platform.OS === "web";
+const CHAT_CATEGORIES = [
+  { value: "all", label: "All", empty: "No conversations yet." },
+  { value: "unread", label: "Unread", empty: "No unread chats." },
+  { value: "groups", label: "Groups", empty: "No group chats yet." },
+];
 
 export default function ChatIndex() {
   const { colors } = useTheme();
   const router = useRouter();
+  const socket = useSocket();
 
   const initialCached = getCachedChats();
   const [chats, setChats] = useState(initialCached);
@@ -41,17 +48,23 @@ export default function ChatIndex() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [category, setCategory] = useState(CHAT_CATEGORIES[0]);
   const [error, setError] = useState("");
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [presence, setPresence] = useState({});
 
   const offsetRef = useRef(initialCached.length);
   const isFetchingRef = useRef(false);
-  const isFirstSearchMountRef = useRef(true);
+  const activeRequest = useRef(null);
+  const hasFetched = useRef(false);
 
   // loads a page of conversations for the chat list
   const fetchChatsPage = useCallback(
     async ({ reset = false, query = "" } = {}) => {
       if (isFetchingRef.current && !reset) return;
+      activeRequest.current?.abort();
+      const controller = new AbortController();
+      activeRequest.current = controller;
       isFetchingRef.current = true;
 
       try {
@@ -93,11 +106,15 @@ export default function ChatIndex() {
         if (query.trim()) {
           params.set("search", query.trim());
         }
+        if (category.value !== "all") {
+          params.set("category", category.value);
+        }
 
-        const response = await fetch(
+        const response = await fetchWithDatabaseRetry(
           `${API_URL}/api/chats?${params.toString()}`,
           {
             method: "GET",
+            signal: controller.signal,
             headers: {
               Authorization: `Bearer ${session.token}`,
               "Content-Type": "application/json",
@@ -130,6 +147,8 @@ export default function ChatIndex() {
           );
         }
 
+        if (controller.signal.aborted) return;
+        hasFetched.current = true;
         const incoming = data.chats;
         setHasMore(
           data.hasMore !== undefined
@@ -140,7 +159,7 @@ export default function ChatIndex() {
         if (reset) {
           offsetRef.current = incoming.length;
           setChats(incoming);
-          if (!query.trim()) {
+          if (!query.trim() && category.value === "all") {
             setCachedChats(incoming);
           }
         } else {
@@ -152,11 +171,12 @@ export default function ChatIndex() {
               (c) => !seen.has(String(c.CHAT_ID ?? c.chat_id)),
             );
             const combined = [...prev, ...uniqueNew];
-            offsetRef.current = combined.length;
             return combined;
           });
+          offsetRef.current = currentOffset + incoming.length;
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         if (isTokenExpiredError(null, err?.message)) {
           await handleSessionExpired(router);
           return;
@@ -164,20 +184,22 @@ export default function ChatIndex() {
         console.warn("Fetch chats warning:", err.message);
         setError(err.message || "Something went wrong.");
       } finally {
-        isFetchingRef.current = false;
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (activeRequest.current === controller) {
+          isFetchingRef.current = false;
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [router],
+    [category, router],
   );
 
   useEffect(() => {
     if (getCachedChats().length === 0) {
       hydrateChatCache().then(() => {
         const hydrated = getCachedChats();
-        if (hydrated.length > 0) {
+        if (!hasFetched.current && hydrated.length > 0) {
           setChats(hydrated);
           offsetRef.current = hydrated.length;
           setLoading(false);
@@ -188,24 +210,59 @@ export default function ChatIndex() {
 
   useFocusEffect(
     useCallback(() => {
-      if (getCachedChats().length === 0 && chats.length === 0) {
-        setLoading(true);
-      }
-      fetchChatsPage({ reset: true, query: searchQuery });
-    }, [fetchChatsPage, searchQuery]),
+      let timer;
+      let running = false;
+      let refreshQueued = false;
+      let focused = true;
+
+      // coalesce socket updates and apply the server's latest ordering
+      const refresh = async () => {
+        if (running) {
+          refreshQueued = true;
+          return;
+        }
+        running = true;
+        do {
+          refreshQueued = false;
+          await fetchChatsPage({ reset: true, query: searchQuery });
+        } while (focused && refreshQueued);
+        running = false;
+      };
+      const scheduleRefresh = () => {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 150);
+      };
+      scheduleRefresh();
+      socket?.on("chat_list_changed", scheduleRefresh);
+      socket?.on("connect", scheduleRefresh);
+      return () => {
+        focused = false;
+        clearTimeout(timer);
+        activeRequest.current?.abort();
+        socket?.off("chat_list_changed", scheduleRefresh);
+        socket?.off("connect", scheduleRefresh);
+      };
+    }, [fetchChatsPage, searchQuery, socket]),
   );
 
   useEffect(() => {
-    if (isFirstSearchMountRef.current) {
-      isFirstSearchMountRef.current = false;
-      return;
-    }
-    const timer = setTimeout(() => {
-      setLoading(true);
-      fetchChatsPage({ reset: true, query: searchQuery });
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [searchQuery, fetchChatsPage]);
+    if (!socket) return;
+    const onStatus = ({ userId, status }) => {
+      if (userId != null) {
+        setPresence((previous) => ({
+          ...previous,
+          [userId]: status === "ONLINE",
+        }));
+      }
+    };
+    const resetPresence = () => setPresence({});
+    socket.on("user_status", onStatus);
+    socket.on("disconnect", resetPresence);
+    return () => {
+      socket.off("user_status", onStatus);
+      socket.off("disconnect", resetPresence);
+    };
+  }, [socket]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -218,26 +275,23 @@ export default function ChatIndex() {
     fetchChatsPage({ reset: false, query: searchQuery });
   }, [loading, refreshing, loadingMore, hasMore, fetchChatsPage, searchQuery]);
 
-  const headerSearchBarOptions = useMemo(
-    () => ({
-      placeholder: "Search chats...",
-      textColor: colors.onSurface,
-      hintTextColor: colors.onSurfaceVariant,
-      headerIconColor: colors.primary,
-      barTintColor: colors.surfaceVariant,
-      onChangeText: (event) => {
-        const nextQuery =
-          typeof event === "string" ? event : (event?.nativeEvent?.text ?? "");
-        setSearchQuery(nextQuery);
-      },
-      onCancelButtonPress: () => setSearchQuery(""),
-      onClose: () => setSearchQuery(""),
-    }),
-    [colors],
-  );
+  function selectCategory(nextCategory) {
+    if (category === nextCategory) return;
+    // prevent the previous category or disk cache from filling the new list
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    hasFetched.current = true;
+    setChats([]);
+    setLoading(true);
+    setCategory(nextCategory);
+  }
 
   const renderItem = ({ item }) => (
-    <ChatRow chat={item} currentUserId={currentUserId} />
+    <ChatRow
+      chat={item}
+      currentUserId={currentUserId}
+      online={presence[item.otherUser?.userId ?? item.OTHER_USER_ID]}
+    />
   );
 
   const renderEmpty = () => {
@@ -256,9 +310,7 @@ export default function ChatIndex() {
     return (
       <View style={styles.messageContainer}>
         <Text style={{ color: colors.onSurfaceVariant }}>
-          {searchQuery.trim()
-            ? "No matching conversations."
-            : "No conversations yet."}
+          {searchQuery.trim() ? "No matching conversations." : category.empty}
         </Text>
       </View>
     );
@@ -266,40 +318,65 @@ export default function ChatIndex() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Stack.Screen
-        options={{
-          title: "Chats",
-          headerTitleAlign: "left",
-          headerShadowVisible: false,
-          headerStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.onSurface,
-          headerTitleStyle: {
-            fontSize: 28,
-            fontWeight: "700",
-            color: colors.onSurface,
+      <Searchbar
+        icon="magnify"
+        clearIcon="close"
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        accessibilityLabel="Search chats"
+        placeholder="Search chats"
+        mode="bar"
+        elevation={0}
+        style={[
+          styles.searchBar,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.outlineVariant,
           },
-          ...(!isWeb ? { headerSearchBarOptions } : {}),
-        }}
+        ]}
+        inputStyle={styles.searchInput}
+        iconColor={colors.onSurfaceVariant}
+        placeholderTextColor={colors.onSurfaceVariant}
       />
-
-      {isWeb ? (
-        <Searchbar
-          icon="magnify"
-          clearIcon="close"
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Search chats..."
-          mode="bar"
-          elevation={0}
-          style={[
-            styles.webSearchBar,
-            { backgroundColor: colors.surfaceVariant },
-          ]}
-          inputStyle={styles.webSearchInput}
-          iconColor={colors.onSurfaceVariant}
-          placeholderTextColor={colors.onSurfaceVariant}
-        />
-      ) : null}
+      <View style={styles.categories} accessibilityRole="tablist">
+        {CHAT_CATEGORIES.map((item) => {
+          const selected = category === item;
+          return (
+            <Pressable
+              key={item.value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => selectCategory(item)}
+              style={({ pressed }) => [
+                styles.category,
+                {
+                  backgroundColor: selected
+                    ? colors.primaryContainer
+                    : pressed
+                      ? colors.surfaceVariant
+                      : colors.surface,
+                  borderColor: selected
+                    ? colors.primary
+                    : colors.outlineVariant,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.categoryLabel,
+                  {
+                    color: selected
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
+                  },
+                ]}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       {loading && chats.length === 0 ? (
         <View style={styles.loadingContainer}>
@@ -308,6 +385,8 @@ export default function ChatIndex() {
       ) : (
         <FlatList
           data={chats}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           renderItem={renderItem}
           keyExtractor={(item, index) =>
             item.CHAT_ID != null ? String(item.CHAT_ID) : String(index)
@@ -348,17 +427,34 @@ export default function ChatIndex() {
 }
 
 const styles = StyleSheet.create({
+  categories: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 4,
+  },
+  category: {
+    borderWidth: 1,
+    borderRadius: 24,
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 15,
+    paddingVertical: 6,
+  },
+  categoryLabel: { fontSize: 14, fontWeight: "600" },
   container: {
     flex: 1,
   },
-  webSearchBar: {
+  searchBar: {
     marginHorizontal: 16,
     marginTop: 8,
     marginBottom: 8,
-    borderRadius: 12,
-    height: 46,
+    borderRadius: 24,
+    borderWidth: 1,
+    height: 48,
   },
-  webSearchInput: {
+  searchInput: {
     fontSize: 15,
     minHeight: 0,
   },

@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Platform } from "react-native";
@@ -34,9 +35,12 @@ export function useChatActions(id) {
       try {
         const storedSession = await getItem("user_session");
         const token = tokenOverride || JSON.parse(storedSession)?.token;
-        const res = await fetch(`${API_URL}/api/notifications/mute/${id}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await fetchWithDatabaseRetry(
+          `${API_URL}/api/notifications/mute/${id}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
         if (res.ok) {
           const data = await res.json();
           setIsChatMuted(Boolean(data.isMuted));

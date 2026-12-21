@@ -661,17 +661,10 @@ function MessageBubble({
   onLongPress,
   onOpenMedia,
   onOpenAnnouncement,
-  isLastMessage,
 }) {
   const isMine =
     currentUserId != null &&
     String(message.sender_id) === String(currentUserId);
-
-  const statusLabels = {
-    SENT: "Sent",
-    DELIVERED: "Delivered",
-    SEEN: "Seen",
-  };
 
   const messageStatus = String(
     message.message_status ??
@@ -713,6 +706,18 @@ function MessageBubble({
 
   const triggerLongPress = () => onLongPress(message);
 
+  const renderReceipt = (color) =>
+    isMine &&
+    !isDeleted && (
+      <AppIcon
+        name={messageStatus === "SEEN" ? "check-all" : "check"}
+        size={15}
+        color={color}
+        accessible
+        accessibilityLabel={messageStatus === "SEEN" ? "Read" : "Sent"}
+      />
+    );
+
   const renderMetaFooter = (extraStyle, overMedia = false) => (
     <View style={[metaStyles.row, extraStyle]}>
       {!isDeleted && isStarred && (
@@ -746,6 +751,7 @@ function MessageBubble({
       >
         {formatMessageTime(message.created_at)}
       </Text>
+      {renderReceipt(overMedia ? "#FFFFFF" : metaColor)}
     </View>
   );
 
@@ -1023,20 +1029,10 @@ function MessageBubble({
               >
                 {formatMessageTime(message.created_at)}
               </Text>
+              {renderReceipt(theme.colors.onSurfaceVariant)}
             </View>
           </View>
         </Pressable>
-
-        {isMine && isLastMessage && (
-          <Text
-            style={[
-              styles.messageStatusText,
-              { alignSelf: "flex-end", marginRight: 12 },
-            ]}
-          >
-            {statusLabels[messageStatus] || "Sent"}
-          </Text>
-        )}
       </View>
     );
   }
@@ -1339,12 +1335,6 @@ function MessageBubble({
           ) : null}
         </View>
       </Pressable>
-
-      {isMine && isLastMessage && (
-        <Text style={styles.messageStatusText}>
-          {statusLabels[messageStatus] || "Sent"}
-        </Text>
-      )}
     </View>
   );
 }

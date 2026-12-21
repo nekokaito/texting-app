@@ -1,3 +1,4 @@
+import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import { Image as ExpoImage } from "expo-image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -195,7 +196,7 @@ export default function ChatSharedResourcesPage() {
         return;
       }
 
-      const res = await fetch(
+      const res = await fetchWithDatabaseRetry(
         `${API_URL}/api/chats/${chatId}/shared-resources`,
         {
           headers: {

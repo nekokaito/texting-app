@@ -1,11 +1,9 @@
+import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -22,6 +20,7 @@ import {
   useTheme,
 } from "react-native-paper";
 
+import ProfileAvatar from "../../../components/ProfileAvatar";
 import { API_URL } from "../../../constants/API";
 import { getItem, removeItem } from "../../../utils/storage";
 
@@ -34,8 +33,6 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [profileError, setProfileError] = useState("");
-  const [ringProgress] = useState(() => new Animated.Value(0));
-  const showAvatar = !loading && Boolean(profile);
 
   // Fetch the authenticated user's profile
   const fetchProfile = useCallback(async () => {
@@ -65,13 +62,16 @@ export default function SettingsPage() {
         return;
       }
 
-      const response = await fetch(`${API_URL}/api/user/profile`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
+      const response = await fetchWithDatabaseRetry(
+        `${API_URL}/api/user/profile`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
         },
-      });
+      );
 
       const data = await response.json();
 
@@ -99,24 +99,6 @@ export default function SettingsPage() {
     useCallback(() => {
       fetchProfile();
     }, [fetchProfile]),
-  );
-
-  // wait for the avatar to appear, then replay the ring on each visit
-  useFocusEffect(
-    useCallback(() => {
-      if (!showAvatar) return;
-
-      ringProgress.setValue(0);
-      const animation = Animated.timing(ringProgress, {
-        toValue: 1,
-        duration: 2400,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
-        isInteraction: false,
-      });
-      animation.start();
-      return () => animation.stop();
-    }, [ringProgress, showAvatar]),
   );
 
   // Refresh profile
@@ -265,8 +247,8 @@ export default function SettingsPage() {
           <TouchableOpacity
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Edit profile"
-            onPress={() => router.push("/settings/profile")}
+            accessibilityLabel="View profile"
+            onPress={() => router.navigate("/profile")}
             style={[
               styles.profileContainer,
               {
@@ -291,66 +273,7 @@ export default function SettingsPage() {
               </View>
             ) : profile ? (
               <View style={styles.profileContent}>
-                <View style={styles.avatarFrame}>
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.avatarRing,
-                      {
-                        borderColor: colors.primary,
-                        opacity: ringProgress.interpolate({
-                          inputRange: [0, 0.65, 1],
-                          outputRange: [0.2, 0.2, 1],
-                        }),
-                      },
-                    ]}
-                  />
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.avatarRing,
-                      {
-                        borderTopColor: colors.primary,
-                        borderRightColor: colors.primary,
-                        opacity: ringProgress.interpolate({
-                          inputRange: [0, 0.65, 1],
-                          outputRange: [1, 1, 0],
-                        }),
-                        transform: [
-                          {
-                            rotate: ringProgress.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: ["0deg", "360deg"],
-                            }),
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  {profile.profilePicture ? (
-                    <Image
-                      source={{
-                        uri: profile.profilePicture,
-                      }}
-                      style={styles.profileImage}
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.profilePlaceholder,
-                        {
-                          backgroundColor: colors.surfaceVariant,
-                        },
-                      ]}
-                    >
-                      <List.Icon
-                        icon="account-outline"
-                        color={colors.onSurfaceVariant}
-                        style={styles.profilePlaceholderIcon}
-                      />
-                    </View>
-                  )}
-                </View>
+                <ProfileAvatar picture={profile.profilePicture} />
 
                 <View style={styles.profileInfo}>
                   <Text
@@ -492,39 +415,6 @@ const styles = StyleSheet.create({
   profileContent: {
     flexDirection: "row",
     alignItems: "center",
-  },
-
-  avatarFrame: {
-    width: 74,
-    height: 74,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  avatarRing: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 37,
-    borderWidth: 2,
-    borderColor: "transparent",
-  },
-
-  profileImage: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "#E0E0E0",
-  },
-
-  profilePlaceholder: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  profilePlaceholderIcon: {
-    margin: 0,
   },
 
   profileInfo: {

@@ -122,7 +122,7 @@ export const createChatStyles = (theme) =>
     },
 
     otherBubble: {
-      backgroundColor: theme.colors.elevation.level1,
+      backgroundColor: theme.dark ? "#222222" : theme.colors.elevation.level1,
       borderTopLeftRadius: 4,
     },
 
@@ -568,13 +568,6 @@ export const createChatStyles = (theme) =>
       opacity: 0.75,
     },
 
-    messageStatusText: {
-      color: theme.colors.onSurfaceVariant,
-      fontSize: 11,
-      marginTop: 3,
-      textAlign: "right",
-      opacity: 0.65,
-    },
     cameraIconContainer: {
       width: 42,
       height: 42,

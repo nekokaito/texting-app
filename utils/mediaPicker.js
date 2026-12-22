@@ -22,7 +22,9 @@ export const pickImageOrVideo = async () => {
 
   return {
     uri: asset.uri,
-    fileName: asset.fileName || `media-${Date.now()}`,
+    fileName:
+      asset.fileName || (asset.type === "video" ? "video.mp4" : "image.jpg"),
+    file: asset.file ?? null,
     mimeType: asset.mimeType,
     fileSize: asset.fileSize,
     type: asset.type,

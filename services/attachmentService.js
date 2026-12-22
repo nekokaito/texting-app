@@ -1,3 +1,4 @@
+import { File, Paths } from "expo-file-system";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
@@ -105,9 +106,24 @@ export async function pickDocumentFromDevice() {
   return {
     uri: asset.uri,
     name: asset.name || "document",
+    temporary: true,
     mimeType: asset.mimeType || "application/octet-stream",
     size: asset.size || 0,
     kind: "document",
     file: asset.file || null,
   };
+}
+
+// delete only copies owned by the app's picker cache
+export function releaseAttachment(attachment) {
+  if (Platform.OS === "web" || !attachment?.temporary || !attachment.uri)
+    return;
+  const cache = Paths.cache.uri.replace(/\/$/, "") + "/";
+  if (!attachment.uri.startsWith(cache)) return;
+  try {
+    const file = new File(attachment.uri);
+    if (file.exists) file.delete();
+  } catch {
+    console.warn("Could not remove cached attachment.");
+  }
 }

@@ -5,7 +5,9 @@ async function parseResponse(response) {
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(data.message || data.error || "Request failed.");
+    const error = new Error(data.message || data.error || "Request failed.");
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -46,9 +48,12 @@ export async function createMessage({
   messageType,
   replyTo,
   attachments,
+  isForwarded = false,
+  signal,
 }) {
   const response = await fetch(`${API_URL}/api/messages`, {
     method: "POST",
+    signal,
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
@@ -59,6 +64,7 @@ export async function createMessage({
       messageText,
       messageType,
       replyTo,
+      isForwarded,
       ...(attachments ? { attachments } : {}),
     }),
   });

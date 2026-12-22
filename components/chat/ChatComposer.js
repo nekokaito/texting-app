@@ -1,3 +1,4 @@
+import { releaseAttachment } from "../../services/attachmentService";
 import {
   Camera,
   Check,
@@ -45,6 +46,11 @@ export default function ChatComposer({
   onSendVoiceMessage,
   sending,
   uploading,
+  mediaDisabled,
+  mediaError,
+  onClearMediaError,
+  canCancelUpload,
+  onCancelUpload,
 }) {
   const [cameraOptionsVisible, setCameraOptionsVisible] = useState(false);
 
@@ -57,7 +63,7 @@ export default function ChatComposer({
     stopAndGetRecording,
   } = useVoiceRecorder();
 
-  const busy = sending || uploading;
+  const busy = sending || mediaDisabled;
   const AttachmentIcon = attachmentMenuVisible ? X : Plus;
   const CameraIcon = cameraOptionsVisible ? CircleX : Camera;
   const SendIcon = editingMessage ? Check : Send;
@@ -69,7 +75,11 @@ export default function ChatComposer({
     if (busy) return;
     const audioAttachment = await stopAndGetRecording();
     if (audioAttachment) {
-      await onSendVoiceMessage?.(audioAttachment);
+      try {
+        await onSendVoiceMessage?.(audioAttachment);
+      } finally {
+        releaseAttachment(audioAttachment);
+      }
     }
   };
 
@@ -154,6 +164,7 @@ export default function ChatComposer({
           </View>
 
           <Pressable
+            accessibilityLabel="Remove attachment"
             onPress={onRemoveAttachment}
             style={styles.removeAttachmentButton}
             disabled={uploading}
@@ -163,7 +174,51 @@ export default function ChatComposer({
         </View>
       )}
 
-      {cameraOptionsVisible && !isRecording && (
+      {!!mediaError && (
+        <View style={styles.attachmentPreview}>
+          <Text
+            accessibilityRole="alert"
+            style={[
+              styles.attachmentPreviewInfo,
+              { color: theme.colors.error },
+            ]}
+          >
+            {mediaError}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss attachment error"
+            onPress={onClearMediaError}
+            hitSlop={8}
+          >
+            <CircleX size={20} color={theme.colors.onSurfaceVariant} />
+          </Pressable>
+        </View>
+      )}
+
+      {uploading && (
+        <View style={styles.attachmentPreview}>
+          <ActivityIndicator size="small" color={theme.colors.primary} />
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.attachmentPreviewInfo, styles.attachmentPreviewName]}
+          >
+            {canCancelUpload ? "Uploading attachment…" : "Sending attachment…"}
+          </Text>
+          {canCancelUpload && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel upload"
+              onPress={onCancelUpload}
+              hitSlop={8}
+            >
+              <CircleX size={24} color={theme.colors.onSurfaceVariant} />
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {cameraOptionsVisible && !isRecording && !mediaDisabled && (
         <View style={styles.cameraQuickMenu}>
           <Pressable
             style={styles.attachmentOption}
@@ -232,9 +287,11 @@ export default function ChatComposer({
           {!editingMessage && (
             <Pressable
               style={styles.inputIcon}
+              accessibilityRole="button"
               accessibilityLabel={
                 attachmentMenuVisible ? "Close attachments" : "Add attachment"
               }
+              disabled={mediaDisabled}
               onPress={() => {
                 setCameraOptionsVisible(false);
                 onToggleAttachmentMenu();
@@ -250,7 +307,7 @@ export default function ChatComposer({
             placeholder={
               editingMessage
                 ? "Edit message"
-                : selectedAttachment
+                : selectedAttachment && !uploading
                   ? "Add a caption..."
                   : "Message"
             }
@@ -262,10 +319,11 @@ export default function ChatComposer({
 
           {!editingMessage &&
           text.trim().length === 0 &&
-          !selectedAttachment ? (
+          (!selectedAttachment || uploading) ? (
             <>
               <Pressable
                 style={styles.inputIcon}
+                accessibilityRole="button"
                 accessibilityLabel={
                   cameraOptionsVisible
                     ? "Close camera options"
@@ -282,6 +340,7 @@ export default function ChatComposer({
 
               <Pressable
                 style={styles.inputIcon}
+                accessibilityRole="button"
                 accessibilityLabel="Record voice message"
                 disabled={busy || isPreparing}
                 onPress={() => {
@@ -290,24 +349,25 @@ export default function ChatComposer({
                   startRecording();
                 }}
               >
-                {uploading ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={theme.colors.primary}
-                  />
-                ) : (
-                  <Mic size={22} color={theme.colors.primary} />
-                )}
+                <Mic size={22} color={theme.colors.primary} />
               </Pressable>
             </>
           ) : (
             <Pressable
+              accessibilityRole="button"
               accessibilityLabel={editingMessage ? "Save edit" : "Send message"}
               style={[styles.sendButton, sending && styles.sendButtonDisabled]}
               onPress={onSend}
-              disabled={busy || (editingMessage && text.trim().length === 0)}
+              disabled={
+                sending ||
+                (selectedAttachment &&
+                  !uploading &&
+                  !editingMessage &&
+                  mediaDisabled) ||
+                (editingMessage && text.trim().length === 0)
+              }
             >
-              {busy ? (
+              {sending ? (
                 <ActivityIndicator
                   size="small"
                   color={theme.colors.onPrimary}

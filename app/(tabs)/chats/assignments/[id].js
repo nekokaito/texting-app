@@ -27,11 +27,15 @@ import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
 } from "../../../../services/attachmentService";
-import { uploadAttachmentToCloudinary } from "../../../../services/mediaService";
+import {
+  uploadAttachmentToCloudinary,
+  useMediaUploadBusy,
+} from "../../../../services/mediaService";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
 export default function AssignmentsPage() {
+  const mediaBusy = useMediaUploadBusy();
   const { id } = useLocalSearchParams();
   const theme = useTheme();
   const { colors } = theme;
@@ -567,6 +571,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || creating}
                   onPress={handlePickQuestionDocument}
                 >
                   Attach PDF / File
@@ -575,6 +580,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || creating}
                   onPress={handlePickQuestionMedia}
                 >
                   Photo / Video
@@ -677,6 +683,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="upload"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={handlePickSubmissionFile}
                 >
                   Select File
@@ -685,6 +692,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={handlePickSubmissionMedia}
                 >
                   Photo / Video

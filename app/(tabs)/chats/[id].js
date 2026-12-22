@@ -1,3 +1,4 @@
+import AnchoredMenu from "../../../components/AnchoredMenu";
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import AppIcon from "../../../components/AppIcon";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -139,6 +140,11 @@ export default function ChatPage() {
     sendAttachment,
     sending,
     uploading,
+    mediaBusy,
+    mediaError,
+    setMediaError,
+    canCancelUpload,
+    cancelUpload,
     replyMessage,
     setReplyMessage,
     editingMessage,
@@ -160,9 +166,11 @@ export default function ChatPage() {
     currentUserId,
   });
 
-  const { capturePhoto, recordVideo, pickMedia, pickDocument } =
+  const { capturePhoto, recordVideo, pickMedia, pickDocument, pickerOpen } =
     useChatAttachments({
+      attachment: selectedAttachment,
       onAttachmentSelected: setSelectedAttachment,
+      onError: setMediaError,
       onCloseMenu: () => setAttachmentMenuVisible(false),
     });
 
@@ -788,8 +796,8 @@ export default function ChatPage() {
     return map;
   }, [messages]);
 
-  const handleMessageLongPress = useCallback((message) => {
-    setActionMessage(message);
+  const handleMessageLongPress = useCallback((message, anchor) => {
+    setActionMessage({ message, anchor });
   }, []);
 
   const handleOpenMedia = useCallback((mediaPayload) => {
@@ -871,10 +879,8 @@ export default function ChatPage() {
           />
         ),
         headerRight: () => (
-          <Menu
+          <AnchoredMenu
             visible={chatMenuVisible}
-            anchorPosition="bottom"
-            style={{ marginTop: 8 }}
             onDismiss={() => setChatMenuVisible(false)}
             anchor={
               <Pressable
@@ -935,7 +941,7 @@ export default function ChatPage() {
                 router.push(`/chats/info/${chatId}`);
               }}
             />
-          </Menu>
+          </AnchoredMenu>
         ),
       }}
     />
@@ -1131,7 +1137,7 @@ export default function ChatPage() {
               </View>
             ))}
 
-          {attachmentMenuVisible && (
+          {attachmentMenuVisible && !mediaBusy && !pickerOpen && (
             <AttachmentMenu
               styles={styles}
               onMediaPress={pickMedia}
@@ -1269,7 +1275,7 @@ export default function ChatPage() {
             onTakePhoto={capturePhoto}
             onRecordVideo={recordVideo}
             onSend={
-              selectedAttachment && !editingMessage
+              selectedAttachment && !editingMessage && !uploading
                 ? () => handleSendAttachment()
                 : handleSendMessage
             }
@@ -1278,6 +1284,11 @@ export default function ChatPage() {
             }
             sending={sending}
             uploading={uploading}
+            mediaDisabled={mediaBusy || pickerOpen || uploading}
+            mediaError={mediaError}
+            onClearMediaError={() => setMediaError("")}
+            canCancelUpload={canCancelUpload}
+            onCancelUpload={cancelUpload}
           />
         </KeyboardAvoidingView>
       </View>
@@ -1304,24 +1315,27 @@ export default function ChatPage() {
         onClose={() => setViewerVisible(false)}
       />
 
-      <MessageActionsModal
-        visible={Boolean(actionMessage)}
-        message={actionMessage}
-        currentUserId={currentUserId}
-        token={token}
-        theme={theme}
-        onClose={() => setActionMessage(null)}
-        onReply={(msg) => {
-          cancelEditingMessage();
-          setReplyMessage(msg);
-        }}
-        onEdit={(msg) => startEditingMessage(msg)}
-        onToggleStar={(msg) => toggleStarMessage(msg)}
-        onForwardToChats={(msg, targetChatIds) =>
-          forwardMessage(msg, targetChatIds)
-        }
-        onDelete={(msg, mode) => deleteMessage(msg, mode)}
-      />
+      {actionMessage && (
+        <MessageActionsModal
+          visible
+          message={actionMessage?.message}
+          anchor={actionMessage?.anchor}
+          currentUserId={currentUserId}
+          token={token}
+          theme={theme}
+          onClose={() => setActionMessage(null)}
+          onReply={(msg) => {
+            cancelEditingMessage();
+            setReplyMessage(msg);
+          }}
+          onEdit={(msg) => startEditingMessage(msg)}
+          onToggleStar={(msg) => toggleStarMessage(msg)}
+          onForwardToChats={(msg, targetChatIds) =>
+            forwardMessage(msg, targetChatIds)
+          }
+          onDelete={(msg, mode) => deleteMessage(msg, mode)}
+        />
+      )}
     </View>
   );
 }

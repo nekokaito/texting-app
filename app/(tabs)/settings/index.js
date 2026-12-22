@@ -1,3 +1,4 @@
+import { disconnectSocket } from "../../../services/socket";
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -22,7 +23,8 @@ import {
 
 import ProfileAvatar from "../../../components/ProfileAvatar";
 import { API_URL } from "../../../constants/API";
-import { getItem, removeItem } from "../../../utils/storage";
+import { signOut } from "../../../utils/authSession";
+import { getItem } from "../../../utils/storage";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -110,9 +112,9 @@ export default function SettingsPage() {
   // ends the session and returns to sign-in
   const handleLogout = async () => {
     try {
-      await removeItem("user_session");
+      await signOut();
+      disconnectSocket();
       setLogoutVisible(false);
-      router.replace("/welcome");
     } catch (error) {
       console.error("Logout Error:", error);
     }

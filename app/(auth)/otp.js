@@ -1,6 +1,6 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -21,33 +21,31 @@ import {
 import { useTheme } from "react-native-paper";
 
 import { API_URL } from "../../constants/API";
-import { connectSocket } from "../../services/socket";
-import { saveItem } from "../../utils/storage";
+import { saveSession } from "../../utils/authSession";
+import {
+  clearOtpPassword,
+  readOtpPassword,
+  requestOtp,
+} from "../../services/authService";
 
 const CELL_COUNT = 6;
-const SESSION_KEY = "user_session";
 
 export default function OTP() {
-  const {
-    phone,
-    purpose,
-    fullName,
-    username,
-    email,
-    profilePicture,
-    password,
-  } = useLocalSearchParams();
+  const { phone, purpose, fullName, username, email, profilePicture } =
+    useLocalSearchParams();
 
-  const router = useRouter();
   const { colors } = useTheme();
 
-  const cleanPhoneNumber = phone ? phone.replace(/\s/g, "") : "";
+  const cleanPhoneNumber =
+    typeof phone === "string" ? phone.replace(/\s/g, "") : "";
 
   const otpPurpose =
     purpose === "LOGIN" || purpose === "REGISTRATION" ? purpose : null;
 
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
+  const pending = useRef(false);
+  const password = readOtpPassword(phone, otpPurpose);
 
   const ref = useBlurOnFulfill({
     value: code,
@@ -59,36 +57,19 @@ export default function OTP() {
     setValue: setCode,
   });
 
-  useEffect(() => {
-    if (code.length === CELL_COUNT && !loading) {
-      verifyCode();
-    }
-  }, [code]);
-
-  const saveSession = async (data) => {
-    if (!data.token) {
-      throw new Error("Authentication token was not received");
-    }
-
-    const session = {
-      token: data.token,
-      user: data.user || null,
-    };
-
-    await saveItem(SESSION_KEY, JSON.stringify(session));
-  };
-
   // verifies the code and continues the sign-in or registration flow
-  const verifyCode = async () => {
+  const verifyCode = async (enteredCode) => {
     if (
-      loading ||
+      pending.current ||
+      !password ||
       !cleanPhoneNumber ||
       !otpPurpose ||
-      code.length !== CELL_COUNT
+      enteredCode.length !== CELL_COUNT
     ) {
       return;
     }
 
+    pending.current = true;
     setLoading(true);
 
     try {
@@ -107,7 +88,7 @@ export default function OTP() {
             email,
             profilePicture: profilePicture || null,
             password,
-            otp: code,
+            otp: enteredCode,
           }),
         });
       } else {
@@ -119,7 +100,7 @@ export default function OTP() {
           body: JSON.stringify({
             identifier: cleanPhoneNumber,
             password,
-            otp: code,
+            otp: enteredCode,
           }),
         });
       }
@@ -132,11 +113,8 @@ export default function OTP() {
         );
       }
 
-      await saveSession(data);
-
-      await connectSocket();
-
-      router.replace("/chats");
+      await saveSession({ token: data.token, user: data.user || null });
+      clearOtpPassword();
     } catch (error) {
       console.log("OTP verification error:", error);
 
@@ -147,35 +125,22 @@ export default function OTP() {
         error.message || "The verification code is incorrect or expired.",
       );
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   };
 
   // requests a fresh code for the same phone number
   const resendCode = async () => {
-    if (loading || !cleanPhoneNumber || !otpPurpose) {
+    if (pending.current || !cleanPhoneNumber || !otpPurpose) {
       return;
     }
 
+    pending.current = true;
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/send-otp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          phoneNumber: cleanPhoneNumber,
-          purpose: otpPurpose,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || data.error || "Unable to resend OTP");
-      }
+      await requestOtp(cleanPhoneNumber, otpPurpose);
 
       setCode("");
 
@@ -188,9 +153,12 @@ export default function OTP() {
         error.message || "Unable to resend the verification code.",
       );
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   };
+
+  if (!password) return <Redirect href="/phone" />;
 
   return (
     <View
@@ -248,7 +216,11 @@ export default function OTP() {
         ref={ref}
         {...props}
         value={code}
-        onChangeText={setCode}
+        onChangeText={(value) => {
+          const enteredCode = value.replace(/\D/g, "");
+          setCode(enteredCode);
+          if (enteredCode.length === CELL_COUNT) verifyCode(enteredCode);
+        }}
         cellCount={CELL_COUNT}
         rootStyle={styles.codeFieldRoot}
         keyboardType="number-pad"

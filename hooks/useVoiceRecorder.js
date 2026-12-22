@@ -139,6 +139,7 @@ export function useVoiceRecorder() {
       mimeType: isWeb ? "audio/webm" : "audio/mp4",
       size: fileSize,
       kind: "audio",
+      temporary: true,
       durationSeconds: Math.max(1, Math.round(durationMs / 1000)),
     };
   }, [audioRecorder, recorderState.durationMillis, resetAudioMode]);

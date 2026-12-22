@@ -4,10 +4,10 @@ import {
   ThemeProvider,
 } from "@react-navigation/native";
 import * as Notifications from "expo-notifications";
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo } from "react";
-import { Platform, useColorScheme } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Platform, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 import { paperIconSettings } from "../components/AppIcon";
 
@@ -24,18 +24,10 @@ import {
 import {
   clearStoredSession,
   isJwtTokenExpired,
-  onSessionExpired,
+  onSessionChanged,
+  SignedInContext,
 } from "../utils/authSession";
 import { getItem } from "../utils/storage";
-
-const PROTECTED_PREFIXES = [
-  "/chats",
-  "/contacts",
-  "/calls",
-  "/settings",
-  "/profile",
-  "/(tabs)",
-];
 
 const lightTheme = {
   ...MD3LightTheme,
@@ -46,14 +38,6 @@ const darkTheme = {
   ...MD3DarkTheme,
   colors: { ...MD3DarkTheme.colors, ...darkYellowColors },
 };
-
-// identifies routes that require a signed-in session
-function isProtectedPath(pathname) {
-  if (!pathname) return false;
-  return PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
 
 export default function RootLayout() {
   return (
@@ -66,7 +50,7 @@ export default function RootLayout() {
 function AppNavigation() {
   const colorScheme = useColorScheme();
   const router = useRouter();
-  const pathname = usePathname();
+  const [signedIn, setSignedIn] = useState(null);
 
   const isDark = colorScheme === "dark";
   const theme = isDark ? darkTheme : lightTheme;
@@ -88,14 +72,39 @@ function AppNavigation() {
     };
   }, [isDark, theme]);
 
+  // discard the startup read if a newer login or logout has already arrived
   useEffect(() => {
-    return onSessionExpired(() => {
-      router.replace("/welcome");
+    let current = true;
+    const unsubscribe = onSessionChanged((value) => {
+      current = false;
+      setSignedIn(value);
     });
-  }, [router]);
+
+    getItem("user_session")
+      .then(async (raw) => {
+        if (!current) return;
+        let token;
+        try {
+          token = JSON.parse(raw)?.token;
+        } catch {
+          token = null;
+        }
+        const valid = Boolean(token && !isJwtTokenExpired(token));
+        if (raw && !valid) await clearStoredSession();
+        if (current) setSignedIn(valid);
+      })
+      .catch(() => {
+        if (current) setSignedIn(false);
+      });
+
+    return () => {
+      current = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
-    if (Platform.OS === "web") return;
+    if (!signedIn || Platform.OS === "web") return;
 
     setupNotificationCategories().catch(() => {});
 
@@ -116,43 +125,15 @@ function AppNavigation() {
     return () => {
       subscription.remove();
     };
-  }, [router]);
+  }, [router, signedIn]);
 
   useEffect(() => {
-    let active = true;
-
-    const verifySessionAndPreload = async () => {
-      const rawSession = await getItem("user_session").catch(() => null);
-      let token = null;
-      try {
-        token = rawSession ? JSON.parse(rawSession)?.token : null;
-      } catch {
-        token = null;
-      }
-
-      if (!token || isJwtTokenExpired(token)) {
-        if (rawSession) {
-          await clearStoredSession();
-        }
-        if (active && isProtectedPath(pathname)) {
-          router.replace("/welcome");
-        }
-        return;
-      }
-
-      preloadTopChatsAndMedia();
-
-      if (Platform.OS !== "web") {
-        registerForPushNotificationsAsync().catch(() => {});
-      }
-    };
-
-    verifySessionAndPreload();
-
-    return () => {
-      active = false;
-    };
-  }, [pathname, router]);
+    if (!signedIn) return;
+    preloadTopChatsAndMedia();
+    if (Platform.OS !== "web") {
+      registerForPushNotificationsAsync().catch(() => {});
+    }
+  }, [signedIn]);
 
   return (
     <PaperProvider theme={theme} settings={paperIconSettings}>
@@ -166,14 +147,31 @@ function AppNavigation() {
         <InAppNotificationBanner />
         <DatabaseIssueDialog />
 
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: {
-              backgroundColor: theme.colors.background,
-            },
-          }}
-        />
+        {signedIn === null ? (
+          <ActivityIndicator size="large" style={{ flex: 1 }} />
+        ) : (
+          <SignedInContext.Provider value={signedIn}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: {
+                  backgroundColor: theme.colors.background,
+                },
+              }}
+            >
+              {/* removing a protected group also removes its entries from back history */}
+              <Stack.Screen name="index" />
+              <Stack.Protected guard={signedIn === false} redirectTo="/chats">
+                <Stack.Screen name="(welcome)/welcome" />
+                <Stack.Screen name="(auth)" />
+              </Stack.Protected>
+              <Stack.Protected guard={signedIn === true} redirectTo="/welcome">
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="(group)/create" />
+              </Stack.Protected>
+            </Stack>
+          </SignedInContext.Provider>
+        )}
       </ThemeProvider>
     </PaperProvider>
   );

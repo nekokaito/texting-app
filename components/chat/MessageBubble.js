@@ -5,6 +5,7 @@ import {
   cloneElement,
   Fragment,
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -84,7 +85,7 @@ async function handleOpenUrl(rawUrl) {
 }
 
 // renders links inside otherwise plain message text
-function renderLinkedText(content, linkStyle, onLongPress) {
+function LinkedText({ content, linkStyle, onLongPress }) {
   if (!content) return null;
   const parts = String(content).split(URL_SPLIT_REGEX);
 
@@ -704,7 +705,12 @@ function MessageBubble({
     [isMine, theme.colors.primary],
   );
 
-  const triggerLongPress = () => onLongPress(message);
+  const actionAnchor = useRef(null);
+  const triggerLongPress = useCallback(() => {
+    actionAnchor.current?.measureInWindow((x, y, width, height) => {
+      onLongPress(message, { x, y, width, height });
+    });
+  }, [message, onLongPress]);
 
   const renderReceipt = (color) =>
     isMine &&
@@ -755,6 +761,11 @@ function MessageBubble({
     </View>
   );
 
+  const announcement = useMemo(
+    () => parseAnnouncementMessage(messageType, message.content),
+    [messageType, message.content],
+  );
+
   if (isDeleted) {
     return (
       <View
@@ -765,6 +776,8 @@ function MessageBubble({
       >
         <Pressable onLongPress={triggerLongPress} delayLongPress={300}>
           <View
+            ref={actionAnchor}
+            collapsable={false}
             style={[
               styles.messageBubble,
               isMine ? styles.myBubble : styles.otherBubble,
@@ -794,11 +807,6 @@ function MessageBubble({
     );
   }
 
-  const announcement = useMemo(
-    () => parseAnnouncementMessage(messageType, message.content),
-    [messageType, message.content],
-  );
-
   if (announcement) {
     const isAssignment = announcement.kind === "ASSIGNMENT";
     const accentColor = isAssignment
@@ -812,7 +820,11 @@ function MessageBubble({
       : theme.colors.onPrimaryContainer;
 
     return (
-      <View style={announcementStyles.wrapper}>
+      <View
+        ref={actionAnchor}
+        collapsable={false}
+        style={announcementStyles.wrapper}
+      >
         <Pressable
           onPress={() => onOpenAnnouncement?.(announcement.kind)}
           onLongPress={triggerLongPress}
@@ -892,15 +904,15 @@ function MessageBubble({
                 { color: theme.colors.onSurfaceVariant },
               ]}
             >
-              {renderLinkedText(
-                announcement.body,
-                {
+              <LinkedText
+                content={announcement.body}
+                linkStyle={{
                   color: theme.colors.primary,
                   textDecorationLine: "underline",
                   fontWeight: "600",
-                },
-                triggerLongPress,
-              )}
+                }}
+                onLongPress={triggerLongPress}
+              />
             </Text>
           )}
 
@@ -1227,6 +1239,8 @@ function MessageBubble({
     >
       <Pressable onLongPress={triggerLongPress} delayLongPress={300}>
         <View
+          ref={actionAnchor}
+          collapsable={false}
           style={[
             styles.messageBubble,
             isMine ? styles.myBubble : styles.otherBubble,
@@ -1317,11 +1331,11 @@ function MessageBubble({
                   isMine ? styles.myMessageText : styles.otherMessageText,
                 ]}
               >
-                {renderLinkedText(
-                  message.content,
-                  bubbleLinkStyle,
-                  triggerLongPress,
-                )}
+                <LinkedText
+                  content={message.content}
+                  linkStyle={bubbleLinkStyle}
+                  onLongPress={triggerLongPress}
+                />
               </Text>
 
               {renderMetaFooter()}

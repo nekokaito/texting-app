@@ -84,7 +84,8 @@ export function normalizeMessage(message = {}) {
     is_forwarded:
       message.IS_FORWARDED === "Y" ||
       message.IS_FORWARDED === true ||
-      message.is_forwarded === true,
+      message.is_forwarded === true ||
+      message.is_forwarded === "Y",
     is_edited:
       message.IS_EDITED === "Y" ||
       message.IS_EDITED === true ||

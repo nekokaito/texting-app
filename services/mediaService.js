@@ -1,117 +1,133 @@
-import { File } from "expo-file-system";
-import * as LegacyFileSystem from "expo-file-system/legacy";
+import { File, UploadType } from "expo-file-system";
+import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { API_URL } from "../constants/API";
+import { classifyMedia, mediaSizeError } from "../utils/mediaPolicy.mjs";
+import { createUploadGate } from "../utils/uploadGate.mjs";
 
-// gets the signed upload details from the server
-export async function getUploadSignature(token = null) {
-  const response = await fetch(`${API_URL}/api/media/signature`, {
-    method: "POST",
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({}),
-  });
+export const mediaUploadGate = createUploadGate();
 
-  const data = await response.json();
-
-  if (!response.ok || !data.success) {
-    throw new Error(
-      data.message || "Could not get Cloudinary upload signature",
-    );
-  }
-
-  return data;
+export function useMediaUploadBusy() {
+  return useSyncExternalStore(
+    mediaUploadGate.subscribe,
+    mediaUploadGate.isActive,
+    () => false,
+  );
 }
 
-// uploads an attachment using the platform's supported method
-export async function uploadToCloudinary(attachment, token = null) {
-  const signatureData = await getUploadSignature(token);
-
-  const cloudinaryUrl = `https://api.cloudinary.com/v1_1/${signatureData.cloudName}/auto/upload`;
-  const fileName = attachment.name || attachment.fileName || "attachment";
+// check the file itself when a device picker omits the size
+export async function inspectAttachment(attachment, signal) {
+  const name = attachment.name || attachment.fileName;
+  const declaredType = attachment.mimeType || "application/octet-stream";
+  const kind = name && classifyMedia(name, declaredType);
+  if (!kind) throw new Error("This file type is not supported.");
+  const extension = name.split(".").pop().toLowerCase();
   const mimeType =
-    attachment.mimeType || attachment.type || "application/octet-stream";
+    declaredType === "application/octet-stream" && kind !== "document"
+      ? kind + "/" + (extension === "jpg" ? "jpeg" : extension)
+      : declaredType;
 
-  // 1. Web upload
-  if (Platform.OS === "web") {
-    let webFile = attachment.file;
-
-    if (!webFile) {
-      const fileResponse = await fetch(attachment.uri);
-      if (!fileResponse.ok) {
-        throw new Error("Could not read the selected file");
-      }
-      const blob = await fileResponse.blob();
-      webFile = new globalThis.File([blob], fileName, { type: mimeType });
-    }
-
-    const formData = new FormData();
-    formData.append("file", webFile);
-    formData.append("api_key", String(signatureData.apiKey));
-    formData.append("timestamp", String(signatureData.timestamp));
-    formData.append("folder", signatureData.folder);
-    formData.append("signature", signatureData.signature);
-
-    const uploadResponse = await fetch(cloudinaryUrl, {
-      method: "POST",
-      body: formData,
-    });
-
-    const uploadData = await uploadResponse.json();
-    if (!uploadResponse.ok || !uploadData.secure_url) {
-      throw new Error(uploadData.error?.message || "Cloudinary upload failed");
-    }
-    return uploadData;
+  let webFile = attachment.file;
+  if (Platform.OS === "web" && !webFile) {
+    const response = await fetch(attachment.uri, { signal });
+    if (!response.ok) throw new Error("Unable to read the selected file.");
+    webFile = await response.blob();
   }
 
-  // 2. Native iOS / Android upload (supports all file types: PDF, Office, Archives, Audio, Images, Videos)
+  const size =
+    webFile?.size ||
+    attachment.size ||
+    attachment.fileSize ||
+    (Platform.OS === "web" ? 0 : new File(attachment.uri).size);
+  const error = mediaSizeError(kind, size);
+  if (error) throw new Error(error);
+
+  return { name, mimeType, webFile, kind };
+}
+
+// the caller holds the upload gate until the attachment flow finishes
+export async function uploadMedia(
+  attachment,
+  token,
+  controller = new AbortController(),
+) {
+  const { signal } = controller;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 120_000);
+
   try {
-    const formData = new FormData();
-    const nativeFile = new File(attachment.uri);
-    formData.append("file", nativeFile);
-    formData.append("api_key", String(signatureData.apiKey));
-    formData.append("timestamp", String(signatureData.timestamp));
-    formData.append("folder", signatureData.folder);
-    formData.append("signature", signatureData.signature);
-
-    const uploadResponse = await fetch(cloudinaryUrl, {
-      method: "POST",
-      body: formData,
-    });
-
-    const uploadData = await uploadResponse.json();
-    if (!uploadResponse.ok || !uploadData.secure_url) {
-      throw new Error(uploadData.error?.message || "Cloudinary upload failed");
-    }
-    return uploadData;
-  } catch {
-    // Fallback to Expo legacy multipart upload if content:// or cache URI needs streaming
-    const result = await LegacyFileSystem.uploadAsync(
-      cloudinaryUrl,
-      attachment.uri,
-      {
-        httpMethod: "POST",
-        uploadType: LegacyFileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: "file",
-        mimeType,
-        parameters: {
-          api_key: String(signatureData.apiKey),
-          timestamp: String(signatureData.timestamp),
-          folder: String(signatureData.folder),
-          signature: String(signatureData.signature),
-        },
-      },
+    const { name, mimeType, webFile } = await inspectAttachment(
+      attachment,
+      signal,
     );
-
-    const parsed = JSON.parse(result.body || "{}");
-    if (result.status < 200 || result.status >= 300 || !parsed.secure_url) {
-      throw new Error(parsed.error?.message || "Cloudinary upload failed");
+    const url = API_URL + "/api/media/attachments";
+    const headers = {
+      Authorization: "Bearer " + token,
+      Accept: "application/json",
+    };
+    let status;
+    let responseBody;
+    try {
+      if (Platform.OS === "web") {
+        const body = new FormData();
+        body.append("file", webFile.slice(0, webFile.size, mimeType), name);
+        const response = await fetch(url, {
+          method: "POST",
+          headers,
+          body,
+          signal,
+        });
+        status = response.status;
+        responseBody = await response.text();
+      } else {
+        // expo's native fetch cannot encode uri objects in multipart forms
+        const response = await new File(attachment.uri).upload(url, {
+          uploadType: UploadType.MULTIPART,
+          fieldName: "file",
+          mimeType,
+          headers,
+          signal,
+        });
+        status = response.status;
+        responseBody = response.body;
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new Error("Upload failed. Please try again.", { cause: error });
     }
-    return parsed;
+
+    let data;
+    try {
+      data = JSON.parse(responseBody);
+    } catch {
+      // the status still identifies the failure if a proxy returns a non-json response
+      data = null;
+    }
+    if (status < 200 || status >= 300 || !data?.secure_url) {
+      const error = new Error(
+        data?.message || data?.error || "Upload failed. Please try again.",
+      );
+      error.status = status;
+      throw error;
+    }
+    return data;
+  } catch (error) {
+    if (timedOut) {
+      const timeoutError = new Error("Upload timed out. Please try again.");
+      timeoutError.name = "TimeoutError";
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
+}
+
+export function uploadToCloudinary(attachment, token) {
+  return mediaUploadGate.run(() => uploadMedia(attachment, token));
 }
 
 export async function uploadAttachmentToCloudinary(attachment, token = null) {
@@ -122,7 +138,7 @@ export async function uploadAttachmentToCloudinary(attachment, token = null) {
     fileUrl: uploaded.secure_url,
     fileType:
       attachment.mimeType || attachment.type || "application/octet-stream",
-    fileSize: attachment.size || attachment.fileSize || uploaded.bytes || 0,
+    fileSize: uploaded.bytes,
     width: uploaded.width || attachment.width || null,
     height: uploaded.height || attachment.height || null,
   };
@@ -138,7 +154,7 @@ export async function uploadDocumentToCloudinary(file, token = null) {
     width: data.width || null,
     height: data.height || null,
     fileName: file.fileName || file.name || "document",
-    fileSize: file.fileSize || file.size || data.bytes || 0,
+    fileSize: data.bytes,
     mimeType: file.mimeType || file.type || "application/octet-stream",
   };
 }

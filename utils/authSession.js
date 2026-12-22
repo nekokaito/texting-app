@@ -1,10 +1,14 @@
+import { createContext } from "react";
 import { Platform } from "react-native";
 
 import * as storage from "./storage";
 
+export const SignedInContext = createContext(false);
+
 const SESSION_KEY = "user_session";
 const LOGIN_ROUTE = "/welcome";
 const listeners = new Set();
+const sessionListeners = new Set();
 let isRedirecting = false;
 
 function decodeBase64Url(str) {
@@ -67,6 +71,23 @@ export function onSessionExpired(callback) {
   return () => listeners.delete(callback);
 }
 
+export function onSessionChanged(callback) {
+  sessionListeners.add(callback);
+  return () => sessionListeners.delete(callback);
+}
+
+export async function saveSession(session) {
+  if (!session?.token) throw new Error("Authentication token was not received");
+  await storage.saveItem(SESSION_KEY, JSON.stringify(session));
+  for (const callback of sessionListeners) callback(true);
+}
+
+export async function signOut() {
+  await storage.removeItem(SESSION_KEY);
+  for (const callback of sessionListeners) callback(false);
+  for (const callback of listeners) callback();
+}
+
 export async function clearStoredSession() {
   if (Platform.OS === "web" && typeof window !== "undefined") {
     try {
@@ -75,13 +96,7 @@ export async function clearStoredSession() {
   }
 
   try {
-    if (typeof storage.removeItem === "function") {
-      await storage.removeItem(SESSION_KEY);
-    } else if (typeof storage.deleteItem === "function") {
-      await storage.deleteItem(SESSION_KEY);
-    } else if (typeof storage.setItem === "function") {
-      await storage.setItem(SESSION_KEY, "");
-    }
+    await storage.removeItem(SESSION_KEY);
   } catch {}
 }
 
@@ -93,11 +108,15 @@ export async function handleSessionExpired(router) {
   try {
     await clearStoredSession();
 
+    for (const callback of sessionListeners) callback(false);
+
     for (const cb of listeners) {
       try {
         cb();
       } catch {}
     }
+
+    if (sessionListeners.size > 0) return;
 
     if (router && typeof router.replace === "function") {
       router.replace(LOGIN_ROUTE);

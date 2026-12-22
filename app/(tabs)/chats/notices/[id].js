@@ -27,11 +27,15 @@ import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
 } from "../../../../services/attachmentService";
-import { uploadAttachmentToCloudinary } from "../../../../services/mediaService";
+import {
+  uploadAttachmentToCloudinary,
+  useMediaUploadBusy,
+} from "../../../../services/mediaService";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
 export default function NoticesPage() {
+  const mediaBusy = useMediaUploadBusy();
   const { id } = useLocalSearchParams();
   const theme = useTheme();
   const { colors } = theme;
@@ -394,6 +398,7 @@ export default function NoticesPage() {
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || posting}
                   onPress={handlePickDocument}
                 >
                   Attach File
@@ -402,6 +407,7 @@ export default function NoticesPage() {
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || posting}
                   onPress={handlePickMedia}
                 >
                   Photo / Video

@@ -1,7 +1,8 @@
+import AnchoredMenu from "../../../components/AnchoredMenu";
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import * as ContactsModule from "expo-contacts";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -515,6 +516,7 @@ export default function ContactsPage() {
   /*
    * Contact row.
    */
+  const contactRows = useRef(new Map());
   const [contactAction, setContactAction] = useState(null);
   const [contactBusy, setContactBusy] = useState(false);
   const [eligibleGroups, setEligibleGroups] = useState([]);
@@ -647,22 +649,32 @@ export default function ContactsPage() {
       item.registered && Number.isSafeInteger(accountId) && accountId > 0
         ? (event) => {
             if (event) playNavigationHaptic("menu");
-            setContactAction({
-              id: accountId,
-              name: displayName,
-              mode: "menu",
-              contact: item,
-              anchor: {
-                x: event?.nativeEvent?.pageX ?? 16,
-                y: event?.nativeEvent?.pageY ?? 120,
-              },
-            });
+            contactRows.current
+              .get(accountId)
+              ?.measureInWindow((x, y, width, height) => {
+                setContactAction({
+                  id: accountId,
+                  name: displayName,
+                  mode: "menu",
+                  contact: item,
+                  anchor: { x, y, width, height },
+                });
+              });
           }
         : undefined;
 
     return (
       <>
         <Pressable
+          ref={
+            showActions
+              ? (row) => {
+                  if (row) contactRows.current.set(accountId, row);
+                  else contactRows.current.delete(accountId);
+                }
+              : undefined
+          }
+          collapsable={false}
           style={styles.contactRow}
           onLongPress={showActions}
           delayLongPress={250}
@@ -892,7 +904,7 @@ export default function ContactsPage() {
         iconColor={theme.colors.onSurfaceVariant}
         placeholderTextColor={theme.colors.onSurfaceVariant}
       />
-      <Menu
+      <AnchoredMenu
         visible={contactAction?.mode === "menu"}
         anchor={contactAction?.anchor ?? { x: 0, y: 0 }}
         contentStyle={[
@@ -929,7 +941,7 @@ export default function ContactsPage() {
           disabled={contactBusy}
           onPress={() => runContactAction()}
         />
-      </Menu>
+      </AnchoredMenu>
       <Portal>
         <Dialog
           visible={Boolean(contactAction) && contactAction.mode !== "menu"}

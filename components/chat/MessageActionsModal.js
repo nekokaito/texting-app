@@ -1,3 +1,5 @@
+import AnchoredMenu from "../AnchoredMenu";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { fetchWithDatabaseRetry } from "../../utils/databaseRetry";
 import AppIcon from "../AppIcon";
 import { useEffect, useMemo, useState } from "react";
@@ -59,6 +61,7 @@ function getChatTitle(chat) {
 // shows available actions for the selected message
 export default function MessageActionsModal({
   visible,
+  anchor,
   message,
   currentUserId,
   token,
@@ -80,17 +83,6 @@ export default function MessageActionsModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedChatIds, setSelectedChatIds] = useState([]);
   const [forwarding, setForwarding] = useState(false);
-
-  useEffect(() => {
-    if (!visible) {
-      setForwardMode(false);
-      setDeleteConfirmMode(false);
-      setDeleting(false);
-      setSearchQuery("");
-      setSelectedChatIds([]);
-      setForwarding(false);
-    }
-  }, [visible, message?.message_id]);
 
   useEffect(() => {
     if (!visible || !forwardMode || !token) return;
@@ -184,6 +176,151 @@ export default function MessageActionsModal({
     }
   };
 
+  if (!forwardMode && !deleteConfirmMode) {
+    return (
+      <AnchoredMenu
+        anchor={anchor}
+        visible
+        dimmed
+        width={300}
+        onDismiss={onClose}
+        contentStyle={[
+          styles.menuSheet,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.outlineVariant,
+          },
+        ]}
+      >
+        <>
+          {/* MESSAGE PREVIEW HEADER */}
+          <View
+            style={[
+              styles.previewBox,
+              {
+                backgroundColor: colors.surfaceVariant,
+                borderLeftColor: colors.primary,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.previewSender, { color: colors.primary }]}
+              numberOfLines={1}
+            >
+              {isMine ? "You" : message.sender_name || "User"}
+            </Text>
+            <Text
+              style={[styles.previewBody, { color: colors.onSurfaceVariant }]}
+              numberOfLines={2}
+            >
+              {previewText}
+            </Text>
+          </View>
+
+          {/* REPLY */}
+          {!isDeleted && (
+            <Pressable
+              style={styles.actionRow}
+              onPress={() => {
+                onClose?.();
+                onReply?.(message);
+              }}
+            >
+              <AppIcon
+                name="arrow-undo-outline"
+                size={22}
+                color={colors.onSurface}
+              />
+              <Text style={[styles.actionLabel, { color: colors.onSurface }]}>
+                Reply
+              </Text>
+            </Pressable>
+          )}
+
+          {/* FORWARD */}
+          {!isDeleted && (
+            <Pressable
+              style={styles.actionRow}
+              onPress={() => setForwardMode(true)}
+            >
+              <AppIcon
+                name="arrow-redo-outline"
+                size={22}
+                color={colors.onSurface}
+              />
+              <Text style={[styles.actionLabel, { color: colors.onSurface }]}>
+                Forward
+              </Text>
+            </Pressable>
+          )}
+
+          {/* EDIT (OWN MESSAGES ONLY) */}
+          {canEdit && (
+            <Pressable
+              style={styles.actionRow}
+              onPress={() => {
+                onClose?.();
+                onEdit?.(message);
+              }}
+            >
+              <AppIcon
+                name="pencil-outline"
+                size={22}
+                color={colors.onSurface}
+              />
+              <Text style={[styles.actionLabel, { color: colors.onSurface }]}>
+                Edit
+              </Text>
+            </Pressable>
+          )}
+
+          {/* STAR / UNSTAR */}
+          {!isDeleted && (
+            <Pressable
+              style={styles.actionRow}
+              onPress={() => {
+                onClose?.();
+                onToggleStar?.(message);
+              }}
+            >
+              <AppIcon
+                name={isStarred ? "star" : "star-outline"}
+                size={22}
+                color={isStarred ? "#F59E0B" : colors.onSurface}
+              />
+              <Text style={[styles.actionLabel, { color: colors.onSurface }]}>
+                {isStarred ? "Unstar" : "Star"}
+              </Text>
+            </Pressable>
+          )}
+
+          {/* DELETE */}
+          <Pressable
+            style={styles.actionRow}
+            onPress={() => setDeleteConfirmMode(true)}
+          >
+            <AppIcon name="trash-outline" size={22} color={colors.error} />
+            <Text style={[styles.actionLabel, { color: colors.error }]}>
+              Delete
+            </Text>
+          </Pressable>
+
+          <View
+            style={[styles.divider, { backgroundColor: colors.outlineVariant }]}
+          />
+
+          <Pressable style={styles.cancelRow} onPress={onClose}>
+            <Text
+              style={[styles.cancelText, { color: colors.onSurfaceVariant }]}
+            >
+              Cancel
+            </Text>
+          </Pressable>
+        </>
+      </AnchoredMenu>
+    );
+  }
+
   return (
     <Modal
       visible={visible}
@@ -191,87 +328,122 @@ export default function MessageActionsModal({
       animationType="fade"
       onRequestClose={() => !isBusy && onClose?.()}
     >
-      <Pressable style={styles.backdrop} onPress={() => !isBusy && onClose?.()}>
+      <SafeAreaView style={styles.modalArea}>
         <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.outlineVariant,
-            },
-          ]}
-          onPress={() => {}}
+          style={styles.backdrop}
+          onPress={() => !isBusy && onClose?.()}
         >
-          {deleteConfirmMode ? (
-            /* DELETE CONFIRMATION VIEW */
-            <View>
-              <View style={styles.forwardHeader}>
-                <Pressable
-                  hitSlop={8}
-                  disabled={deleting}
-                  onPress={() => setDeleteConfirmMode(false)}
-                >
-                  <AppIcon
-                    name="arrow-back"
-                    size={22}
-                    color={colors.onSurface}
-                  />
-                </Pressable>
-                <Text
-                  style={[styles.forwardTitle, { color: colors.onSurface }]}
-                >
-                  Delete Message?
-                </Text>
-                <View style={{ width: 22 }} />
-              </View>
+          <Pressable
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.outlineVariant,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            {deleteConfirmMode ? (
+              /* DELETE CONFIRMATION VIEW */
+              <View>
+                <View style={styles.forwardHeader}>
+                  <Pressable
+                    hitSlop={8}
+                    disabled={deleting}
+                    onPress={() => setDeleteConfirmMode(false)}
+                  >
+                    <AppIcon
+                      name="arrow-back"
+                      size={22}
+                      color={colors.onSurface}
+                    />
+                  </Pressable>
+                  <Text
+                    style={[styles.forwardTitle, { color: colors.onSurface }]}
+                  >
+                    Delete Message?
+                  </Text>
+                  <View style={{ width: 22 }} />
+                </View>
 
-              <View
-                style={[
-                  styles.previewBox,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderLeftColor: colors.error,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.previewSender, { color: colors.error }]}
-                  numberOfLines={1}
-                >
-                  {isMine ? "You" : message.sender_name || "User"}
-                </Text>
-                <Text
+                <View
                   style={[
-                    styles.previewBody,
-                    { color: colors.onSurfaceVariant },
+                    styles.previewBox,
+                    {
+                      backgroundColor: colors.surfaceVariant,
+                      borderLeftColor: colors.error,
+                    },
                   ]}
-                  numberOfLines={2}
                 >
-                  {previewText}
-                </Text>
-              </View>
-
-              {deleting ? (
-                <View style={styles.deletingBox}>
-                  <ActivityIndicator size="small" color={colors.error} />
+                  <Text
+                    style={[styles.previewSender, { color: colors.error }]}
+                    numberOfLines={1}
+                  >
+                    {isMine ? "You" : message.sender_name || "User"}
+                  </Text>
                   <Text
                     style={[
-                      styles.deletingText,
+                      styles.previewBody,
                       { color: colors.onSurfaceVariant },
                     ]}
+                    numberOfLines={2}
                   >
-                    Deleting message...
+                    {previewText}
                   </Text>
                 </View>
-              ) : (
-                <>
-                  {canDeleteForEveryone && (
+
+                {deleting ? (
+                  <View style={styles.deletingBox}>
+                    <ActivityIndicator size="small" color={colors.error} />
+                    <Text
+                      style={[
+                        styles.deletingText,
+                        { color: colors.onSurfaceVariant },
+                      ]}
+                    >
+                      Deleting message...
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    {canDeleteForEveryone && (
+                      <Pressable
+                        style={styles.deleteOptionRow}
+                        onPress={() => handleExecuteDelete("everyone")}
+                      >
+                        <AppIcon
+                          name="trash-outline"
+                          size={22}
+                          color={colors.error}
+                        />
+                        <View style={styles.deleteOptionTextCol}>
+                          <Text
+                            style={[
+                              styles.actionLabel,
+                              { color: colors.error },
+                            ]}
+                          >
+                            Delete for everyone
+                          </Text>
+                          <Text
+                            style={[
+                              styles.deleteOptionSub,
+                              { color: colors.onSurfaceVariant },
+                            ]}
+                          >
+                            Remove for all participants & permanently delete
+                            media
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )}
+
                     <Pressable
                       style={styles.deleteOptionRow}
-                      onPress={() => handleExecuteDelete("everyone")}
+                      onPress={() => handleExecuteDelete("me")}
                     >
                       <AppIcon
-                        name="trash-outline"
+                        name="eye-off-outline"
                         size={22}
                         color={colors.error}
                       />
@@ -279,7 +451,7 @@ export default function MessageActionsModal({
                         <Text
                           style={[styles.actionLabel, { color: colors.error }]}
                         >
-                          Delete for everyone
+                          Delete for me
                         </Text>
                         <Text
                           style={[
@@ -287,366 +459,204 @@ export default function MessageActionsModal({
                             { color: colors.onSurfaceVariant },
                           ]}
                         >
-                          Remove for all participants & permanently delete media
+                          Remove this message from your view only
                         </Text>
                       </View>
                     </Pressable>
-                  )}
+                  </>
+                )}
 
+                <View
+                  style={[
+                    styles.divider,
+                    { backgroundColor: colors.outlineVariant },
+                  ]}
+                />
+
+                <Pressable
+                  style={styles.cancelRow}
+                  disabled={deleting}
+                  onPress={onClose}
+                >
+                  <Text
+                    style={[
+                      styles.cancelText,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    Cancel
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              /* FORWARD CHAT PICKER */
+              <View style={styles.forwardContainer}>
+                <View style={styles.forwardHeader}>
                   <Pressable
-                    style={styles.deleteOptionRow}
-                    onPress={() => handleExecuteDelete("me")}
+                    hitSlop={8}
+                    disabled={forwarding}
+                    onPress={() => setForwardMode(false)}
                   >
                     <AppIcon
-                      name="eye-off-outline"
+                      name="arrow-back"
                       size={22}
-                      color={colors.error}
+                      color={colors.onSurface}
                     />
-                    <View style={styles.deleteOptionTextCol}>
-                      <Text
-                        style={[styles.actionLabel, { color: colors.error }]}
-                      >
-                        Delete for me
-                      </Text>
+                  </Pressable>
+                  <Text
+                    style={[styles.forwardTitle, { color: colors.onSurface }]}
+                  >
+                    Forward to...
+                  </Text>
+                  <View style={{ width: 22 }} />
+                </View>
+
+                <View
+                  style={[
+                    styles.searchBox,
+                    {
+                      backgroundColor: colors.surfaceVariant,
+                      borderColor: colors.outlineVariant,
+                    },
+                  ]}
+                >
+                  <AppIcon
+                    name="search-outline"
+                    size={18}
+                    color={colors.onSurfaceVariant}
+                  />
+                  <TextInput
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    placeholder="Search chats..."
+                    placeholderTextColor={colors.onSurfaceVariant}
+                    style={[styles.searchInput, { color: colors.onSurface }]}
+                  />
+                </View>
+
+                {loadingChats && chats.length === 0 ? (
+                  <ActivityIndicator
+                    style={{ marginVertical: 24 }}
+                    color={colors.primary}
+                  />
+                ) : (
+                  <FlatList
+                    data={filteredChats}
+                    keyExtractor={(item, idx) =>
+                      String(item.CHAT_ID ?? item.chat_id ?? idx)
+                    }
+                    style={styles.chatList}
+                    keyboardShouldPersistTaps="handled"
+                    ListEmptyComponent={
                       <Text
                         style={[
-                          styles.deleteOptionSub,
+                          styles.emptyText,
                           { color: colors.onSurfaceVariant },
                         ]}
                       >
-                        Remove this message from your view only
+                        No chats found.
                       </Text>
-                    </View>
-                  </Pressable>
-                </>
-              )}
+                    }
+                    renderItem={({ item }) => {
+                      const targetId = item.CHAT_ID ?? item.chat_id;
+                      const isSelected = selectedChatIds.includes(
+                        String(targetId),
+                      );
+                      const title = getChatTitle(item);
+                      const isGroup = item.CHAT_TYPE === "GROUP";
+                      const avatarUri = !isGroup
+                        ? item.OTHER_PROFILE_PICTURE
+                        : null;
 
-              <View
-                style={[
-                  styles.divider,
-                  { backgroundColor: colors.outlineVariant },
-                ]}
-              />
+                      return (
+                        <Pressable
+                          style={styles.chatPickerRow}
+                          onPress={() => toggleChatSelection(targetId)}
+                        >
+                          {avatarUri ? (
+                            <Image
+                              source={{ uri: avatarUri }}
+                              style={styles.chatAvatar}
+                            />
+                          ) : (
+                            <View
+                              style={[
+                                styles.chatAvatarPlaceholder,
+                                { backgroundColor: colors.surfaceVariant },
+                              ]}
+                            >
+                              <AppIcon
+                                name={isGroup ? "people" : "person"}
+                                size={18}
+                                color={colors.onSurfaceVariant}
+                              />
+                            </View>
+                          )}
 
-              <Pressable
-                style={styles.cancelRow}
-                disabled={deleting}
-                onPress={onClose}
-              >
-                <Text
-                  style={[
-                    styles.cancelText,
-                    { color: colors.onSurfaceVariant },
-                  ]}
-                >
-                  Cancel
-                </Text>
-              </Pressable>
-            </View>
-          ) : !forwardMode ? (
-            <>
-              {/* MESSAGE PREVIEW HEADER */}
-              <View
-                style={[
-                  styles.previewBox,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderLeftColor: colors.primary,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.previewSender, { color: colors.primary }]}
-                  numberOfLines={1}
-                >
-                  {isMine ? "You" : message.sender_name || "User"}
-                </Text>
-                <Text
-                  style={[
-                    styles.previewBody,
-                    { color: colors.onSurfaceVariant },
-                  ]}
-                  numberOfLines={2}
-                >
-                  {previewText}
-                </Text>
-              </View>
-
-              {/* REPLY */}
-              {!isDeleted && (
-                <Pressable
-                  style={styles.actionRow}
-                  onPress={() => {
-                    onClose?.();
-                    onReply?.(message);
-                  }}
-                >
-                  <AppIcon
-                    name="arrow-undo-outline"
-                    size={22}
-                    color={colors.onSurface}
-                  />
-                  <Text
-                    style={[styles.actionLabel, { color: colors.onSurface }]}
-                  >
-                    Reply
-                  </Text>
-                </Pressable>
-              )}
-
-              {/* FORWARD */}
-              {!isDeleted && (
-                <Pressable
-                  style={styles.actionRow}
-                  onPress={() => setForwardMode(true)}
-                >
-                  <AppIcon
-                    name="arrow-redo-outline"
-                    size={22}
-                    color={colors.onSurface}
-                  />
-                  <Text
-                    style={[styles.actionLabel, { color: colors.onSurface }]}
-                  >
-                    Forward
-                  </Text>
-                </Pressable>
-              )}
-
-              {/* EDIT (OWN MESSAGES ONLY) */}
-              {canEdit && (
-                <Pressable
-                  style={styles.actionRow}
-                  onPress={() => {
-                    onClose?.();
-                    onEdit?.(message);
-                  }}
-                >
-                  <AppIcon
-                    name="pencil-outline"
-                    size={22}
-                    color={colors.onSurface}
-                  />
-                  <Text
-                    style={[styles.actionLabel, { color: colors.onSurface }]}
-                  >
-                    Edit
-                  </Text>
-                </Pressable>
-              )}
-
-              {/* STAR / UNSTAR */}
-              {!isDeleted && (
-                <Pressable
-                  style={styles.actionRow}
-                  onPress={() => {
-                    onClose?.();
-                    onToggleStar?.(message);
-                  }}
-                >
-                  <AppIcon
-                    name={isStarred ? "star" : "star-outline"}
-                    size={22}
-                    color={isStarred ? "#F59E0B" : colors.onSurface}
-                  />
-                  <Text
-                    style={[styles.actionLabel, { color: colors.onSurface }]}
-                  >
-                    {isStarred ? "Unstar" : "Star"}
-                  </Text>
-                </Pressable>
-              )}
-
-              {/* DELETE */}
-              <Pressable
-                style={styles.actionRow}
-                onPress={() => setDeleteConfirmMode(true)}
-              >
-                <AppIcon name="trash-outline" size={22} color={colors.error} />
-                <Text style={[styles.actionLabel, { color: colors.error }]}>
-                  Delete
-                </Text>
-              </Pressable>
-
-              <View
-                style={[
-                  styles.divider,
-                  { backgroundColor: colors.outlineVariant },
-                ]}
-              />
-
-              <Pressable style={styles.cancelRow} onPress={onClose}>
-                <Text
-                  style={[
-                    styles.cancelText,
-                    { color: colors.onSurfaceVariant },
-                  ]}
-                >
-                  Cancel
-                </Text>
-              </Pressable>
-            </>
-          ) : (
-            /* FORWARD CHAT PICKER */
-            <View style={styles.forwardContainer}>
-              <View style={styles.forwardHeader}>
-                <Pressable
-                  hitSlop={8}
-                  disabled={forwarding}
-                  onPress={() => setForwardMode(false)}
-                >
-                  <AppIcon
-                    name="arrow-back"
-                    size={22}
-                    color={colors.onSurface}
-                  />
-                </Pressable>
-                <Text
-                  style={[styles.forwardTitle, { color: colors.onSurface }]}
-                >
-                  Forward to...
-                </Text>
-                <View style={{ width: 22 }} />
-              </View>
-
-              <View
-                style={[
-                  styles.searchBox,
-                  {
-                    backgroundColor: colors.surfaceVariant,
-                    borderColor: colors.outlineVariant,
-                  },
-                ]}
-              >
-                <AppIcon
-                  name="search-outline"
-                  size={18}
-                  color={colors.onSurfaceVariant}
-                />
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="Search chats..."
-                  placeholderTextColor={colors.onSurfaceVariant}
-                  style={[styles.searchInput, { color: colors.onSurface }]}
-                />
-              </View>
-
-              {loadingChats && chats.length === 0 ? (
-                <ActivityIndicator
-                  style={{ marginVertical: 24 }}
-                  color={colors.primary}
-                />
-              ) : (
-                <FlatList
-                  data={filteredChats}
-                  keyExtractor={(item, idx) =>
-                    String(item.CHAT_ID ?? item.chat_id ?? idx)
-                  }
-                  style={styles.chatList}
-                  keyboardShouldPersistTaps="handled"
-                  ListEmptyComponent={
-                    <Text
-                      style={[
-                        styles.emptyText,
-                        { color: colors.onSurfaceVariant },
-                      ]}
-                    >
-                      No chats found.
-                    </Text>
-                  }
-                  renderItem={({ item }) => {
-                    const targetId = item.CHAT_ID ?? item.chat_id;
-                    const isSelected = selectedChatIds.includes(
-                      String(targetId),
-                    );
-                    const title = getChatTitle(item);
-                    const isGroup = item.CHAT_TYPE === "GROUP";
-                    const avatarUri = !isGroup
-                      ? item.OTHER_PROFILE_PICTURE
-                      : null;
-
-                    return (
-                      <Pressable
-                        style={styles.chatPickerRow}
-                        onPress={() => toggleChatSelection(targetId)}
-                      >
-                        {avatarUri ? (
-                          <Image
-                            source={{ uri: avatarUri }}
-                            style={styles.chatAvatar}
-                          />
-                        ) : (
-                          <View
+                          <Text
+                            numberOfLines={1}
                             style={[
-                              styles.chatAvatarPlaceholder,
-                              { backgroundColor: colors.surfaceVariant },
+                              styles.chatPickerName,
+                              { color: colors.onSurface },
                             ]}
                           >
-                            <AppIcon
-                              name={isGroup ? "people" : "person"}
-                              size={18}
-                              color={colors.onSurfaceVariant}
-                            />
-                          </View>
-                        )}
+                            {title}
+                          </Text>
 
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.chatPickerName,
-                            { color: colors.onSurface },
-                          ]}
-                        >
-                          {title}
-                        </Text>
+                          <AppIcon
+                            name={
+                              isSelected
+                                ? "checkmark-circle"
+                                : "ellipse-outline"
+                            }
+                            size={24}
+                            color={
+                              isSelected
+                                ? colors.primary
+                                : colors.onSurfaceVariant
+                            }
+                          />
+                        </Pressable>
+                      );
+                    }}
+                  />
+                )}
 
-                        <AppIcon
-                          name={
-                            isSelected ? "checkmark-circle" : "ellipse-outline"
-                          }
-                          size={24}
-                          color={
-                            isSelected
-                              ? colors.primary
-                              : colors.onSurfaceVariant
-                          }
-                        />
-                      </Pressable>
-                    );
-                  }}
-                />
-              )}
-
-              <View style={styles.forwardFooter}>
-                <Button disabled={forwarding} onPress={onClose}>
-                  Cancel
-                </Button>
-                <Button
-                  mode="contained"
-                  icon="send"
-                  loading={forwarding}
-                  disabled={selectedChatIds.length === 0 || forwarding}
-                  onPress={handleConfirmForward}
-                >
-                  Forward
-                  {selectedChatIds.length > 0
-                    ? ` (${selectedChatIds.length})`
-                    : ""}
-                </Button>
+                <View style={styles.forwardFooter}>
+                  <Button disabled={forwarding} onPress={onClose}>
+                    Cancel
+                  </Button>
+                  <Button
+                    mode="contained"
+                    icon="send"
+                    loading={forwarding}
+                    disabled={selectedChatIds.length === 0 || forwarding}
+                    onPress={handleConfirmForward}
+                  >
+                    Forward
+                    {selectedChatIds.length > 0
+                      ? ` (${selectedChatIds.length})`
+                      : ""}
+                  </Button>
+                </View>
               </View>
-            </View>
-          )}
+            )}
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </SafeAreaView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  menuSheet: {
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+  },
+  modalArea: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
     justifyContent: "flex-end",
     padding: 12,
   },

@@ -19,7 +19,10 @@ import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
 } from "../../services/attachmentService";
-import { uploadAttachmentToCloudinary } from "../../services/mediaService";
+import {
+  uploadAttachmentToCloudinary,
+  useMediaUploadBusy,
+} from "../../services/mediaService";
 import { openDocumentInApp } from "../../utils/mediaUtils";
 import { getItem } from "../../utils/storage";
 
@@ -47,6 +50,7 @@ export default function AcademicModals({
   // Create Notice State
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeContent, setNoticeContent] = useState("");
+  const mediaBusy = useMediaUploadBusy();
   const [noticeAttachments, setNoticeAttachments] = useState([]);
   const [postingNotice, setPostingNotice] = useState(false);
 
@@ -296,6 +300,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingNotice}
                   onPress={() => pickFileToList(setNoticeAttachments)}
                 >
                   Attach File
@@ -304,6 +309,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingNotice}
                   onPress={() => pickMediaToList(setNoticeAttachments)}
                 >
                   Photo / Video
@@ -432,6 +438,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingAssignment}
                   onPress={() => pickFileToList(setAssignmentAttachments)}
                 >
                   Attach PDF / File
@@ -440,6 +447,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingAssignment}
                   onPress={() => pickMediaToList(setAssignmentAttachments)}
                 >
                   Photo / Video
@@ -554,6 +562,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="upload"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={async () => {
                     const picked = await pickDocumentFromDevice();
                     if (picked) setSubmissionFile(picked);
@@ -565,6 +574,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={async () => {
                     const picked = await pickMediaFromGallery();
                     if (picked) setSubmissionFile(picked);

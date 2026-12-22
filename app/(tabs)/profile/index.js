@@ -1,10 +1,10 @@
+import AnchoredMenu from "../../../components/AnchoredMenu";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import {
   ActivityIndicator,
-  Button,
   Menu,
   Snackbar,
   Text,
@@ -53,10 +53,9 @@ function ProfileDetail({ label, value, placeholder, actions }) {
   if (!actions) return <View style={styles.detail}>{detail}</View>;
 
   return (
-    <Menu
+    <AnchoredMenu
       visible={menuOpen}
       onDismiss={() => setMenuOpen(false)}
-      anchorPosition="bottom"
       anchor={
         <Pressable
           accessibilityRole="button"
@@ -82,7 +81,7 @@ function ProfileDetail({ label, value, placeholder, actions }) {
           }}
         />
       ))}
-    </Menu>
+    </AnchoredMenu>
   );
 }
 

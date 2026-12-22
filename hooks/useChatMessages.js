@@ -11,7 +11,11 @@ import {
   primeMediaCache,
 } from "../services/chatCacheService";
 import { createMessage } from "../services/chatService";
-import { uploadToCloudinary } from "../services/mediaService";
+import {
+  mediaUploadGate,
+  uploadMedia,
+  useMediaUploadBusy,
+} from "../services/mediaService";
 import { getSocket } from "../services/socket";
 import {
   handleSessionExpired,
@@ -51,6 +55,12 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   const [hasMore, setHasMore] = useState(initialWindow.hasMore);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [mediaError, setMediaError] = useState("");
+  const [canCancelUpload, setCanCancelUpload] = useState(false);
+  const uploadController = useRef(null);
+  const mediaBusy = useMediaUploadBusy();
+
+  useEffect(() => () => uploadController.current?.abort(), []);
   const [error, setError] = useState("");
 
   const messagesRef = useRef(messages);
@@ -451,66 +461,29 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       if (!message?.message_id || !token || targetChatIds.length === 0) return;
 
       try {
-        const headers = {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        };
+        const attachments = (message.attachments || []).map((attachment) => ({
+          fileName: attachment.FILE_NAME ?? attachment.fileName ?? "attachment",
+          url:
+            attachment.URL ??
+            attachment.url ??
+            attachment.FILE_PATH ??
+            attachment.filePath,
+          fileType:
+            attachment.FILE_TYPE ??
+            attachment.fileType ??
+            "application/octet-stream",
+          fileSize: attachment.FILE_SIZE ?? attachment.fileSize ?? 0,
+        }));
 
-        let response = await fetch(`${API_URL}/api/messages/forward`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            messageId: message.message_id,
-            targetChatIds,
-            chatIds: targetChatIds,
-          }),
-        });
-
-        if (response.status === 404) {
-          response = await fetch(
-            `${API_URL}/api/messages/${message.message_id}/forward`,
-            {
-              method: "POST",
-              headers,
-              body: JSON.stringify({
-                targetChatIds,
-                chatIds: targetChatIds,
-              }),
-            },
-          );
-        }
-
-        if (response.status === 404) {
-          const normalizedAttachments = (message.attachments || []).map(
-            (att) => ({
-              fileName: att.FILE_NAME ?? att.fileName ?? "attachment",
-              url: att.URL ?? att.url,
-              fileType:
-                att.FILE_TYPE ?? att.fileType ?? "application/octet-stream",
-              fileSize: att.FILE_SIZE ?? att.fileSize ?? 0,
-            }),
-          );
-
-          for (const targetChatId of targetChatIds) {
-            await createMessage({
-              token,
-              chatId: targetChatId,
-              messageText: message.content || null,
-              messageType: message.message_type || "TEXT",
-              attachments: normalizedAttachments,
-              isForwarded: true,
-            });
-          }
-        } else {
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) {
-            if (isTokenExpiredError(response.status, data.error)) {
-              await handleSessionExpired();
-              return;
-            }
-            throw new Error(data.error || "Failed to forward message.");
-          }
+        for (const targetChatId of new Set(targetChatIds)) {
+          await createMessage({
+            token,
+            chatId: targetChatId,
+            messageText: message.content || null,
+            messageType: message.message_type || "TEXT",
+            attachments,
+            isForwarded: true,
+          });
         }
 
         if (targetChatIds.some((id) => String(id) === String(chatId))) {
@@ -708,154 +681,167 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   // uploads the attachment before creating its chat message
   const sendAttachment = async (attachmentOverride = null) => {
     const targetAttachment = attachmentOverride || selectedAttachment;
-    if (!targetAttachment || sending || uploading) return false;
+    if (!targetAttachment || sending) return false;
 
     if (!chatId || !token) {
-      Alert.alert("Unable to send", "Your chat session is not ready.");
+      setMediaError("Your chat session is not ready.");
       return false;
     }
 
+    if (mediaUploadGate.isActive()) {
+      setMediaError("Please wait until the current upload is complete.");
+      return false;
+    }
+
+    const controller = new AbortController();
+    const draft = attachmentOverride ? "" : text;
+    const captionText = draft.trim() || null;
+    uploadController.current = controller;
     setUploading(true);
-    setError("");
+    setCanCancelUpload(true);
+    if (draft) setText("");
+    setMediaError("");
 
+    let messageTimedOut = false;
     try {
-      const cloudinaryResult = await uploadToCloudinary(
-        targetAttachment,
-        token,
-      );
+      return await mediaUploadGate.run(async () => {
+        const cloudinaryResult = await uploadMedia(
+          targetAttachment,
+          token,
+          controller,
+        );
+        if (controller.signal.aborted) throw new Error("Upload cancelled.");
+        setCanCancelUpload(false);
 
-      const isAudioUpload =
-        targetAttachment.kind === "audio" ||
-        cloudinaryResult.is_audio === true ||
-        String(targetAttachment.mimeType || "").startsWith("audio/");
+        const isAudioUpload = cloudinaryResult.kind === "audio";
+        const isVideoUpload = cloudinaryResult.kind === "video";
+        const isImageUpload = cloudinaryResult.kind === "image";
 
-      const isVideoUpload =
-        !isAudioUpload &&
-        (targetAttachment.kind === "video" ||
-          cloudinaryResult.resource_type === "video" ||
-          String(targetAttachment.mimeType || "").startsWith("video/"));
+        const resolvedMimeType =
+          targetAttachment.mimeType && targetAttachment.mimeType.includes("/")
+            ? targetAttachment.mimeType
+            : isAudioUpload
+              ? "audio/mp4"
+              : isVideoUpload
+                ? "video/mp4"
+                : isImageUpload
+                  ? "image/jpeg"
+                  : "application/octet-stream";
 
-      const isImageUpload =
-        !isAudioUpload &&
-        !isVideoUpload &&
-        (targetAttachment.kind === "image" ||
-          cloudinaryResult.resource_type === "image" ||
-          String(targetAttachment.mimeType || "").startsWith("image/"));
-
-      const resolvedMimeType =
-        targetAttachment.mimeType && targetAttachment.mimeType.includes("/")
-          ? targetAttachment.mimeType
-          : isAudioUpload
-            ? "audio/mp4"
+        const resolvedFileName =
+          targetAttachment.name ||
+          (isAudioUpload
+            ? "voice-message.m4a"
             : isVideoUpload
-              ? "video/mp4"
-              : isImageUpload
-                ? "image/jpeg"
-                : "application/octet-stream";
+              ? "video.mp4"
+              : "attachment");
 
-      const resolvedFileName =
-        targetAttachment.name ||
-        (isAudioUpload
-          ? "voice-message.m4a"
-          : isVideoUpload
-            ? "video.mp4"
-            : "attachment");
+        const resolvedWidth =
+          cloudinaryResult.width || targetAttachment.width || null;
+        const resolvedHeight =
+          cloudinaryResult.height || targetAttachment.height || null;
 
-      const resolvedWidth =
-        cloudinaryResult.width || targetAttachment.width || null;
-      const resolvedHeight =
-        cloudinaryResult.height || targetAttachment.height || null;
+        // Preload image/video thumbnail and cache exact aspect ratio BEFORE
+        // creating the message so no placeholder bubble or Socket.io race occurs
+        if (isImageUpload || isVideoUpload) {
+          await primeMediaCache({
+            rawUrl: cloudinaryResult.secure_url,
+            fileName: resolvedFileName,
+            isVideo: isVideoUpload,
+            width: resolvedWidth,
+            height: resolvedHeight,
+            timeoutMs: 6000,
+          });
+        }
 
-      // Preload image/video thumbnail and cache exact aspect ratio BEFORE
-      // creating the message so no placeholder bubble or Socket.io race occurs
-      if (isImageUpload || isVideoUpload) {
-        await primeMediaCache({
-          rawUrl: cloudinaryResult.secure_url,
+        const attachmentData = {
           fileName: resolvedFileName,
-          isVideo: isVideoUpload,
-          width: resolvedWidth,
-          height: resolvedHeight,
-          timeoutMs: 6000,
-        });
-      }
+          url: cloudinaryResult.secure_url,
+          fileType: resolvedMimeType,
+          fileSize: cloudinaryResult.bytes,
+        };
 
-      const attachmentData = {
-        fileName: resolvedFileName,
-        url: cloudinaryResult.secure_url,
-        fileType: resolvedMimeType,
-        fileSize: targetAttachment.size || cloudinaryResult.bytes || 0,
-      };
+        const messageType = isAudioUpload
+          ? "AUDIO"
+          : isImageUpload
+            ? "IMAGE"
+            : isVideoUpload
+              ? "VIDEO"
+              : "DOCUMENT";
 
-      const messageType = isAudioUpload
-        ? "AUDIO"
-        : isImageUpload
-          ? "IMAGE"
-          : isVideoUpload
-            ? "VIDEO"
-            : "DOCUMENT";
+        const sendDeadline = setTimeout(() => {
+          messageTimedOut = true;
+          controller.abort();
+        }, 25_000);
+        const data = await createMessage({
+          token,
+          chatId,
+          messageText: captionText,
+          messageType,
+          replyTo: replyMessage?.message_id ?? null,
+          attachments: [attachmentData],
+          signal: controller.signal,
+        }).finally(() => clearTimeout(sendDeadline));
 
-      const captionText = isAudioUpload ? null : text.trim() || null;
+        const payload = data.data || {};
+        const payloadAttachments =
+          Array.isArray(payload.ATTACHMENTS) && payload.ATTACHMENTS.length > 0
+            ? payload.ATTACHMENTS.map((att) => ({
+                ...att,
+                WIDTH: att.WIDTH ?? resolvedWidth,
+                HEIGHT: att.HEIGHT ?? resolvedHeight,
+              }))
+            : [
+                {
+                  ...attachmentData,
+                  WIDTH: resolvedWidth,
+                  HEIGHT: resolvedHeight,
+                },
+              ];
 
-      const data = await createMessage({
-        token,
-        chatId,
-        messageText: captionText,
-        messageType,
-        replyTo: replyMessage?.message_id ?? null,
-        attachments: [attachmentData],
+        const rawMessage = {
+          MESSAGE_ID: payload.MESSAGE_ID,
+          CHAT_ID: payload.CHAT_ID ?? Number(chatId),
+          SENDER_ID: payload.SENDER_ID ?? currentUserId,
+          SENDER_FULL_NAME: payload.SENDER_FULL_NAME,
+          SENDER_USERNAME: payload.SENDER_USERNAME,
+          MESSAGE_TEXT: payload.MESSAGE_TEXT ?? captionText,
+          MESSAGE_TYPE: payload.MESSAGE_TYPE ?? messageType,
+          SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
+          REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
+          IS_FORWARDED: payload.IS_FORWARDED ?? "N",
+          IS_EDITED: payload.IS_EDITED ?? "N",
+          IS_STARRED: payload.IS_STARRED ?? "N",
+          DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
+          ATTACHMENTS: payloadAttachments,
+        };
+
+        mergeRawChatMessages(chatId, [rawMessage]);
+        addMessageIfMissing(normalizeMessage(rawMessage));
+
+        if (!attachmentOverride) setSelectedAttachment(null);
+        setReplyMessage((current) =>
+          current === replyMessage ? null : current,
+        );
+        return true;
       });
-
-      const payload = data.data || {};
-      const payloadAttachments =
-        Array.isArray(payload.ATTACHMENTS) && payload.ATTACHMENTS.length > 0
-          ? payload.ATTACHMENTS.map((att) => ({
-              ...att,
-              WIDTH: att.WIDTH ?? resolvedWidth,
-              HEIGHT: att.HEIGHT ?? resolvedHeight,
-            }))
-          : [
-              {
-                ...attachmentData,
-                WIDTH: resolvedWidth,
-                HEIGHT: resolvedHeight,
-              },
-            ];
-
-      const rawMessage = {
-        MESSAGE_ID: payload.MESSAGE_ID,
-        CHAT_ID: payload.CHAT_ID ?? Number(chatId),
-        SENDER_ID: payload.SENDER_ID ?? currentUserId,
-        SENDER_FULL_NAME: payload.SENDER_FULL_NAME,
-        SENDER_USERNAME: payload.SENDER_USERNAME,
-        MESSAGE_TEXT: payload.MESSAGE_TEXT ?? captionText,
-        MESSAGE_TYPE: payload.MESSAGE_TYPE ?? messageType,
-        SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
-        REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
-        IS_FORWARDED: payload.IS_FORWARDED ?? "N",
-        IS_EDITED: payload.IS_EDITED ?? "N",
-        IS_STARRED: payload.IS_STARRED ?? "N",
-        DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
-        ATTACHMENTS: payloadAttachments,
-      };
-
-      mergeRawChatMessages(chatId, [rawMessage]);
-      addMessageIfMissing(normalizeMessage(rawMessage));
-
-      if (!attachmentOverride) {
-        setSelectedAttachment(null);
-        setText("");
-      }
-      setReplyMessage(null);
-      return true;
     } catch (err) {
-      if (isTokenExpiredError(null, err?.message)) {
+      if (draft) setText((current) => current || draft);
+      if (isTokenExpiredError(err.status, err.message)) {
         await handleSessionExpired();
         return false;
       }
-      console.warn("Attachment send warning:", err.message);
-      Alert.alert("Attachment not sent", err.message || "Please try again.");
+      if (!controller.signal.aborted || err.name === "TimeoutError") {
+        setMediaError(err.message || "Upload failed. Please try again.");
+      } else if (messageTimedOut) {
+        setMediaError(
+          "The request timed out. Check the chat before trying again.",
+        );
+      }
       return false;
     } finally {
+      uploadController.current = null;
+      setCanCancelUpload(false);
       setUploading(false);
     }
   };
@@ -873,6 +859,11 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     sendAttachment,
     sending,
     uploading,
+    mediaBusy,
+    mediaError,
+    setMediaError,
+    canCancelUpload,
+    cancelUpload: () => uploadController.current?.abort(),
     replyMessage,
     setReplyMessage,
     editingMessage,

@@ -1,3 +1,4 @@
+import AnchoredMenu from "./AnchoredMenu";
 import { useRouter } from "expo-router";
 import { playNavigationHaptic } from "../utils/navigationHaptics";
 import {
@@ -93,10 +94,9 @@ export default function ChatRow({ chat, currentUserId, online }) {
 
   return (
     <>
-      <Menu
+      <AnchoredMenu
         visible={menuVisible}
         onDismiss={() => setMenuVisible(false)}
-        anchorPosition="bottom"
         contentStyle={[styles.menu, { borderColor: colors.outlineVariant }]}
         anchor={
           <Pressable
@@ -242,7 +242,7 @@ export default function ChatRow({ chat, currentUserId, online }) {
             }}
           />
         ))}
-      </Menu>
+      </AnchoredMenu>
       {demoAction && (
         <Portal>
           <Snackbar

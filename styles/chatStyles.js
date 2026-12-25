@@ -24,6 +24,10 @@ export const createChatStyles = (theme) =>
       color: theme.colors.onSurfaceVariant,
     },
 
+    headerAvatarFrame: {
+      marginRight: 10,
+    },
+
     headerAvatar: {
       width: 38,
       height: 38,
@@ -31,7 +35,6 @@ export const createChatStyles = (theme) =>
       backgroundColor: theme.colors.surfaceVariant,
       alignItems: "center",
       justifyContent: "center",
-      marginRight: 10,
       overflow: "hidden",
     },
 

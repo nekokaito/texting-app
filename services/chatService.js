@@ -28,14 +28,21 @@ export async function fetchChatMessages(chatId, token) {
   return parseResponse(response);
 }
 
-export async function fetchChats(token) {
-  const response = await fetchWithDatabaseRetry(`${API_URL}/api/chats`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/json",
+export async function fetchChats(token, { chatId, category } = {}) {
+  const params = new URLSearchParams();
+  if (chatId != null) params.set("chatId", String(chatId));
+  if (category) params.set("category", category);
+  const query = params.size ? `?${params}` : "";
+  const response = await fetchWithDatabaseRetry(
+    `${API_URL}/api/chats${query}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
     },
-  });
+  );
 
   return parseResponse(response);
 }

@@ -18,6 +18,7 @@ import { Button } from "react-native-paper";
 
 import { API_URL } from "../../constants/API";
 import { getCachedChats } from "../../services/chatCacheService";
+import { getMessageDisplayContent } from "../../utils/messageUtils";
 
 function getMessagePreviewText(message) {
   if (!message) return "";
@@ -31,7 +32,7 @@ function getMessagePreviewText(message) {
     return "This message was deleted";
   }
 
-  const content = String(message.content || "").trim();
+  const content = getMessageDisplayContent(message).trim();
   if (content) return content;
 
   const type = String(message.message_type || "").toUpperCase();

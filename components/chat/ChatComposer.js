@@ -25,6 +25,7 @@ import {
   formatAudioDuration,
   useVoiceRecorder,
 } from "../../hooks/useVoiceRecorder";
+import { getMessageDisplayContent } from "../../utils/messageUtils";
 
 export default function ChatComposer({
   styles,
@@ -120,7 +121,7 @@ export default function ChatComposer({
             </Text>
 
             <Text numberOfLines={1} style={styles.replyText}>
-              {replyMessage.content ||
+              {getMessageDisplayContent(replyMessage) ||
                 (replyMessage.message_type === "IMAGE"
                   ? "Photo"
                   : replyMessage.message_type === "VIDEO"

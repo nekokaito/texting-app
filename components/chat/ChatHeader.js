@@ -1,4 +1,5 @@
 import { ImageBackground, Text, View } from "react-native";
+import GroupAvatarBadge from "./GroupAvatarBadge";
 
 export default function ChatHeader({
   chat,
@@ -22,13 +23,9 @@ export default function ChatHeader({
   const isGroup = chat?.CHAT_TYPE === "GROUP" || chat?.isGroup;
   const memberCount = chat?.MEMBER_COUNT;
   const status = isGroup
-    ? [
-        `Group #${chat.CHAT_ID ?? chat.chatId}`,
-        memberCount != null &&
-          `${memberCount} ${Number(memberCount) === 1 ? "member" : "members"}`,
-      ]
-        .filter(Boolean)
-        .join(" · ")
+    ? memberCount == null
+      ? ""
+      : `${memberCount} ${Number(memberCount) === 1 ? "member" : "members"}`
     : isOnline
       ? "Online"
       : lastSeen
@@ -37,18 +34,21 @@ export default function ChatHeader({
 
   return (
     <View style={styles.headerContainer}>
-      <View style={styles.headerAvatar}>
-        {picture ? (
-          <ImageBackground
-            source={{ uri: picture }}
-            style={styles.headerAvatarImage}
-            imageStyle={styles.headerAvatarImageStyle}
-          />
-        ) : (
-          <Text style={styles.headerAvatarText}>
-            {displayName.charAt(0).toUpperCase()}
-          </Text>
-        )}
+      <View style={styles.headerAvatarFrame}>
+        <View style={styles.headerAvatar}>
+          {picture ? (
+            <ImageBackground
+              source={{ uri: picture }}
+              style={styles.headerAvatarImage}
+              imageStyle={styles.headerAvatarImageStyle}
+            />
+          ) : (
+            <Text style={styles.headerAvatarText}>
+              {displayName.charAt(0).toUpperCase()}
+            </Text>
+          )}
+        </View>
+        {isGroup && <GroupAvatarBadge />}
       </View>
 
       <View style={styles.headerTextContainer}>
@@ -56,9 +56,11 @@ export default function ChatHeader({
           {displayName}
         </Text>
 
-        <Text numberOfLines={1} style={styles.headerStatus}>
-          {status}
-        </Text>
+        {!!status && (
+          <Text numberOfLines={1} style={styles.headerStatus}>
+            {status}
+          </Text>
+        )}
       </View>
     </View>
   );

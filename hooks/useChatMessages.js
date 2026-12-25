@@ -26,6 +26,7 @@ import {
   useMediaUploadBusy,
 } from "../services/mediaService";
 import { getSocket } from "../services/socket";
+import { getForwardedAnnouncement } from "../utils/announcementMessage.mjs";
 import {
   handleSessionExpired,
   isTokenExpiredError,
@@ -459,11 +460,20 @@ export function useChatMessages({ chatId, token, currentUserId }) {
 
   // sends a copy of a message to the selected chats
   const forwardMessage = useCallback(
-    async (message, targetChatIds = []) => {
+    async (message, targetChatIds = [], chatName) => {
       if (!message?.message_id || !token || targetChatIds.length === 0) return;
 
       try {
-        const attachments = (message.attachments || []).map((attachment) => ({
+        const announcement = getForwardedAnnouncement(
+          message,
+          chatId,
+          chatName,
+        );
+        const sourceAttachments =
+          announcement?.copyAttachments === false
+            ? []
+            : message.attachments || [];
+        const attachments = sourceAttachments.map((attachment) => ({
           fileName: attachment.FILE_NAME ?? attachment.fileName ?? "attachment",
           url:
             attachment.URL ??
@@ -481,7 +491,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
           await createMessage({
             token,
             chatId: targetChatId,
-            messageText: message.content || null,
+            messageText: announcement?.content ?? (message.content || null),
             messageType: message.message_type || "TEXT",
             attachments,
             isForwarded: true,

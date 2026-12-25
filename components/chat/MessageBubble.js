@@ -28,8 +28,12 @@ import {
   unwrapMediaUrl,
 } from "../../services/chatCacheService";
 import { getChatMediaPreviewUrls } from "../../utils/chatMediaPreview.mjs";
+import { parseAnnouncementMessage } from "../../utils/announcementMessage.mjs";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
-import { formatMessageTime } from "../../utils/messageUtils";
+import {
+  formatMessageTime,
+  getMessageDisplayContent,
+} from "../../utils/messageUtils";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
 
 const MAX_MEDIA_WIDTH = 240;
@@ -114,47 +118,59 @@ function toFlagBool(value) {
   );
 }
 
-function parseAnnouncementMessage(messageType, rawContent) {
-  const text = String(rawContent || "").trim();
-  const isNoticePrefix = /^📢\s*NOTICE:/i.test(text);
-  const isAssignmentPrefix = /^📝\s*ASSIGNMENT:/i.test(text);
+function renderForwardedLabel(color) {
+  return (
+    <View style={metaStyles.forwardedRow}>
+      <AppIcon name="arrow-redo-outline" size={12} color={color} />
+      <Text style={[metaStyles.forwardedText, { color }]}>Forwarded</Text>
+    </View>
+  );
+}
 
-  if (
-    messageType !== "ANNOUNCEMENT" &&
-    !isNoticePrefix &&
-    !isAssignmentPrefix
-  ) {
-    return null;
-  }
+function AnnouncementOrigin({ origin, isAssignment, colors }) {
+  const captionColor = { color: colors.onSurfaceVariant };
+  const avatarColor = { backgroundColor: colors.secondaryContainer };
 
-  const kind = isAssignmentPrefix ? "ASSIGNMENT" : "NOTICE";
-  const lines = text.split("\n");
-  const firstLine = lines[0] || "";
-
-  const title = firstLine
-    .replace(/^📢\s*NOTICE:\s*/i, "")
-    .replace(/^📝\s*ASSIGNMENT:\s*/i, "")
-    .trim();
-
-  let dueText = "";
-  let bodyStartIndex = 1;
-
-  if (kind === "ASSIGNMENT" && lines[1] && /^Due:\s*/i.test(lines[1].trim())) {
-    dueText = lines[1]
-      .trim()
-      .replace(/^Due:\s*/i, "")
-      .trim();
-    bodyStartIndex = 2;
-  }
-
-  const body = lines.slice(bodyStartIndex).join("\n").trim();
-
-  return {
-    kind,
-    title: title || (kind === "ASSIGNMENT" ? "New Assignment" : "New Notice"),
-    dueText,
-    body,
-  };
+  return (
+    <View style={announcementStyles.origin}>
+      <View style={announcementStyles.originRow}>
+        <View style={[announcementStyles.originAvatar, avatarColor]}>
+          <AppIcon
+            name="people"
+            size={15}
+            color={colors.onSecondaryContainer}
+          />
+        </View>
+        <Text style={[announcementStyles.originText, captionColor]}>
+          {origin.group}
+        </Text>
+      </View>
+      <View style={announcementStyles.originRow}>
+        <View style={[announcementStyles.originAvatar, avatarColor]}>
+          <Text
+            style={[
+              announcementStyles.originInitial,
+              { color: colors.onSecondaryContainer },
+            ]}
+          >
+            {Array.from(origin.author)[0]?.toUpperCase()}
+          </Text>
+          {!!origin.avatar && (
+            <ExpoImage
+              accessibilityLabel={`${origin.author}'s profile picture`}
+              source={{ uri: origin.avatar }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+            />
+          )}
+        </View>
+        <Text style={[announcementStyles.originText, captionColor]}>
+          {isAssignment ? "Assigned by " : "Posted by "}
+          {origin.author}
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 function computeMediaDimensions(aspectRatio) {
@@ -546,8 +562,8 @@ function MessageBubble({
   );
 
   const announcement = useMemo(
-    () => parseAnnouncementMessage(messageType, message.content),
-    [messageType, message.content],
+    () => parseAnnouncementMessage(messageType, message.content, isForwarded),
+    [messageType, message.content, isForwarded],
   );
 
   if (isDeleted) {
@@ -593,6 +609,9 @@ function MessageBubble({
 
   if (announcement) {
     const isAssignment = announcement.kind === "ASSIGNMENT";
+    const canOpen = !isForwarded || !!announcement.sourceChatId;
+    const announcementAttachments =
+      isForwarded && isAssignment ? [] : attachments;
     const accentColor = isAssignment
       ? theme.colors.tertiary
       : theme.colors.primary;
@@ -610,7 +629,15 @@ function MessageBubble({
         style={announcementStyles.wrapper}
       >
         <Pressable
-          onPress={() => onOpenAnnouncement?.(announcement.kind)}
+          onPress={
+            canOpen
+              ? () =>
+                  onOpenAnnouncement?.(
+                    announcement.kind,
+                    announcement.sourceChatId,
+                  )
+              : undefined
+          }
           onLongPress={triggerLongPress}
           delayLongPress={300}
           style={[
@@ -622,6 +649,7 @@ function MessageBubble({
             },
           ]}
         >
+          {isForwarded && renderForwardedLabel(theme.colors.onSurfaceVariant)}
           <View style={announcementStyles.topRow}>
             <View
               style={[announcementStyles.badge, { backgroundColor: badgeBg }]}
@@ -636,7 +664,7 @@ function MessageBubble({
               </Text>
             </View>
 
-            {!!message.sender_name && (
+            {!announcement.origin && !!message.sender_name && (
               <Text
                 numberOfLines={1}
                 style={[
@@ -657,6 +685,14 @@ function MessageBubble({
           >
             {announcement.title}
           </Text>
+
+          {!!announcement.origin && (
+            <AnnouncementOrigin
+              origin={announcement.origin}
+              isAssignment={isAssignment}
+              colors={theme.colors}
+            />
+          )}
 
           {!!announcement.dueText && (
             <View
@@ -700,7 +736,7 @@ function MessageBubble({
             </Text>
           )}
 
-          {attachments.map((attachment, index) => {
+          {announcementAttachments.map((attachment, index) => {
             if (!attachment || typeof attachment !== "object") return null;
 
             const rawUrl =
@@ -798,14 +834,20 @@ function MessageBubble({
               { borderTopColor: theme.colors.outlineVariant },
             ]}
           >
-            <View style={announcementStyles.ctaRow}>
-              <Text
-                style={[announcementStyles.ctaText, { color: accentColor }]}
-              >
-                {isAssignment ? "View & Submit Assignment" : "View All Notices"}
-              </Text>
-              <AppIcon name="chevron-forward" size={15} color={accentColor} />
-            </View>
+            {canOpen && (
+              <View style={announcementStyles.ctaRow}>
+                <Text
+                  style={[announcementStyles.ctaText, { color: accentColor }]}
+                >
+                  {announcement.sourceChatId
+                    ? "Open Group Assignments"
+                    : isAssignment
+                      ? "View & Submit Assignment"
+                      : "View All Notices"}
+                </Text>
+                <AppIcon name="chevron-forward" size={15} color={accentColor} />
+              </View>
+            )}
 
             <View style={metaStyles.announcementMetaRow}>
               {isStarred && (
@@ -1030,14 +1072,7 @@ function MessageBubble({
             showMediaTimestamp && styles.mediaMessageBubble,
           ]}
         >
-          {isForwarded && (
-            <View style={metaStyles.forwardedRow}>
-              <AppIcon name="arrow-redo-outline" size={12} color={metaColor} />
-              <Text style={[metaStyles.forwardedText, { color: metaColor }]}>
-                Forwarded
-              </Text>
-            </View>
-          )}
+          {isForwarded && renderForwardedLabel(metaColor)}
 
           {!isMine && (
             <Text style={styles.senderName}>
@@ -1086,7 +1121,7 @@ function MessageBubble({
               >
                 {isReplyDeleted
                   ? "This message was deleted"
-                  : replyPreview.content ||
+                  : getMessageDisplayContent(replyPreview) ||
                     (replyPreview.message_type === "IMAGE"
                       ? "Photo"
                       : replyPreview.message_type === "VIDEO"
@@ -1233,6 +1268,32 @@ const announcementStyles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     flexShrink: 1,
+  },
+  origin: {
+    gap: 6,
+    marginTop: 8,
+  },
+  originRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  originAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  originText: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  originInitial: {
+    fontSize: 12,
+    fontWeight: "700",
   },
   title: {
     fontSize: 18,

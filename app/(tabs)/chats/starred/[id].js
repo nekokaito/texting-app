@@ -30,6 +30,7 @@ import {
   openDocumentInApp,
 } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
+import { splitForwardedAnnouncement } from "../../../../utils/announcementMessage.mjs";
 
 const PAGE_SIZE = 10;
 
@@ -302,6 +303,9 @@ export default function StarredMessagesPage() {
   const renderStarredItem = ({ item }) => {
     const senderName = item.SENDER_FULL_NAME || item.SENDER_USERNAME || "User";
     const isForwarded = item.IS_FORWARDED === "Y";
+    const { content, origin } = isForwarded
+      ? splitForwardedAnnouncement(item.MESSAGE_TEXT)
+      : { content: item.MESSAGE_TEXT };
     const isEdited = item.IS_EDITED === "Y";
     const attachments = Array.isArray(item.ATTACHMENTS) ? item.ATTACHMENTS : [];
 
@@ -365,12 +369,17 @@ export default function StarredMessagesPage() {
           renderAttachment(att, idx, item.MESSAGE_TYPE),
         )}
 
-        {!!item.MESSAGE_TEXT && (
+        {!!content && (
           <Text
             selectable
             style={[styles.messageBody, { color: colors.onSurface }]}
           >
-            {item.MESSAGE_TEXT}
+            {content}
+          </Text>
+        )}
+        {!!origin && (
+          <Text style={[styles.tagText, { color: colors.onSurfaceVariant }]}>
+            {origin.author} · {origin.group}
           </Text>
         )}
       </Surface>

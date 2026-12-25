@@ -1,9 +1,18 @@
+import { splitForwardedAnnouncement } from "./announcementMessage.mjs";
+
 const mediaPreviewLabels = new Map([
   ["IMAGE", "Photo"],
   ["VIDEO", "Video"],
   ["AUDIO", "Voice message"],
   ["DOCUMENT", "Attachment"],
 ]);
+
+export function getMessageDisplayContent(message) {
+  const content = message?.content ?? "";
+  return message?.is_forwarded
+    ? splitForwardedAnnouncement(content).content
+    : content;
+}
 
 export function selectGroupPins(items) {
   // reserve space for the latest item of each kind
@@ -33,7 +42,8 @@ export function formatChatPreview(chat, currentUserId) {
     (value) => typeof value === "string" && value.trim(),
   );
 
-  const label = mediaPreviewLabels.get(getChatPreviewType(chat));
+  const type = getChatPreviewType(chat);
+  const label = mediaPreviewLabels.get(type);
   const senderId =
     chat.LAST_MESSAGE_SENDER_ID ??
     chat.lastMessageSenderId ??
@@ -47,7 +57,14 @@ export function formatChatPreview(chat, currentUserId) {
     senderId != null;
   if (!hasMessage) return "No messages yet";
 
-  const body = text || label || "Message";
+  // announcement previews show the title even when a socket preview cuts off the attribution
+  const isAnnouncement =
+    type === "ANNOUNCEMENT" ||
+    /^(?:📢\s*NOTICE|📝\s*ASSIGNMENT):/i.test(text?.trimStart() ?? "");
+  const body =
+    (isAnnouncement ? text?.trimStart().split(/\r?\n/, 1)[0] : text) ||
+    label ||
+    "Message";
   const preview = body.length > 40 ? `${body.substring(0, 40)}...` : body;
   const isMine =
     currentUserId != null &&
@@ -77,6 +94,8 @@ export function normalizeMessage(message = {}) {
       message.USERNAME ??
       message.sender_name ??
       "User",
+    sender_avatar:
+      message.SENDER_PROFILE_PICTURE ?? message.sender_avatar ?? null,
     content: message.MESSAGE_TEXT ?? message.content ?? "",
     message_type: message.MESSAGE_TYPE ?? message.message_type ?? "TEXT",
     created_at: message.SENT_AT ?? message.created_at ?? null,

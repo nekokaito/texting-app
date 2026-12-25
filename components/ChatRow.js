@@ -1,4 +1,5 @@
 import AnchoredMenu from "./AnchoredMenu";
+import GroupAvatarBadge from "./chat/GroupAvatarBadge";
 import { useRouter } from "expo-router";
 import { playNavigationHaptic } from "../utils/navigationHaptics";
 import {
@@ -81,8 +82,9 @@ function ChatRow({ chat, currentUserId, online }) {
     currentUserId != null && String(senderId) === String(currentUserId);
   const seen = Number(chat.LAST_MESSAGE_SEEN) === 1;
   const Tick = seen ? CheckCheck : Check;
+  const isGroup = chat.isGroup || chat.CHAT_TYPE === "GROUP";
   const isOnline =
-    !(chat.isGroup || chat.CHAT_TYPE === "GROUP") &&
+    !isGroup &&
     (online ?? chat.otherUser?.isOnline ?? chat.OTHER_IS_ONLINE === "Y");
 
   // Do not render a row without a valid chat ID.
@@ -154,6 +156,7 @@ function ChatRow({ chat, currentUserId, online }) {
                   </Text>
                 </View>
               )}
+              {isGroup && <GroupAvatarBadge />}
               {isOnline && (
                 <View
                   accessible

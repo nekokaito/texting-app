@@ -8,6 +8,8 @@ const { Buffer } = require("node:buffer");
 const { once } = require("node:events");
 
 (async () => {
+  const { splitForwardedAnnouncement } =
+    await import("../utils/announcementMessage.mjs");
   assert.ok(
     process.argv[2],
     "Pass the path to a web export as the first argument.",
@@ -19,6 +21,8 @@ const { once } = require("node:events");
     );
     let file = path === "/" ? "index.html" : path.slice(1);
     if (/^chats\/\d+$/.test(file)) file = "chats/[id].html";
+    if (/^chats\/assignments\/\d+$/.test(file))
+      file = "chats/assignments/[id].html";
     if (["chats", "profile", "settings", "contacts"].includes(file))
       file += "/index.html";
     else if (!extname(file)) file += ".html";
@@ -123,17 +127,61 @@ const { once } = require("node:events");
     ATTACHMENTS,
   }));
   const otp = [];
+  const sourceGroup = {
+    CHAT_ID: 2,
+    CHAT_TYPE: "GROUP",
+    TITLE: "English Class",
+    DISPLAY_NAME: "English Class",
+    MEMBER_COUNT: 3,
+  };
+  const noticeText =
+    "📢 NOTICE: Class moved\n\nMeet on Friday.\nBring your notes.";
+  const assignmentTitle = "Reading assignment";
+  const assignmentBody = "Read the original handout and answer its questions.";
+  const profilePicture = "https://example.test/sam.png";
+  const groupMessages = [
+    { MESSAGE_TEXT: noticeText, ATTACHMENTS: [] },
+    {
+      MESSAGE_TEXT: `📝 ASSIGNMENT: ${assignmentTitle}\nDue: Jan 3, 2027\n\n${assignmentBody}`,
+      ATTACHMENTS: [
+        {
+          FILE_NAME: "handout.pdf",
+          FILE_TYPE: "application/pdf",
+          URL: "https://example.test/handout.pdf",
+        },
+      ],
+    },
+  ].map((message, index) => ({
+    MESSAGE_ID: 31 + index,
+    CHAT_ID: 2,
+    SENDER_ID: 5,
+    SENDER_FULL_NAME: "Sam",
+    SENDER_PROFILE_PICTURE: profilePicture,
+    MESSAGE_TYPE: "ANNOUNCEMENT",
+    SENT_AT: "2026-12-22T05:02:00Z",
+    ...message,
+  }));
+  let belongsToSourceGroup = true;
   let loginMode = false;
   let forwarded;
   let uploadCalls = 0;
   let completeUpload;
   let uploadFailure = true;
-  await page.route("https://example.test/**", (route) =>
-    route.fulfill({ status: 404 }),
-  );
+  await page.route("https://example.test/**", (route) => {
+    if (route.request().url() === profilePicture) {
+      return route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l7sAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      });
+    }
+    return route.fulfill({ status: 404 });
+  });
   await page.route("**/api/**", async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const { pathname: path, searchParams } = new URL(request.url());
     let json = {};
     if (path === "/api/auth/check-phone") json = { exists: loginMode };
     if (path === "/api/auth/check-username") json = { available: true };
@@ -146,9 +194,29 @@ const { once } = require("node:events");
       json = { token: "test-session", user };
     }
     if (path === "/api/user/profile") json = { user };
-    if (path === "/api/chats") json = { chats: [chat], hasMore: false };
+    if (path === "/api/chats") {
+      const chats =
+        searchParams.get("chatId") === "2"
+          ? belongsToSourceGroup
+            ? [sourceGroup]
+            : []
+          : [chat];
+      json = { chats, hasMore: false };
+    }
     if (path === "/api/messages/1")
       json = { messages: mediaRows, hasMore: false };
+    if (path === "/api/messages/2")
+      json = { messages: groupMessages, hasMore: false };
+    if (path === "/api/chats/2/assignments")
+      json = {
+        assignments: [
+          {
+            assignmentId: 41,
+            title: assignmentTitle,
+            description: assignmentBody,
+          },
+        ],
+      };
     if (path === "/api/media/attachments") {
       uploadCalls += 1;
       await new Promise((resolve) => {
@@ -331,6 +399,76 @@ const { once } = require("node:events");
     console.log(
       "PASS long-press menu and forwarding serialize the flag through the composer",
     );
+    await go("/chats/2");
+    await page.getByLabel("Group chat", { exact: true }).waitFor();
+    await page.getByText("3 members", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/Group #2/).count(), 0);
+    const forwardToSampleChat = async (title) => {
+      await page.getByText(title, { exact: true }).click({ delay: 500 });
+      await textButton("Forward").click();
+      await textButton("Sample chat").click();
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            new URL(res.url()).pathname === "/api/messages",
+        ),
+        page.getByText(/^Forward \(/).click(),
+      ]);
+      assert.equal(forwarded.isForwarded, true);
+    };
+    await forwardToSampleChat("Class moved");
+    assert.deepEqual(splitForwardedAnnouncement(forwarded.messageText), {
+      content: noticeText,
+      origin: {
+        chatId: 2,
+        group: "English Class",
+        author: "Sam",
+        avatar: profilePicture,
+      },
+    });
+    await forwardToSampleChat(assignmentTitle);
+    assert.deepEqual(splitForwardedAnnouncement(forwarded.messageText), {
+      content: `📝 ASSIGNMENT: ${assignmentTitle}`,
+      origin: {
+        chatId: 2,
+        group: "English Class",
+        author: "Sam",
+        avatar: profilePicture,
+      },
+    });
+    assert.deepEqual(forwarded.attachments, []);
+
+    await go("/chats/1");
+    assert.equal(
+      await page.getByLabel("Group chat", { exact: true }).count(),
+      0,
+    );
+    await textButton("Class moved").waitFor();
+    await page.getByText(/Meet on Friday.*Bring your notes/s).waitFor();
+    await textButton("Assigned by Sam").waitFor();
+    await textButton("Posted by Sam").waitFor();
+    assert.equal(
+      await page.getByText("English Class", { exact: true }).count(),
+      2,
+    );
+    const authorPhotos = page.getByAltText("Sam's profile picture");
+    await authorPhotos.nth(1).waitFor({ state: "attached" });
+    assert.equal(await authorPhotos.count(), 2);
+    assert.equal(await textButton(assignmentBody).count(), 0);
+    assert.equal(await textButton("View & Submit Assignment").count(), 0);
+    const openGroup = textButton("Open Group Assignments");
+    belongsToSourceGroup = false;
+    await openGroup.click();
+    await textButton("You are not in the original group.").waitFor();
+    await route("/chats/1");
+    belongsToSourceGroup = true;
+    await openGroup.click();
+    await route("/chats/assignments/2");
+    await textButton(assignmentBody).waitFor();
+    console.log("PASS notice copies and membership-gated assignment forwards");
+
+    await go("/chats/1");
     const add = page.getByLabel("Add attachment", { exact: true });
     const send = page.getByLabel("Send message", { exact: true });
     const pickDocument = async (name, size) => {

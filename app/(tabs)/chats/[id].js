@@ -29,7 +29,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Menu, Portal, useTheme } from "react-native-paper";
+import { Menu, Portal, Snackbar, useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ChatWallpaperModal from "../../../components/chat-info/ChatWallpaperModal";
@@ -49,6 +49,7 @@ import {
   getCachedChats,
   patchCachedMessages,
 } from "../../../services/chatCacheService";
+import { fetchChats } from "../../../services/chatService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
@@ -123,6 +124,8 @@ function ChatConversation({ chatId }) {
   );
   const [otherUserLastSeen, setOtherUserLastSeen] = useState(null);
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
+  const [assignmentOpenError, setAssignmentOpenError] = useState("");
+  const checkingAssignmentGroup = useRef(false);
 
   const [pinnedItems, setPinnedItems] = useState([]);
   const pinnedRequestId = useRef(0);
@@ -859,8 +862,41 @@ function ChatConversation({ chatId }) {
   }, []);
 
   const handleOpenAnnouncement = useCallback(
-    (kind) => {
+    async (kind, sourceChatId) => {
       if (!chatId) return;
+      if (sourceChatId) {
+        if (!token || checkingAssignmentGroup.current) return;
+        checkingAssignmentGroup.current = true;
+        setAssignmentOpenError("");
+        try {
+          // check current membership before opening the source group's assignments
+          const { chats } = await fetchChats(token, {
+            chatId: sourceChatId,
+            category: "groups",
+          });
+          if (!isScreenFocusedRef.current) return;
+          if (
+            !chats.some(
+              (chat) =>
+                String(chat.CHAT_ID ?? chat.chatId) === String(sourceChatId),
+            )
+          ) {
+            setAssignmentOpenError("You are not in the original group.");
+            return;
+          }
+          prepareForNavigation();
+          router.push(`/chats/assignments/${sourceChatId}`);
+        } catch {
+          if (isScreenFocusedRef.current) {
+            setAssignmentOpenError(
+              "Could not check group membership. Try again.",
+            );
+          }
+        } finally {
+          checkingAssignmentGroup.current = false;
+        }
+        return;
+      }
       prepareForNavigation();
       if (kind === "ASSIGNMENT") {
         router.push(`/chats/assignments/${chatId}`);
@@ -868,7 +904,7 @@ function ChatConversation({ chatId }) {
         router.push(`/chats/notices/${chatId}`);
       }
     },
-    [chatId, router, prepareForNavigation],
+    [chatId, token, router, prepareForNavigation],
   );
 
   const unsentAction = useRef(handleUnsentMessage);
@@ -1401,11 +1437,23 @@ function ChatConversation({ chatId }) {
           onEdit={(msg) => startEditingMessage(msg)}
           onToggleStar={(msg) => toggleStarMessage(msg)}
           onForwardToChats={(msg, targetChatIds) =>
-            forwardMessage(msg, targetChatIds)
+            forwardMessage(
+              msg,
+              targetChatIds,
+              chatInfo?.TITLE || chatInfo?.CHAT_NAME || chatInfo?.DISPLAY_NAME,
+            )
           }
           onDelete={(msg, mode) => deleteMessage(msg, mode)}
         />
       )}
+      <Portal>
+        <Snackbar
+          visible={!!assignmentOpenError}
+          onDismiss={() => setAssignmentOpenError("")}
+        >
+          {assignmentOpenError}
+        </Snackbar>
+      </Portal>
     </View>
   );
 }

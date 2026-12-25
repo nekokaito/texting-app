@@ -1,16 +1,25 @@
-import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "react-native";
 
 import { API_URL } from "../constants/API";
 import {
   getCachedRawMessages,
-  hydrateChatCache,
   mergeRawChatMessages,
-  prepareMediaBatch,
-  primeMediaCache,
+  restoreWebChatCache,
+  setCachedAspectRatio,
 } from "../services/chatCacheService";
-import { createMessage } from "../services/chatService";
+import { retainAttachment } from "../services/attachmentService";
+import {
+  createMessage,
+  fetchMessagePage,
+  MESSAGE_PAGE_SIZE,
+} from "../services/chatService";
 import {
   mediaUploadGate,
   uploadMedia,
@@ -21,9 +30,13 @@ import {
   handleSessionExpired,
   isTokenExpiredError,
 } from "../utils/authSession";
-import { mergeRecentMessages, normalizeMessage } from "../utils/messageUtils";
+import {
+  confirmedMessageId,
+  reconcileMessages,
+} from "../utils/messageReconciliation.mjs";
+import { normalizeMessage } from "../utils/messageUtils";
 
-const INITIAL_BATCH_LIMIT = 25;
+const INITIAL_BATCH_LIMIT = MESSAGE_PAGE_SIZE;
 const OLDER_PAGE_LIMIT = 20;
 
 function getInitialWindow(cachedEntry) {
@@ -42,8 +55,9 @@ function getInitialWindow(cachedEntry) {
 }
 
 export function useChatMessages({ chatId, token, currentUserId }) {
-  const initialCached = chatId ? getCachedRawMessages(chatId) : null;
-  const initialWindow = getInitialWindow(initialCached);
+  const [initialWindow] = useState(() =>
+    getInitialWindow(chatId ? getCachedRawMessages(chatId) : null),
+  );
 
   const [messages, setMessages] = useState(initialWindow.items);
   const [text, setText] = useState("");
@@ -60,26 +74,24 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   const uploadController = useRef(null);
   const mediaBusy = useMediaUploadBusy();
 
-  useEffect(() => () => uploadController.current?.abort(), []);
   const [error, setError] = useState("");
-
   const messagesRef = useRef(messages);
-  messagesRef.current = messages;
-  const loadingOlderRef = useRef(false);
+  useLayoutEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  const scope = useRef(null);
+  const outbox = useRef(new Map());
 
-  const addMessageIfMissing = useCallback((message) => {
-    setMessages((previousMessages) => {
-      if (
-        previousMessages.some(
-          (item) => String(item.message_id) === String(message.message_id),
-        )
-      ) {
-        return previousMessages;
-      }
-
-      return [...previousMessages, message];
-    });
-  }, []);
+  const acknowledgeDraft = useCallback(
+    (message) => {
+      if (String(message.sender_id) !== String(currentUserId)) return;
+      const draft = outbox.current.get(message.client_message_id);
+      if (!draft) return;
+      outbox.current.delete(draft.id);
+      draft.release?.();
+    },
+    [currentUserId],
+  );
 
   const markAsDelivered = useCallback(
     (message) => {
@@ -93,7 +105,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       }
 
       const socket = getSocket();
-      if (!socket) return;
+      if (!socket?.connected) return;
 
       socket.emit("message_delivered", {
         messageId: message.message_id,
@@ -106,171 +118,161 @@ export function useChatMessages({ chatId, token, currentUserId }) {
   // adds a live message and handles its delivery receipt
   const addIncomingMessage = useCallback(
     (rawMessage) => {
-      if (chatId) {
-        mergeRawChatMessages(chatId, [rawMessage]);
-      }
+      if (!chatId || !rawMessage) return;
       const normalizedMessage = normalizeMessage(rawMessage);
-      addMessageIfMissing(normalizedMessage);
+      if (!confirmedMessageId(normalizedMessage)) return;
+      acknowledgeDraft(normalizedMessage);
+      mergeRawChatMessages(chatId, [rawMessage]);
+      setMessages((previous) =>
+        reconcileMessages(previous, [normalizedMessage]),
+      );
       markAsDelivered(normalizedMessage);
-      prepareMediaBatch([rawMessage], 2500).catch((error) => {
-        console.warn("Message media preparation failed:", error.message);
-      });
     },
-    [chatId, addMessageIfMissing, markAsDelivered],
+    [chatId, markAsDelivered, acknowledgeDraft],
   );
 
-  // refreshes recent messages while keeping the cached window available
-  const fetchMessages = useCallback(async () => {
-    if (!chatId || !token) return;
-
-    try {
-      setError("");
-
-      let cached = getCachedRawMessages(chatId);
-      if (!cached) {
-        await hydrateChatCache();
-        cached = getCachedRawMessages(chatId);
+  // reconnect from the last confirmed id, then refresh recent delivery states
+  const fetchMessages = useCallback(
+    ({ afterId } = {}) => {
+      const active = scope.current;
+      if (!chatId || !token || !active) return;
+      if (active.load) {
+        if (afterId)
+          active.catchUpQueued = Math.min(
+            active.catchUpQueued ?? afterId,
+            afterId,
+          );
+        return active.load;
       }
-
-      if (
-        cached &&
-        cached.messages.length > 0 &&
-        messagesRef.current.length === 0
-      ) {
-        const win = getInitialWindow(cached);
-        setMessages(win.items);
-        setHasMore(win.hasMore);
-        setLoading(false);
-      }
-
-      // refresh the recent window so cached messages also get their receipts
-      const response = await fetchWithDatabaseRetry(
-        `${API_URL}/api/messages/${chatId}?limit=${INITIAL_BATCH_LIMIT}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        },
-      );
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        if (isTokenExpiredError(response.status, data.error)) {
-          await handleSessionExpired();
-          return;
+      const { signal } = active.controller;
+      active.load = (async () => {
+        await Promise.resolve();
+        if (signal.aborted) return;
+        try {
+          restoreWebChatCache(currentUserId);
+          if (!active.hasLoaded && active.initiallyEmpty) {
+            const cached = getInitialWindow(getCachedRawMessages(chatId));
+            if (cached.items.length) {
+              setMessages((previous) =>
+                reconcileMessages(previous, cached.items),
+              );
+              setHasMore(cached.hasMore);
+              active.initiallyEmpty = false;
+              setLoading(false);
+            }
+          }
+          setError("");
+          let cursor = afterId;
+          do {
+            active.catchUpQueued = null;
+            while (cursor && !signal.aborted) {
+              const page = await fetchMessagePage(chatId, token, {
+                signal,
+                afterId: cursor,
+              });
+              if (signal.aborted) return;
+              const incoming = page.messages ?? [];
+              mergeRawChatMessages(chatId, incoming);
+              const normalized = incoming.map(normalizeMessage);
+              setMessages((previous) =>
+                reconcileMessages(previous, normalized),
+              );
+              normalized.forEach(acknowledgeDraft);
+              const next = normalized.at(-1)?.message_id;
+              cursor =
+                page.hasMore && Number(next) > Number(cursor) ? next : null;
+            }
+            const data = await fetchMessagePage(chatId, token, { signal });
+            if (signal.aborted) return;
+            const raw = data.messages ?? [];
+            mergeRawChatMessages(chatId, raw, {
+              hasMore: getCachedRawMessages(chatId)?.hasMore ?? data.hasMore,
+            });
+            const recent = raw.map(normalizeMessage);
+            setMessages((previous) => reconcileMessages(previous, recent));
+            recent.forEach(acknowledgeDraft);
+            if (!active.hasLoaded && active.initiallyEmpty)
+              setHasMore(Boolean(data.hasMore));
+            active.hasLoaded = true;
+            cursor = active.catchUpQueued;
+          } while (cursor);
+        } catch (err) {
+          if (signal.aborted) return;
+          if (err.status === 401 || isTokenExpiredError(null, err.message)) {
+            await handleSessionExpired();
+            return;
+          }
+          setError(err.message || "Unable to load messages.");
+        } finally {
+          active.load = null;
+          if (!signal.aborted) setLoading(false);
         }
-        throw new Error(data.error || "Unable to load messages.");
-      }
+      })();
+      return active.load;
+    },
+    [chatId, token, currentUserId, acknowledgeDraft],
+  );
 
-      const rawFetched = Array.isArray(data.messages) ? data.messages : [];
-
-      mergeRawChatMessages(chatId, rawFetched, {
-        hasMore: cached?.hasMore ?? data.hasMore,
-      });
-      const freshMessages = rawFetched.map(normalizeMessage);
-      setMessages((previous) => mergeRecentMessages(previous, freshMessages));
-      if (!cached?.messages.length) setHasMore(Boolean(data.hasMore));
-      prepareMediaBatch(rawFetched, 800).catch((error) => {
-        console.warn("Message media preparation failed:", error.message);
-      });
-    } catch (err) {
-      if (isTokenExpiredError(null, err?.message)) {
-        await handleSessionExpired();
-        return;
-      }
-      setError(err.message || "Unable to load messages.");
-    } finally {
-      setLoading(false);
-    }
-  }, [chatId, token]);
-
-  // adds older messages to the visible conversation
+  // older history is rendered as soon as the page arrives
   const loadOlderMessages = useCallback(async () => {
+    const active = scope.current;
     if (
       !chatId ||
       !token ||
+      !active ||
       loading ||
-      loadingOlderRef.current ||
-      !hasMore ||
-      messagesRef.current.length === 0
-    ) {
+      active.loadingOlder ||
+      !hasMore
+    )
       return;
-    }
-
-    const oldestItem = messagesRef.current[0];
-    const oldestId = Number(oldestItem?.message_id ?? oldestItem?.MESSAGE_ID);
+    const oldestId = confirmedMessageId(messagesRef.current[0]);
     if (!oldestId) return;
-
-    loadingOlderRef.current = true;
+    active.loadingOlder = true;
     setLoadingOlder(true);
-
+    const { signal } = active.controller;
     try {
-      const response = await fetchWithDatabaseRetry(
-        `${API_URL}/api/messages/${chatId}?limit=${OLDER_PAGE_LIMIT}&beforeId=${oldestId}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/json",
-          },
-        },
-      );
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        if (isTokenExpiredError(response.status, data.error)) {
-          await handleSessionExpired();
-        }
-        return;
+      const data = await fetchMessagePage(chatId, token, {
+        signal,
+        limit: OLDER_PAGE_LIMIT,
+        beforeId: oldestId,
+      });
+      if (signal.aborted) return;
+      const older = data.messages ?? [];
+      setHasMore(Boolean(data.hasMore));
+      if (older.length) {
+        mergeRawChatMessages(chatId, older, { hasMore: Boolean(data.hasMore) });
+        setMessages((previous) =>
+          reconcileMessages(previous, older.map(normalizeMessage)),
+        );
       }
-
-      const rawOlder = Array.isArray(data.messages) ? data.messages : [];
-      const moreAvailable =
-        data.hasMore !== undefined
-          ? Boolean(data.hasMore)
-          : rawOlder.length >= OLDER_PAGE_LIMIT;
-
-      if (rawOlder.length > 0) {
-        await prepareMediaBatch(rawOlder, 1000);
-        mergeRawChatMessages(chatId, rawOlder, { hasMore: moreAvailable });
-
-        const normalizedOlder = rawOlder.map(normalizeMessage);
-        setMessages((prev) => {
-          const seen = new Set(prev.map((m) => String(m.message_id)));
-          const uniqueOlder = normalizedOlder.filter(
-            (m) => !seen.has(String(m.message_id)),
-          );
-          return uniqueOlder.length > 0 ? [...uniqueOlder, ...prev] : prev;
-        });
-      }
-
-      setHasMore(moreAvailable);
     } catch (err) {
-      console.warn("[Chat] Older messages load skipped:", err.message);
+      if (signal.aborted) return;
+      if (err.status === 401) await handleSessionExpired();
+      else console.warn("Unable to load older messages:", err.message);
     } finally {
-      loadingOlderRef.current = false;
-      setLoadingOlder(false);
+      active.loadingOlder = false;
+      if (!signal.aborted) setLoadingOlder(false);
     }
   }, [chatId, token, loading, hasMore]);
 
   useEffect(() => {
-    setEditingMessage(null);
-    setReplyMessage(null);
-    setSelectedAttachment(null);
-    setText("");
-
-    const cached = chatId ? getCachedRawMessages(chatId) : null;
-    if (cached && cached.messages.length > 0) {
-      const win = getInitialWindow(cached);
-      setMessages(win.items);
-      setHasMore(win.hasMore);
-      setLoading(false);
-    } else {
-      setMessages([]);
-      setHasMore(true);
-      setLoading(true);
-    }
+    const initial = getInitialWindow(chatId && getCachedRawMessages(chatId));
+    const active = {
+      controller: new AbortController(),
+      initiallyEmpty: initial.items.length === 0,
+    };
+    scope.current = active;
     fetchMessages();
+
+    const drafts = outbox.current;
+    return () => {
+      active.controller.abort();
+      uploadController.current?.abort();
+      for (const draft of drafts.values()) {
+        if (!draft.running) draft.release?.();
+      }
+      drafts.clear();
+    };
   }, [chatId, fetchMessages]);
 
   const startEditingMessage = useCallback((message) => {
@@ -617,233 +619,231 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     ],
   );
 
-  const sendMessage = async () => {
-    if (editingMessage) {
-      return saveEditedMessage();
-    }
-
-    const trimmedText = text.trim();
-    if (!trimmedText || sending) return false;
-
-    if (!chatId || !token) {
-      Alert.alert("Unable to send", "Your chat session is not ready.");
+  const runDraft = async (draft) => {
+    const active = scope.current;
+    if (!active || active.controller.signal.aborted || draft.running)
       return false;
-    }
-
-    setSending(true);
-    setError("");
-
-    try {
-      const data = await createMessage({
-        token,
-        chatId,
-        messageText: trimmedText,
-        messageType: "TEXT",
-        replyTo: replyMessage?.message_id ?? null,
-      });
-
-      const payload = data.data || {};
-      const rawMessage = {
-        MESSAGE_ID: payload.MESSAGE_ID,
-        CHAT_ID: payload.CHAT_ID ?? Number(chatId),
-        SENDER_ID: payload.SENDER_ID ?? currentUserId,
-        SENDER_FULL_NAME: payload.SENDER_FULL_NAME,
-        SENDER_USERNAME: payload.SENDER_USERNAME,
-        MESSAGE_TEXT: payload.MESSAGE_TEXT ?? trimmedText,
-        MESSAGE_TYPE: payload.MESSAGE_TYPE ?? "TEXT",
-        SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
-        REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
-        IS_FORWARDED: payload.IS_FORWARDED ?? "N",
-        IS_EDITED: payload.IS_EDITED ?? "N",
-        IS_STARRED: payload.IS_STARRED ?? "N",
-        DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
-        ATTACHMENTS: payload.ATTACHMENTS ?? [],
-      };
-
-      mergeRawChatMessages(chatId, [rawMessage]);
-      addMessageIfMissing(normalizeMessage(rawMessage));
-
-      setText("");
-      setReplyMessage(null);
-      return true;
-    } catch (err) {
-      if (isTokenExpiredError(null, err?.message)) {
-        await handleSessionExpired();
-        return false;
-      }
-      Alert.alert("Message not sent", err.message || "Please try again.");
-      return false;
-    } finally {
-      setSending(false);
-    }
-  };
-
-  // uploads the attachment before creating its chat message
-  const sendAttachment = async (attachmentOverride = null) => {
-    const targetAttachment = attachmentOverride || selectedAttachment;
-    if (!targetAttachment || sending) return false;
-
-    if (!chatId || !token) {
-      setMediaError("Your chat session is not ready.");
-      return false;
-    }
-
-    if (mediaUploadGate.isActive()) {
+    const needsUpload = Boolean(draft.attachment && !draft.uploaded);
+    if (needsUpload && mediaUploadGate.isActive()) {
       setMediaError("Please wait until the current upload is complete.");
       return false;
     }
-
+    draft.running = true;
     const controller = new AbortController();
-    const draft = attachmentOverride ? "" : text;
-    const captionText = draft.trim() || null;
-    uploadController.current = controller;
-    setUploading(true);
-    setCanCancelUpload(true);
-    if (draft) setText("");
-    setMediaError("");
+    const cancel = () => controller.abort();
+    active.controller.signal.addEventListener("abort", cancel, { once: true });
+    setMessages((previous) =>
+      previous.map((message) =>
+        message.message_id === draft.localId
+          ? { ...message, local_status: needsUpload ? "uploading" : "pending" }
+          : message,
+      ),
+    );
 
-    let messageTimedOut = false;
+    let deadline;
     try {
-      return await mediaUploadGate.run(async () => {
-        const cloudinaryResult = await uploadMedia(
-          targetAttachment,
-          token,
-          controller,
-        );
-        if (controller.signal.aborted) throw new Error("Upload cancelled.");
-        setCanCancelUpload(false);
-
-        const isAudioUpload = cloudinaryResult.kind === "audio";
-        const isVideoUpload = cloudinaryResult.kind === "video";
-        const isImageUpload = cloudinaryResult.kind === "image";
-
-        const resolvedMimeType =
-          targetAttachment.mimeType && targetAttachment.mimeType.includes("/")
-            ? targetAttachment.mimeType
-            : isAudioUpload
-              ? "audio/mp4"
-              : isVideoUpload
-                ? "video/mp4"
-                : isImageUpload
-                  ? "image/jpeg"
-                  : "application/octet-stream";
-
-        const resolvedFileName =
-          targetAttachment.name ||
-          (isAudioUpload
-            ? "voice-message.m4a"
-            : isVideoUpload
-              ? "video.mp4"
-              : "attachment");
-
-        const resolvedWidth =
-          cloudinaryResult.width || targetAttachment.width || null;
-        const resolvedHeight =
-          cloudinaryResult.height || targetAttachment.height || null;
-
-        // Preload image/video thumbnail and cache exact aspect ratio BEFORE
-        // creating the message so no placeholder bubble or Socket.io race occurs
-        if (isImageUpload || isVideoUpload) {
-          await primeMediaCache({
-            rawUrl: cloudinaryResult.secure_url,
-            fileName: resolvedFileName,
-            isVideo: isVideoUpload,
-            width: resolvedWidth,
-            height: resolvedHeight,
-            timeoutMs: 6000,
-          });
+      if (needsUpload) {
+        uploadController.current = controller;
+        setUploading(true);
+        setCanCancelUpload(true);
+        try {
+          draft.uploaded = await mediaUploadGate.run(() =>
+            uploadMedia(draft.attachment, token, controller),
+          );
+        } finally {
+          if (uploadController.current === controller) {
+            uploadController.current = null;
+            setCanCancelUpload(false);
+            setUploading(false);
+          }
         }
-
-        const attachmentData = {
-          fileName: resolvedFileName,
-          url: cloudinaryResult.secure_url,
-          fileType: resolvedMimeType,
-          fileSize: cloudinaryResult.bytes,
-        };
-
-        const messageType = isAudioUpload
-          ? "AUDIO"
-          : isImageUpload
-            ? "IMAGE"
-            : isVideoUpload
-              ? "VIDEO"
-              : "DOCUMENT";
-
-        const sendDeadline = setTimeout(() => {
-          messageTimedOut = true;
-          controller.abort();
-        }, 25_000);
-        const data = await createMessage({
-          token,
-          chatId,
-          messageText: captionText,
-          messageType,
-          replyTo: replyMessage?.message_id ?? null,
-          attachments: [attachmentData],
-          signal: controller.signal,
-        }).finally(() => clearTimeout(sendDeadline));
-
-        const payload = data.data || {};
-        const payloadAttachments =
-          Array.isArray(payload.ATTACHMENTS) && payload.ATTACHMENTS.length > 0
-            ? payload.ATTACHMENTS.map((att) => ({
-                ...att,
-                WIDTH: att.WIDTH ?? resolvedWidth,
-                HEIGHT: att.HEIGHT ?? resolvedHeight,
-              }))
-            : [
-                {
-                  ...attachmentData,
-                  WIDTH: resolvedWidth,
-                  HEIGHT: resolvedHeight,
-                },
-              ];
-
-        const rawMessage = {
-          MESSAGE_ID: payload.MESSAGE_ID,
-          CHAT_ID: payload.CHAT_ID ?? Number(chatId),
-          SENDER_ID: payload.SENDER_ID ?? currentUserId,
-          SENDER_FULL_NAME: payload.SENDER_FULL_NAME,
-          SENDER_USERNAME: payload.SENDER_USERNAME,
-          MESSAGE_TEXT: payload.MESSAGE_TEXT ?? captionText,
-          MESSAGE_TYPE: payload.MESSAGE_TYPE ?? messageType,
-          SENT_AT: payload.SENT_AT ?? new Date().toISOString(),
-          REPLY_TO: payload.REPLY_TO ?? replyMessage?.message_id ?? null,
-          IS_FORWARDED: payload.IS_FORWARDED ?? "N",
-          IS_EDITED: payload.IS_EDITED ?? "N",
-          IS_STARRED: payload.IS_STARRED ?? "N",
-          DELETED_FOR_ALL: payload.DELETED_FOR_ALL ?? "N",
-          ATTACHMENTS: payloadAttachments,
-        };
-
-        mergeRawChatMessages(chatId, [rawMessage]);
-        addMessageIfMissing(normalizeMessage(rawMessage));
-
-        if (!attachmentOverride) setSelectedAttachment(null);
-        setReplyMessage((current) =>
-          current === replyMessage ? null : current,
+        if (controller.signal.aborted) throw new Error("Upload cancelled.");
+        const { secure_url, width, height } = draft.uploaded;
+        if (width > 0 && height > 0)
+          setCachedAspectRatio(secure_url, width / height);
+        setMessages((previous) =>
+          previous.map((message) =>
+            message.message_id === draft.localId
+              ? { ...message, local_status: "pending" }
+              : message,
+          ),
         );
-        return true;
+      }
+
+      deadline = setTimeout(cancel, 25_000);
+      const data = await createMessage({
+        token,
+        chatId,
+        messageText: draft.caption,
+        messageType: draft.type,
+        replyTo: draft.replyTo,
+        clientMessageId: draft.id,
+        attachments: draft.uploaded
+          ? [
+              {
+                fileName: draft.attachment.name,
+                url: draft.uploaded.secure_url,
+                fileType: draft.attachment.mimeType,
+                fileSize: draft.uploaded.bytes,
+                width: draft.uploaded.width ?? draft.attachment.width,
+                height: draft.uploaded.height ?? draft.attachment.height,
+                durationSeconds: draft.attachment.durationSeconds,
+              },
+            ]
+          : undefined,
+        signal: controller.signal,
       });
+      if (!data?.data?.MESSAGE_ID)
+        throw new Error("Message acknowledgement was missing.");
+      if (!active.controller.signal.aborted) {
+        addIncomingMessage({ ...data.data, CLIENT_MESSAGE_ID: draft.id });
+      }
+      outbox.current.delete(draft.id);
+      draft.release?.();
+      return true;
     } catch (err) {
-      if (draft) setText((current) => current || draft);
-      if (isTokenExpiredError(err.status, err.message)) {
+      if (active.controller.signal.aborted) {
+        draft.release?.();
+        return false;
+      }
+      if (err.status === 401 || isTokenExpiredError(null, err.message)) {
         await handleSessionExpired();
         return false;
       }
-      if (!controller.signal.aborted || err.name === "TimeoutError") {
-        setMediaError(err.message || "Upload failed. Please try again.");
-      } else if (messageTimedOut) {
-        setMediaError(
-          "The request timed out. Check the chat before trying again.",
-        );
-      }
+      // a socket acknowledgement can arrive even if the HTTP request timed out
+      if (!outbox.current.has(draft.id)) return true;
+      setMessages((previous) =>
+        previous.map((message) =>
+          message.message_id === draft.localId
+            ? { ...message, local_status: "failed" }
+            : message,
+        ),
+      );
       return false;
     } finally {
-      uploadController.current = null;
-      setCanCancelUpload(false);
-      setUploading(false);
+      clearTimeout(deadline);
+      active.controller.signal.removeEventListener("abort", cancel);
+      draft.running = false;
     }
+  };
+
+  const queueDraft = (caption, attachment = null) => {
+    if (
+      !chatId ||
+      !token ||
+      !currentUserId ||
+      !scope.current ||
+      scope.current.controller.signal.aborted
+    )
+      return false;
+    if (outbox.current.size >= 20) {
+      Alert.alert(
+        "Too many unsent messages",
+        "Retry or discard an unsent message first.",
+      );
+      return false;
+    }
+    const id =
+      globalThis.crypto?.randomUUID?.() ??
+      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    const type =
+      { image: "IMAGE", video: "VIDEO", audio: "AUDIO", document: "DOCUMENT" }[
+        attachment?.kind
+      ] ??
+      (attachment?.mimeType?.startsWith("audio/")
+        ? "AUDIO"
+        : attachment
+          ? "DOCUMENT"
+          : "TEXT");
+    const localId = `local:${id}`;
+    const replyTo = confirmedMessageId(replyMessage);
+    const draft = {
+      id,
+      localId,
+      type,
+      caption,
+      replyTo,
+      attachment,
+      release: attachment && retainAttachment(attachment),
+    };
+    outbox.current.set(id, draft);
+    const message = normalizeMessage({
+      MESSAGE_ID: localId,
+      CLIENT_MESSAGE_ID: id,
+      CHAT_ID: Number(chatId),
+      SENDER_ID: currentUserId,
+      MESSAGE_TEXT: caption,
+      MESSAGE_TYPE: type,
+      SENT_AT: new Date().toISOString(),
+      REPLY_TO: replyTo,
+      ATTACHMENTS: attachment
+        ? [
+            {
+              URL: attachment.uri,
+              FILE_NAME: attachment.name,
+              FILE_TYPE: attachment.mimeType,
+              WIDTH: attachment.width,
+              HEIGHT: attachment.height,
+              DURATION_SECONDS: attachment.durationSeconds,
+            },
+          ]
+        : [],
+    });
+    setMessages((previous) => [
+      ...previous,
+      { ...message, local_status: attachment ? "uploading" : "pending" },
+    ]);
+    setReplyMessage(null);
+    void runDraft(draft);
+    return true;
+  };
+
+  const sendMessage = () => {
+    if (editingMessage) return saveEditedMessage();
+    if (!text.trim() || !queueDraft(text.trim())) return false;
+    setText("");
+    return true;
+  };
+
+  const sendAttachment = (attachmentOverride = null) => {
+    const attachment = attachmentOverride || selectedAttachment;
+    if (!attachment || sending || mediaUploadGate.isActive()) return false;
+    setMediaError("");
+    if (
+      !queueDraft(attachmentOverride ? null : text.trim() || null, attachment)
+    )
+      return false;
+    if (!attachmentOverride) {
+      setSelectedAttachment(null);
+      setText("");
+    }
+    return true;
+  };
+
+  // failed sends retain their original client id and reuse an already uploaded file
+  const handleUnsentMessage = (message) => {
+    const draft = outbox.current.get(message.client_message_id);
+    if (message.local_status !== "failed" || !draft || draft.running) return;
+    Alert.alert("Message not sent", "Retry or discard this message.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Discard",
+        style: "destructive",
+        onPress: () => {
+          if (draft.running || !outbox.current.delete(draft.id)) return;
+          draft.release?.();
+          setMessages((previous) =>
+            previous.filter((item) => item.message_id !== draft.localId),
+          );
+        },
+      },
+      {
+        text: "Retry",
+        onPress: () => {
+          if (outbox.current.has(draft.id)) void runDraft(draft);
+        },
+      },
+    ]);
   };
 
   return {
@@ -855,8 +855,10 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     error,
     setError,
     fetchMessages,
+    messagesRef,
     sendMessage,
     sendAttachment,
+    handleUnsentMessage,
     sending,
     uploading,
     mediaBusy,

@@ -15,7 +15,6 @@ import InAppNotificationBanner from "../components/InAppNotificationBanner";
 import DevelopmentServerGate from "../components/DevelopmentServerGate";
 import DatabaseIssueDialog from "../components/DatabaseIssueDialog";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
-import { preloadTopChatsAndMedia } from "../services/chatCacheService";
 import {
   handleNotificationResponse,
   registerForPushNotificationsAsync,
@@ -128,11 +127,13 @@ function AppNavigation() {
   }, [router, signedIn]);
 
   useEffect(() => {
-    if (!signedIn) return;
-    preloadTopChatsAndMedia();
-    if (Platform.OS !== "web") {
-      registerForPushNotificationsAsync().catch(() => {});
-    }
+    if (!signedIn || Platform.OS === "web") return;
+    const registration = setTimeout(() => {
+      registerForPushNotificationsAsync().catch((error) =>
+        console.warn("Push registration failed:", error.message),
+      );
+    }, 500);
+    return () => clearTimeout(registration);
   }, [signedIn]);
 
   return (

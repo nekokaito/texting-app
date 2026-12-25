@@ -432,7 +432,7 @@ export const createChatStyles = (theme) =>
       borderWidth: 1,
       borderColor: theme.colors.outlineVariant,
       overflow: "hidden",
-      backgroundColor: "#000000",
+      backgroundColor: theme.colors.surfaceVariant,
     },
 
     mediaMessageBubble: {
@@ -520,7 +520,13 @@ export const createChatStyles = (theme) =>
     },
 
     imageLoading: {
-      opacity: 0.55,
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    imageUnavailable: {
+      color: theme.colors.onSurfaceVariant,
     },
 
     chatAttachmentFile: {

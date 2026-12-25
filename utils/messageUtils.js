@@ -66,6 +66,8 @@ export function normalizeMessage(message = {}) {
 
   return {
     message_id: message.MESSAGE_ID ?? message.message_id ?? null,
+    client_message_id:
+      message.CLIENT_MESSAGE_ID ?? message.client_message_id ?? null,
     chat_id: message.CHAT_ID ?? message.chat_id ?? null,
     sender_id: message.SENDER_ID ?? message.sender_id ?? null,
     sender_name:
@@ -113,23 +115,6 @@ export function formatMessageTime(date) {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-// keep live read receipts when an older response completes
-export function mergeRecentMessages(previous, fresh) {
-  const messages = new Map(
-    previous.map((message) => [message.message_id, message]),
-  );
-  for (const message of fresh) {
-    const existing = messages.get(message.message_id);
-    messages.set(
-      message.message_id,
-      existing?.message_status === "SEEN" && message.message_status !== "SEEN"
-        ? { ...message, message_status: "SEEN" }
-        : message,
-    );
-  }
-  return [...messages.values()].sort((a, b) => a.message_id - b.message_id);
 }
 
 export function formatChatListTime(value, now = Date.now()) {

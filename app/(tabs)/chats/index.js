@@ -1,6 +1,12 @@
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -18,14 +24,16 @@ import { defaultStyles } from "../../../constants/Styles";
 import { useSocket } from "../../../hooks/useSocket";
 import {
   getCachedChats,
-  hydrateChatCache,
+  restoreWebChatCache,
   setCachedChats,
+  warmRecentChats,
 } from "../../../services/chatCacheService";
 import {
   handleSessionExpired,
   isJwtTokenExpired,
   isTokenExpiredError,
 } from "../../../utils/authSession";
+import { patchChatPreview } from "../../../utils/chatPreview.mjs";
 import { getItem } from "../../../utils/storage";
 
 const SESSION_KEY = "user_session";
@@ -43,6 +51,11 @@ export default function ChatIndex() {
 
   const initialCached = getCachedChats();
   const [chats, setChats] = useState(initialCached);
+  const visibleChats = useRef(chats);
+  useLayoutEffect(() => {
+    visibleChats.current = chats;
+  }, [chats]);
+  const viewerId = useRef(null);
   const [loading, setLoading] = useState(initialCached.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -56,7 +69,9 @@ export default function ChatIndex() {
   const offsetRef = useRef(initialCached.length);
   const isFetchingRef = useRef(false);
   const activeRequest = useRef(null);
-  const hasFetched = useRef(false);
+  const warmupTimer = useRef(null);
+  const warmedToken = useRef(null);
+  const listEvents = useRef(null);
 
   // loads a page of conversations for the chat list
   const fetchChatsPage = useCallback(
@@ -94,9 +109,23 @@ export default function ChatIndex() {
         }
 
         const user = session.user;
-        setCurrentUserId(
-          user?.userId ?? user?.USER_ID ?? user?.user_id ?? user?.id ?? null,
-        );
+        viewerId.current =
+          user?.userId ?? user?.USER_ID ?? user?.user_id ?? user?.id ?? null;
+        setCurrentUserId(viewerId.current);
+        restoreWebChatCache(viewerId.current);
+        if (
+          reset &&
+          !query.trim() &&
+          category.value === "all" &&
+          !visibleChats.current.length
+        ) {
+          const cached = getCachedChats();
+          if (cached.length) {
+            setChats(cached);
+            offsetRef.current = cached.length;
+            setLoading(false);
+          }
+        }
 
         const currentOffset = reset ? 0 : offsetRef.current;
         const params = new URLSearchParams({
@@ -148,7 +177,6 @@ export default function ChatIndex() {
         }
 
         if (controller.signal.aborted) return;
-        hasFetched.current = true;
         const incoming = data.chats;
         setHasMore(
           data.hasMore !== undefined
@@ -161,6 +189,13 @@ export default function ChatIndex() {
           setChats(incoming);
           if (!query.trim() && category.value === "all") {
             setCachedChats(incoming);
+            if (warmedToken.current !== session.token) {
+              clearTimeout(warmupTimer.current);
+              warmupTimer.current = setTimeout(() => {
+                warmedToken.current = session.token;
+                void warmRecentChats(incoming, session.token);
+              }, 500);
+            }
           }
         } else {
           setChats((prev) => {
@@ -195,19 +230,6 @@ export default function ChatIndex() {
     [category, router],
   );
 
-  useEffect(() => {
-    if (getCachedChats().length === 0) {
-      hydrateChatCache().then(() => {
-        const hydrated = getCachedChats();
-        if (!hasFetched.current && hydrated.length > 0) {
-          setChats(hydrated);
-          offsetRef.current = hydrated.length;
-          setLoading(false);
-        }
-      });
-    }
-  }, []);
-
   useFocusEffect(
     useCallback(() => {
       let timer;
@@ -232,17 +254,40 @@ export default function ChatIndex() {
         clearTimeout(timer);
         timer = setTimeout(refresh, 150);
       };
+      const onChatChanged = (event) => {
+        if (
+          !event?.messageId ||
+          !viewerId.current ||
+          searchQuery.trim() ||
+          category.value !== "all" ||
+          isFetchingRef.current
+        ) {
+          scheduleRefresh();
+          return;
+        }
+        const patched = patchChatPreview(
+          visibleChats.current,
+          event,
+          viewerId.current,
+        );
+        if (!patched) {
+          scheduleRefresh();
+          return;
+        }
+        visibleChats.current = patched;
+        setChats(patched);
+        setCachedChats(patched);
+      };
       scheduleRefresh();
-      socket?.on("chat_list_changed", scheduleRefresh);
-      socket?.on("connect", scheduleRefresh);
+      listEvents.current = { onChatChanged, scheduleRefresh };
       return () => {
         focused = false;
+        listEvents.current = null;
         clearTimeout(timer);
+        clearTimeout(warmupTimer.current);
         activeRequest.current?.abort();
-        socket?.off("chat_list_changed", scheduleRefresh);
-        socket?.off("connect", scheduleRefresh);
       };
-    }, [fetchChatsPage, searchQuery, socket]),
+    }, [category.value, fetchChatsPage, searchQuery]),
   );
 
   useEffect(() => {
@@ -255,12 +300,25 @@ export default function ChatIndex() {
         }));
       }
     };
-    const resetPresence = () => setPresence({});
+    let reconnect = false;
+    const resetPresence = () => {
+      reconnect = true;
+      setPresence({});
+    };
+    const onConnect = () => {
+      if (reconnect) listEvents.current?.scheduleRefresh();
+      reconnect = false;
+    };
+    const onChatChanged = (event) => listEvents.current?.onChatChanged(event);
     socket.on("user_status", onStatus);
     socket.on("disconnect", resetPresence);
+    socket.on("connect", onConnect);
+    socket.on("chat_list_changed", onChatChanged);
     return () => {
       socket.off("user_status", onStatus);
       socket.off("disconnect", resetPresence);
+      socket.off("connect", onConnect);
+      socket.off("chat_list_changed", onChatChanged);
     };
   }, [socket]);
 
@@ -277,10 +335,9 @@ export default function ChatIndex() {
 
   function selectCategory(nextCategory) {
     if (category === nextCategory) return;
-    // prevent the previous category or disk cache from filling the new list
+    // prevent the previous category or cached page from filling the new list
     activeRequest.current?.abort();
     activeRequest.current = null;
-    hasFetched.current = true;
     setChats([]);
     setLoading(true);
     setCategory(nextCategory);

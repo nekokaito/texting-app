@@ -15,7 +15,9 @@ export function useSocket() {
       }
     }
 
-    setupSocket();
+    setupSocket().catch((error) => {
+      if (mounted) console.warn("Unable to connect to chat:", error.message);
+    });
 
     return () => {
       mounted = false;

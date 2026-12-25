@@ -19,7 +19,7 @@ export async function capturePhotoFromCamera() {
   const result = await ImagePicker.launchCameraAsync({
     mediaTypes: ["images"],
     allowsEditing: false,
-    quality: 1,
+    quality: 0.82,
   });
 
   if (result.canceled) return null;
@@ -69,7 +69,7 @@ export async function pickMediaFromGallery() {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images", "videos"],
     allowsMultipleSelection: false,
-    quality: 1,
+    quality: 0.82,
   });
 
   if (result.canceled) return null;
@@ -114,9 +114,25 @@ export async function pickDocumentFromDevice() {
   };
 }
 
+const retainedAttachments = new Set();
+
+// the outbox owns the picker copy until upload completes or the draft is discarded
+export function retainAttachment(attachment) {
+  retainedAttachments.add(attachment);
+  return () => {
+    retainedAttachments.delete(attachment);
+    releaseAttachment(attachment);
+  };
+}
+
 // delete only copies owned by the app's picker cache
 export function releaseAttachment(attachment) {
-  if (Platform.OS === "web" || !attachment?.temporary || !attachment.uri)
+  if (
+    Platform.OS === "web" ||
+    !attachment?.temporary ||
+    !attachment.uri ||
+    retainedAttachments.has(attachment)
+  )
     return;
   const cache = Paths.cache.uri.replace(/\/$/, "") + "/";
   if (!attachment.uri.startsWith(cache)) return;

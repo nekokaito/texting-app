@@ -1,10 +1,11 @@
-import * as FileSystem from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
+import { getContentUriAsync } from "expo-file-system/legacy";
 import * as WebBrowser from "expo-web-browser";
 import { Linking, Platform, Share } from "react-native";
 
 import { API_URL } from "../constants/API";
 
-const localDocumentCache = new Map();
+const documentDownloads = new Map();
 
 /**
  * Returns a proxy URL for Cloudinary resources / PDFs that require backend signature/streaming.
@@ -18,12 +19,8 @@ export function getProxyMediaUrl(url, fileName) {
     return stringUrl;
   }
 
-  // Route Cloudinary URLs and PDF files through backend proxy
-  if (
-    stringUrl.includes("res.cloudinary.com") ||
-    stringUrl.toLowerCase().endsWith(".pdf") ||
-    stringUrl.toLowerCase().includes(".pdf?")
-  ) {
+  // only cloudinary delivery URLs use the media proxy
+  if (/^https:\/\/res\.cloudinary\.com\//i.test(stringUrl)) {
     const encodedUrl = encodeURIComponent(stringUrl);
     const encodedName = fileName ? encodeURIComponent(fileName) : "";
     return `${API_URL}/api/media/file?url=${encodedUrl}${encodedName ? `&name=${encodedName}` : ""}`;
@@ -82,59 +79,30 @@ function getMimeTypeFromFileName(fileName, url) {
 
 async function downloadDocumentToDevice(originalUrl, downloadUrl, fileName) {
   if (Platform.OS === "web") return downloadUrl;
+  if (documentDownloads.has(originalUrl))
+    return documentDownloads.get(originalUrl);
 
-  if (localDocumentCache.has(originalUrl)) {
-    return localDocumentCache.get(originalUrl);
-  }
+  const dir = new Directory(Paths.cache, "chat_docs");
+  dir.create({ intermediates: true, idempotent: true });
+  const target = new File(dir, getSafeLocalDocFileName(originalUrl, fileName));
+  if (target.exists && target.size > 0) return target.uri;
 
-  const safeName = getSafeLocalDocFileName(originalUrl, fileName);
-
-  // New Expo FileSystem API (SDK 52+)
-  if (FileSystem.File && FileSystem.Paths) {
-    const dir = new FileSystem.Directory(FileSystem.Paths.cache, "chat_docs");
-    if (!dir.exists) {
-      dir.create({ intermediates: true });
-    }
-    const targetFile = new FileSystem.File(dir, safeName);
-    if (targetFile.exists && targetFile.size > 0) {
-      localDocumentCache.set(originalUrl, targetFile.uri);
-      return targetFile.uri;
-    }
-
-    const downloaded = await FileSystem.File.downloadFileAsync(
-      downloadUrl,
-      targetFile,
-      { idempotent: true },
-    );
-    localDocumentCache.set(originalUrl, downloaded.uri);
-    return downloaded.uri;
-  }
-
-  // Legacy Expo FileSystem API
-  const baseDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-  if (!baseDir) {
-    throw new Error("Local storage directory unavailable");
-  }
-
-  const dirUri = `${baseDir}chat_docs/`;
-  await FileSystem.makeDirectoryAsync(dirUri, { intermediates: true }).catch(
-    () => {},
-  );
-  const fileUri = `${dirUri}${safeName}`;
-
-  const info = await FileSystem.getInfoAsync(fileUri);
-  if (info.exists && info.size > 0) {
-    localDocumentCache.set(originalUrl, fileUri);
-    return fileUri;
-  }
-
-  const result = await FileSystem.downloadAsync(downloadUrl, fileUri);
-  if (!result?.uri) {
-    throw new Error("Document download returned empty URI");
-  }
-
-  localDocumentCache.set(originalUrl, result.uri);
-  return result.uri;
+  // move the completed file into place so interrupted downloads cannot be reused
+  const partial = new File(dir, `${target.name}.partial`);
+  const task = File.downloadFileAsync(downloadUrl, partial, {
+    idempotent: true,
+  })
+    .then((file) => {
+      if (target.exists) target.delete();
+      file.move(target);
+      return target.uri;
+    })
+    .finally(() => {
+      documentDownloads.delete(originalUrl);
+      if (partial.exists) partial.delete();
+    });
+  documentDownloads.set(originalUrl, task);
+  return task;
 }
 
 /**
@@ -155,7 +123,7 @@ export async function openDocumentInApp(url, fileName) {
     const mimeType = getMimeTypeFromFileName(fileName, url);
 
     if (Platform.OS === "android") {
-      const contentUri = await FileSystem.getContentUriAsync(localUri);
+      const contentUri = await getContentUriAsync(localUri);
 
       // Prefer Android's native ACTION_VIEW app chooser if expo-intent-launcher is installed
       let IntentLauncher = null;

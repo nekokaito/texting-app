@@ -1,12 +1,27 @@
 import { io } from "socket.io-client";
 import { API_URL } from "../constants/API";
+import { onSessionExpired } from "../utils/authSession";
 import { getItem } from "../utils/storage";
 
 let socket = null;
+let connecting = null;
+let sessionGeneration = 0;
 
 // opens or reuses the signed-in user's socket connection
-export async function connectSocket() {
+export function connectSocket() {
+  if (!connecting) {
+    const generation = sessionGeneration;
+    const connection = openSocket(generation).finally(() => {
+      if (connecting === connection) connecting = null;
+    });
+    connecting = connection;
+  }
+  return connecting;
+}
+
+async function openSocket(generation) {
   const sessionString = await getItem("user_session");
+  if (generation !== sessionGeneration) return null;
 
   if (!sessionString) {
     console.log("[Socket] No session found");
@@ -38,6 +53,8 @@ export async function connectSocket() {
 
   socket = io(API_URL, {
     transports: ["websocket"],
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
     auth: {
       token,
     },
@@ -63,8 +80,12 @@ export function getSocket() {
 }
 
 export function disconnectSocket() {
+  sessionGeneration++;
+  connecting = null;
   if (socket) {
     socket.disconnect();
     socket = null;
   }
 }
+
+onSessionExpired(disconnectSocket);

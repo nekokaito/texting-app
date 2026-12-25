@@ -1,12 +1,10 @@
 import AppIcon from "../AppIcon";
-import * as FileSystem from "expo-file-system";
 import { Image as ExpoImage } from "expo-image";
 import {
   cloneElement,
   Fragment,
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -15,8 +13,6 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Image as RNImage,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -31,11 +27,10 @@ import {
   toDisplayableImageUrl,
   unwrapMediaUrl,
 } from "../../services/chatCacheService";
+import { getChatMediaPreviewUrls } from "../../utils/chatMediaPreview.mjs";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
 import { formatMessageTime } from "../../utils/messageUtils";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
-
-const localVideoCache = new Map();
 
 const MAX_MEDIA_WIDTH = 240;
 const MAX_MEDIA_HEIGHT = 320;
@@ -200,136 +195,10 @@ function getReadableFileName(rawName, rawUrl) {
   return "Document";
 }
 
-function hashString(input) {
-  let hash = 0;
-  const str = String(input || "");
-  for (let i = 0; i < str.length; i += 1) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
-}
-
-function getSafeLocalVideoFileName(originalUrl, fileName) {
-  const cleanOriginal = unwrapMediaUrl(originalUrl).split("?")[0];
-  const urlLeaf = cleanOriginal.split("/").pop() || "";
-  const candidate = (urlLeaf || fileName || "video").replace(
-    /[^a-zA-Z0-9._-]/g,
-    "_",
-  );
-  const uniquePrefix = hashString(cleanOriginal || fileName);
-
-  if (/\.(mp4|mov|m4v|webm|mkv|3gp)$/i.test(candidate)) {
-    return `${uniquePrefix}_${candidate}`;
-  }
-  return `${uniquePrefix}_${candidate || "video"}.mp4`;
-}
-
-async function findCachedVideoOnDevice(originalUrl, fileName) {
-  if (Platform.OS === "web") return null;
-  const canonicalUrl = unwrapMediaUrl(originalUrl) || originalUrl;
-  if (localVideoCache.has(canonicalUrl)) {
-    return localVideoCache.get(canonicalUrl);
-  }
-
-  const safeName = getSafeLocalVideoFileName(canonicalUrl, fileName);
-
-  try {
-    if (FileSystem.File && FileSystem.Paths) {
-      const dir = new FileSystem.Directory(
-        FileSystem.Paths.cache,
-        "chat_videos",
-      );
-      const file = new FileSystem.File(dir, safeName);
-      if (file.exists && file.size > 0) {
-        localVideoCache.set(canonicalUrl, file.uri);
-        return file.uri;
-      }
-      return null;
-    }
-
-    const baseDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-    if (!baseDir) return null;
-
-    const fileUri = `${baseDir}chat_videos/${safeName}`;
-    const info = await FileSystem.getInfoAsync(fileUri);
-    if (info.exists && info.size > 0) {
-      localVideoCache.set(canonicalUrl, fileUri);
-      return fileUri;
-    }
-  } catch (err) {
-    console.warn("[VideoCache] Check failed:", err);
-  }
-
-  return null;
-}
-
-async function downloadVideoToDevice(
-  originalUrl,
-  downloadUrl,
-  fileName,
-  onProgress,
-) {
-  if (Platform.OS === "web") return downloadUrl;
-  const canonicalUrl = unwrapMediaUrl(originalUrl) || originalUrl;
-
-  const existing = await findCachedVideoOnDevice(canonicalUrl, fileName);
-  if (existing) return existing;
-
-  const safeName = getSafeLocalVideoFileName(canonicalUrl, fileName);
-
-  if (FileSystem.File && FileSystem.Paths) {
-    const dir = new FileSystem.Directory(FileSystem.Paths.cache, "chat_videos");
-    if (!dir.exists) {
-      dir.create({ intermediates: true });
-    }
-    const targetFile = new FileSystem.File(dir, safeName);
-    const downloaded = await FileSystem.File.downloadFileAsync(
-      downloadUrl,
-      targetFile,
-      { idempotent: true },
-    );
-    localVideoCache.set(canonicalUrl, downloaded.uri);
-    return downloaded.uri;
-  }
-
-  const baseDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-  const dirUri = `${baseDir}chat_videos/`;
-  await FileSystem.makeDirectoryAsync(dirUri, { intermediates: true }).catch(
-    () => {},
-  );
-  const fileUri = `${dirUri}${safeName}`;
-
-  const downloadResumable = FileSystem.createDownloadResumable(
-    downloadUrl,
-    fileUri,
-    {},
-    (progressEvent) => {
-      if (onProgress && progressEvent.totalBytesExpectedToWrite > 0) {
-        const pct = Math.round(
-          (progressEvent.totalBytesWritten /
-            progressEvent.totalBytesExpectedToWrite) *
-            100,
-        );
-        onProgress(pct);
-      }
-    },
-  );
-
-  const result = await downloadResumable.downloadAsync();
-  if (!result?.uri) {
-    throw new Error("Video download returned empty URI");
-  }
-
-  localVideoCache.set(canonicalUrl, result.uri);
-  return result.uri;
-}
-
 // shows image and video previews and handles opening them
 function MediaAttachmentView({
   url,
   isVideo,
-  isImage,
   fileName,
   initialWidth,
   initialHeight,
@@ -338,19 +207,25 @@ function MediaAttachmentView({
   onLongPress,
   overlay,
 }) {
-  const rawCanonical = unwrapMediaUrl(url) || url;
-  const canonicalUrl = isVideo
-    ? rawCanonical
-    : toDisplayableImageUrl(rawCanonical, fileName);
-  const thumbnailSourceUrl = isVideo
-    ? getVideoThumbnailUrl(canonicalUrl)
-    : canonicalUrl;
-
-  const displayUri = isImage
-    ? getProxyMediaUrl(canonicalUrl, fileName)
-    : isVideo
-      ? getProxyMediaUrl(thumbnailSourceUrl, fileName)
-      : canonicalUrl;
+  const canonicalUrl = unwrapMediaUrl(url) || url;
+  const fallbackUri =
+    isVideo && !/^https?:/i.test(canonicalUrl)
+      ? ""
+      : getProxyMediaUrl(
+          isVideo
+            ? getVideoThumbnailUrl(canonicalUrl)
+            : toDisplayableImageUrl(canonicalUrl, fileName),
+          fileName,
+        );
+  const previewUris = getChatMediaPreviewUrls(
+    canonicalUrl,
+    isVideo,
+    fallbackUri,
+  );
+  const [preview, setPreview] = useState(null);
+  const currentPreview = preview?.url === canonicalUrl ? preview : null;
+  const previewIndex = currentPreview?.index ?? 0;
+  const displayUri = previewUris[previewIndex];
 
   const cacheKey = String(canonicalUrl);
 
@@ -362,133 +237,32 @@ function MediaAttachmentView({
     if (hasKnownDimensions) {
       const r = Number(initialWidth) / Number(initialHeight);
       setCachedAspectRatio(cacheKey, r);
-      setCachedAspectRatio(rawCanonical, r);
       return r;
     }
-    const cachedRatio =
-      getCachedAspectRatio(cacheKey) ?? getCachedAspectRatio(rawCanonical);
+    const cachedRatio = getCachedAspectRatio(cacheKey);
     if (cachedRatio) {
       return cachedRatio;
     }
     return isVideo ? 9 / 16 : 4 / 3;
-  }, [
-    cacheKey,
-    rawCanonical,
-    hasKnownDimensions,
-    initialWidth,
-    initialHeight,
-    isVideo,
-  ]);
+  }, [cacheKey, hasKnownDimensions, initialWidth, initialHeight, isVideo]);
 
-  const [aspectRatio, setAspectRatio] = useState(initialRatio);
-  const [isLoaded, setIsLoaded] = useState(
-    Boolean(
-      hasKnownDimensions ||
-      getCachedAspectRatio(cacheKey) ||
-      getCachedAspectRatio(rawCanonical),
-    ),
-  );
-  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const aspectRatio = currentPreview?.ratio ?? initialRatio;
 
-  const remoteVideoUrl = isVideo
-    ? getProxyMediaUrl(canonicalUrl, fileName)
-    : null;
-  const [localVideoUri, setLocalVideoUri] = useState(() =>
-    isVideo && localVideoCache.has(canonicalUrl)
-      ? localVideoCache.get(canonicalUrl)
-      : Platform.OS === "web"
-        ? remoteVideoUrl
-        : null,
-  );
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState(null);
-  const isMountedRef = useRef(true);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!displayUri) return;
-
-    const cachedRatio =
-      getCachedAspectRatio(cacheKey) ?? getCachedAspectRatio(rawCanonical);
-    if (cachedRatio) {
-      setAspectRatio(cachedRatio);
-      setIsLoaded(true);
-      return;
+  const handleLoad = ({ source }) => {
+    let ratio;
+    if (!hasKnownDimensions && source?.width > 0 && source?.height > 0) {
+      ratio = source.width / source.height;
+      setCachedAspectRatio(cacheKey, ratio);
     }
+    setPreview({ url: canonicalUrl, index: previewIndex, loaded: true, ratio });
+  };
 
-    RNImage.getSize(
-      String(displayUri),
-      (w, h) => {
-        if (w && h && isMountedRef.current) {
-          const ratio = w / h;
-          setCachedAspectRatio(cacheKey, ratio);
-          setCachedAspectRatio(rawCanonical, ratio);
-          setAspectRatio(ratio);
-          setIsLoaded(true);
-        }
-      },
-      () => {
-        if (isMountedRef.current) {
-          setIsLoaded(true);
-        }
-      },
+  // the player consumes ranges from the proxy only while the viewer is open
+  const handleMediaPress = () => {
+    onOpenModal(
+      aspectRatio,
+      isVideo ? getProxyMediaUrl(canonicalUrl, fileName) : "",
     );
-  }, [displayUri, cacheKey, rawCanonical]);
-
-  useEffect(() => {
-    if (!isVideo || !canonicalUrl || localVideoUri) return;
-
-    findCachedVideoOnDevice(canonicalUrl, fileName).then((cachedUri) => {
-      if (cachedUri && isMountedRef.current) {
-        setLocalVideoUri(cachedUri);
-      }
-    });
-  }, [isVideo, canonicalUrl, fileName, localVideoUri]);
-
-  const handleMediaPress = async () => {
-    if (!isVideo) {
-      onOpenModal(aspectRatio, "");
-      return;
-    }
-
-    if (isDownloading || !remoteVideoUrl) return;
-
-    if (localVideoUri) {
-      onOpenModal(aspectRatio, localVideoUri);
-      return;
-    }
-
-    try {
-      setIsDownloading(true);
-      setDownloadProgress(0);
-      const savedUri = await downloadVideoToDevice(
-        canonicalUrl,
-        remoteVideoUrl,
-        fileName,
-        (pct) => {
-          if (isMountedRef.current) setDownloadProgress(pct);
-        },
-      );
-      if (isMountedRef.current) {
-        setLocalVideoUri(savedUri);
-        setIsDownloading(false);
-        setDownloadProgress(null);
-        onOpenModal(aspectRatio, savedUri);
-      }
-    } catch (err) {
-      console.error("[VideoDownload] Failed:", err);
-      if (isMountedRef.current) {
-        setIsDownloading(false);
-        setDownloadProgress(null);
-        onOpenModal(aspectRatio, remoteVideoUrl);
-      }
-    }
   };
 
   const dimensions = useMemo(
@@ -503,13 +277,7 @@ function MediaAttachmentView({
       <TouchableOpacity
         activeOpacity={0.85}
         accessibilityRole="button"
-        accessibilityLabel={
-          isVideo
-            ? localVideoUri
-              ? "Play video"
-              : "Download and play video"
-            : "View image"
-        }
+        accessibilityLabel={isVideo ? "Play video" : "View image"}
         onPress={handleMediaPress}
         onLongPress={onLongPress}
         delayLongPress={300}
@@ -518,46 +286,40 @@ function MediaAttachmentView({
           { width: dimensions.width, height: dimensions.height },
         ]}
       >
-        {!thumbnailFailed ? (
+        {displayUri ? (
           <ExpoImage
-            source={{ uri: String(displayUri) }}
-            style={[
-              styles.chatAttachmentImageDynamic,
-              !isLoaded && styles.imageLoading,
-            ]}
+            key={displayUri}
+            source={{ uri: displayUri }}
+            style={styles.chatAttachmentImageDynamic}
             contentFit="cover"
             cachePolicy="memory-disk"
-            transition={isLoaded ? 0 : 120}
-            onLoadEnd={() => setIsLoaded(true)}
-            onError={() => {
-              setThumbnailFailed(true);
-              setIsLoaded(true);
-            }}
+            loading="eager"
+            onLoad={handleLoad}
+            onError={() =>
+              setPreview({ url: canonicalUrl, index: previewIndex + 1 })
+            }
           />
+        ) : null}
+
+        {!isVideo && !currentPreview?.loaded ? (
+          <View style={styles.imageLoading} pointerEvents="none">
+            {displayUri ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <Text style={styles.imageUnavailable}>Preview unavailable</Text>
+            )}
+          </View>
         ) : null}
 
         {isVideo ? (
           <View style={styles.videoCenterOverlay}>
             <View style={styles.playIconCircleLarge}>
-              {isDownloading ? (
-                <View style={{ alignItems: "center" }}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  {downloadProgress !== null ? (
-                    <Text style={styles.downloadProgressText}>
-                      {downloadProgress}%
-                    </Text>
-                  ) : null}
-                </View>
-              ) : localVideoUri ? (
-                <AppIcon
-                  name="play"
-                  size={30}
-                  color="#FFFFFF"
-                  style={styles.playIconOffset}
-                />
-              ) : (
-                <AppIcon name="arrow-down" size={28} color="#FFFFFF" />
-              )}
+              <AppIcon
+                name="play"
+                size={30}
+                color="#FFFFFF"
+                style={styles.playIconOffset}
+              />
             </View>
 
             <View style={styles.videoTypeBadge}>
@@ -662,6 +424,7 @@ function MessageBubble({
   onLongPress,
   onOpenMedia,
   onOpenAnnouncement,
+  onUnsentMessage,
 }) {
   const isMine =
     currentUserId != null &&
@@ -707,14 +470,35 @@ function MessageBubble({
 
   const actionAnchor = useRef(null);
   const triggerLongPress = useCallback(() => {
+    if (message.local_status) {
+      onUnsentMessage?.(message);
+      return;
+    }
     actionAnchor.current?.measureInWindow((x, y, width, height) => {
       onLongPress(message, { x, y, width, height });
     });
-  }, [message, onLongPress]);
+  }, [message, onLongPress, onUnsentMessage]);
 
   const renderReceipt = (color) =>
     isMine &&
-    !isDeleted && (
+    !isDeleted &&
+    (message.local_status ? (
+      <Text
+        accessibilityRole={
+          message.local_status === "failed" ? "button" : undefined
+        }
+        onPress={
+          message.local_status === "failed" ? triggerLongPress : undefined
+        }
+        style={[styles.messageTime, { color }]}
+      >
+        {message.local_status === "failed"
+          ? "Failed · Retry"
+          : message.local_status === "uploading"
+            ? "Uploading…"
+            : "Sending…"}
+      </Text>
+    ) : (
       <AppIcon
         name={messageStatus === "SEEN" ? "check-all" : "check"}
         size={15}
@@ -722,7 +506,7 @@ function MessageBubble({
         accessible
         accessibilityLabel={messageStatus === "SEEN" ? "Read" : "Sent"}
       />
-    );
+    ));
 
   const renderMetaFooter = (extraStyle, overMedia = false) => (
     <View style={[metaStyles.row, extraStyle]}>
@@ -973,7 +757,6 @@ function MessageBubble({
                   }
                   url={url}
                   isVideo={isVideo}
-                  isImage={isImage}
                   fileName={fileName}
                   initialWidth={attachment.WIDTH ?? attachment.width ?? null}
                   initialHeight={attachment.HEIGHT ?? attachment.height ?? null}
@@ -1174,6 +957,7 @@ function MessageBubble({
             fileName={fileName}
             isMine={isMine}
             theme={theme}
+            durationSeconds={attachment.DURATION_SECONDS}
             onLongPress={triggerLongPress}
           />
         );
@@ -1189,7 +973,6 @@ function MessageBubble({
             }
             url={url}
             isVideo={isVideo}
-            isImage={isImage}
             fileName={fileName}
             initialWidth={initialWidth}
             initialHeight={initialHeight}

@@ -8,7 +8,14 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -38,7 +45,10 @@ import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
 import { useSocket } from "../../../hooks/useSocket";
-import { getCachedChats } from "../../../services/chatCacheService";
+import {
+  getCachedChats,
+  patchCachedMessages,
+} from "../../../services/chatCacheService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
@@ -48,19 +58,27 @@ import {
 import { createChatStyles } from "../../../styles/chatStyles";
 import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 
+import { confirmedMessageId } from "../../../utils/messageReconciliation.mjs";
 import { selectGroupPins } from "../../../utils/messageUtils";
 
-const keyExtractor = (item, index) => String(item.message_id ?? index);
+const keyExtractor = (item) =>
+  item.client_message_id
+    ? `client:${item.sender_id}:${item.client_message_id}`
+    : String(item.message_id);
 
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
+  const chatId = Array.isArray(id) ? id[0] : id;
+  return <ChatConversation key={chatId} chatId={chatId} />;
+}
+
+function ChatConversation({ chatId }) {
   const chatSocket = useSocket();
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const styles = useMemo(() => createChatStyles(theme), [theme]);
-  const chatId = Array.isArray(id) ? id[0] : id;
 
   const flatListRef = useRef(null);
   const scrollOffsetRef = useRef(0);
@@ -138,6 +156,7 @@ export default function ChatPage() {
     setError,
     sendMessage,
     sendAttachment,
+    handleUnsentMessage,
     sending,
     uploading,
     mediaBusy,
@@ -159,6 +178,7 @@ export default function ChatPage() {
     text,
     setText,
     fetchMessages,
+    messagesRef,
     addIncomingMessage,
   } = useChatMessages({
     chatId,
@@ -297,19 +317,6 @@ export default function ChatPage() {
     });
   }, []);
 
-  useEffect(() => {
-    scrollOffsetRef.current = 0;
-    isRestoringScrollRef.current = false;
-    userHasScrolledRef.current = false;
-    isUserDraggingRef.current = false;
-    previousMessagesLengthRef.current = 0;
-    isNearBottomRef.current = true;
-    pinnedRequestId.current += 1;
-    setPinnedItems([]);
-    setDismissedPinKeys([]);
-    setActionMessage(null);
-  }, [chatId]);
-
   useFocusEffect(
     useCallback(() => {
       isScreenFocusedRef.current = true;
@@ -357,22 +364,32 @@ export default function ChatPage() {
     ]),
   );
 
-  const latestMessageId = messages[messages.length - 1]?.message_id;
+  const latestMessageId = confirmedMessageId(
+    messages.findLast((message) => confirmedMessageId(message)),
+  );
 
   // only mark messages seen while this conversation is visible
   useFocusEffect(
     useCallback(() => {
       if (!chatSocket || !chatId || !latestMessageId || loading) return;
 
+      let timer;
       const markSeen = () => {
-        if (chatSocket.connected && AppState.currentState === "active") {
-          chatSocket.emit("chat_seen", { chatId, throughId: latestMessageId });
-        }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (chatSocket.connected && AppState.currentState === "active") {
+            chatSocket.emit("chat_seen", {
+              chatId,
+              throughId: latestMessageId,
+            });
+          }
+        }, 100);
       };
       markSeen();
       chatSocket.on("connect", markSeen);
       const subscription = AppState.addEventListener("change", markSeen);
       return () => {
+        clearTimeout(timer);
         chatSocket.off("connect", markSeen);
         subscription.remove();
       };
@@ -385,19 +402,31 @@ export default function ChatPage() {
     const socket = chatSocket;
     if (!socket) return;
 
-    const join = () => socket.emit("join_chat", { chatId });
-    const rejoin = () => {
-      join();
-      fetchMessages();
+    let subscribed = true;
+    const join = (reconnecting = false) => {
+      const afterId = confirmedMessageId(
+        messagesRef.current.findLast(
+          (message) =>
+            String(message.chat_id) === String(chatId) &&
+            confirmedMessageId(message),
+        ),
+      );
+      socket.timeout(3000).emit("join_chat", { chatId }, (error, result) => {
+        if (subscribed && socket.connected && (error || result?.joined)) {
+          if (reconnecting || afterId) fetchMessages({ afterId });
+        }
+      });
     };
     if (socket.connected) join();
+    const rejoin = () => join(true);
     socket.on("connect", rejoin);
 
     return () => {
+      subscribed = false;
       socket.off("connect", rejoin);
       if (socket.connected) socket.emit("leave_chat", { chatId });
     };
-  }, [chatId, token, chatSocket, fetchMessages]);
+  }, [chatId, token, chatSocket, fetchMessages, messagesRef]);
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -432,6 +461,10 @@ export default function ChatPage() {
         payload?.text;
 
       if (!targetId || updatedText === undefined) return;
+      patchCachedMessages(chatId, new Set([String(targetId)]), {
+        MESSAGE_TEXT: String(updatedText),
+        IS_EDITED: "Y",
+      });
 
       setMessages((prev) =>
         prev.map((m) =>
@@ -527,6 +560,17 @@ export default function ChatPage() {
         return;
       const ids = new Set((statusUpdate.messageIds ?? [messageId]).map(String));
       const nextStatus = String(status).toUpperCase();
+      if (
+        currentUserId == null ||
+        String(currentUserId) === String(statusUpdate.userId)
+      )
+        return;
+      patchCachedMessages(
+        chatId,
+        ids,
+        { MESSAGE_STATUS: nextStatus },
+        currentUserId,
+      );
 
       setMessages((previousMessages) =>
         previousMessages.map((message) => {
@@ -724,6 +768,7 @@ export default function ChatPage() {
   }, [messages.length, loadingOlder, scrollToAbsoluteBottom]);
 
   useEffect(() => {
+    let scrollTimer;
     const handleKeyboardShow = () => {
       if (
         !isScreenFocusedRef.current ||
@@ -733,7 +778,8 @@ export default function ChatPage() {
         return;
       }
       if (isNearBottomRef.current || !userHasScrolledRef.current) {
-        setTimeout(() => {
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
           scrollToAbsoluteBottom(true);
         }, 60);
       }
@@ -750,6 +796,7 @@ export default function ChatPage() {
     }
 
     return () => {
+      clearTimeout(scrollTimer);
       subscriptions.forEach((sub) => sub.remove());
     };
   }, [scrollToAbsoluteBottom]);
@@ -824,6 +871,15 @@ export default function ChatPage() {
     [chatId, router, prepareForNavigation],
   );
 
+  const unsentAction = useRef(handleUnsentMessage);
+  useLayoutEffect(() => {
+    unsentAction.current = handleUnsentMessage;
+  }, [handleUnsentMessage]);
+  const onUnsentMessage = useCallback(
+    (message) => unsentAction.current(message),
+    [],
+  );
+
   const renderMessageItem = useCallback(
     ({ item }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {
@@ -846,6 +902,7 @@ export default function ChatPage() {
           theme={theme}
           styles={styles}
           onLongPress={handleMessageLongPress}
+          onUnsentMessage={onUnsentMessage}
           onOpenMedia={handleOpenMedia}
           onOpenAnnouncement={handleOpenAnnouncement}
         />
@@ -857,8 +914,122 @@ export default function ChatPage() {
       theme,
       styles,
       handleMessageLongPress,
+      onUnsentMessage,
       handleOpenMedia,
       handleOpenAnnouncement,
+    ],
+  );
+
+  // keep the virtualized list independent of composer keystrokes
+  const messageList = useMemo(
+    () => (
+      <FlatList
+        ref={flatListRef}
+        data={invertedMessages}
+        inverted={invertedMessages.length > 0}
+        keyExtractor={keyExtractor}
+        renderItem={renderMessageItem}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={11}
+        contentContainerStyle={[
+          styles.messageList,
+          { paddingTop: 18, paddingBottom: 18 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        scrollsToTop={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+        removeClippedSubviews={false}
+        onLayout={() => {
+          if (isRestoringScrollRef.current) {
+            applySavedScrollOffset();
+          }
+        }}
+        onContentSizeChange={() => {
+          if (isRestoringScrollRef.current) {
+            applySavedScrollOffset();
+          }
+        }}
+        onScrollBeginDrag={() => {
+          isRestoringScrollRef.current = false;
+          isUserDraggingRef.current = true;
+          userHasScrolledRef.current = true;
+        }}
+        onScrollEndDrag={() => {
+          isUserDraggingRef.current = false;
+        }}
+        onMomentumScrollEnd={() => {
+          isUserDraggingRef.current = false;
+        }}
+        onScroll={({ nativeEvent }) => {
+          const distanceFromBottom = nativeEvent.contentOffset.y;
+
+          if (isRestoringScrollRef.current) {
+            if (
+              scrollOffsetRef.current > 0 &&
+              Math.abs(distanceFromBottom - scrollOffsetRef.current) > 2
+            ) {
+              applySavedScrollOffset();
+            }
+            return;
+          }
+
+          if (!isScreenFocusedRef.current) {
+            return;
+          }
+
+          scrollOffsetRef.current = distanceFromBottom;
+
+          const distanceFromTop =
+            nativeEvent.contentSize.height -
+            nativeEvent.layoutMeasurement.height -
+            nativeEvent.contentOffset.y;
+
+          if (distanceFromBottom > 8) {
+            userHasScrolledRef.current = true;
+            isNearBottomRef.current = distanceFromBottom <= 24;
+          } else {
+            userHasScrolledRef.current = false;
+            isNearBottomRef.current = true;
+          }
+
+          if (
+            userHasScrolledRef.current &&
+            hasMore &&
+            !loadingOlder &&
+            distanceFromTop < 140
+          ) {
+            loadOlderMessages();
+          }
+        }}
+        scrollEventThrottle={16}
+        ListHeaderComponent={<View style={{ height: 14 }} />}
+        ListFooterComponent={
+          loadingOlder ? (
+            <View style={{ paddingVertical: 12, alignItems: "center" }}>
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+          </View>
+        }
+      />
+    ),
+    [
+      invertedMessages,
+      renderMessageItem,
+      styles,
+      applySavedScrollOffset,
+      hasMore,
+      loadingOlder,
+      loadOlderMessages,
+      theme.colors.primary,
     ],
   );
 
@@ -1153,108 +1324,7 @@ export default function ChatPage() {
             </Pressable>
           ) : null}
 
-          <FlatList
-            ref={flatListRef}
-            data={invertedMessages}
-            inverted={invertedMessages.length > 0}
-            keyExtractor={keyExtractor}
-            renderItem={renderMessageItem}
-            initialNumToRender={25}
-            maxToRenderPerBatch={25}
-            windowSize={11}
-            contentContainerStyle={[
-              styles.messageList,
-              { paddingTop: 18, paddingBottom: 18 },
-            ]}
-            showsVerticalScrollIndicator={false}
-            scrollsToTop={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentInsetAdjustmentBehavior="never"
-            automaticallyAdjustContentInsets={false}
-            removeClippedSubviews={false}
-            onLayout={() => {
-              if (isRestoringScrollRef.current) {
-                applySavedScrollOffset();
-              }
-            }}
-            onContentSizeChange={() => {
-              if (isRestoringScrollRef.current) {
-                applySavedScrollOffset();
-              }
-            }}
-            onScrollBeginDrag={() => {
-              isRestoringScrollRef.current = false;
-              isUserDraggingRef.current = true;
-              userHasScrolledRef.current = true;
-            }}
-            onScrollEndDrag={() => {
-              isUserDraggingRef.current = false;
-            }}
-            onMomentumScrollEnd={() => {
-              isUserDraggingRef.current = false;
-            }}
-            onScroll={({ nativeEvent }) => {
-              const distanceFromBottom = nativeEvent.contentOffset.y;
-
-              if (isRestoringScrollRef.current) {
-                if (
-                  scrollOffsetRef.current > 0 &&
-                  Math.abs(distanceFromBottom - scrollOffsetRef.current) > 2
-                ) {
-                  applySavedScrollOffset();
-                }
-                return;
-              }
-
-              if (!isScreenFocusedRef.current) {
-                return;
-              }
-
-              scrollOffsetRef.current = distanceFromBottom;
-
-              const distanceFromTop =
-                nativeEvent.contentSize.height -
-                nativeEvent.layoutMeasurement.height -
-                nativeEvent.contentOffset.y;
-
-              if (distanceFromBottom > 8) {
-                userHasScrolledRef.current = true;
-                isNearBottomRef.current = distanceFromBottom <= 24;
-              } else {
-                userHasScrolledRef.current = false;
-                isNearBottomRef.current = true;
-              }
-
-              if (
-                userHasScrolledRef.current &&
-                hasMore &&
-                !loadingOlder &&
-                distanceFromTop < 140
-              ) {
-                loadOlderMessages();
-              }
-            }}
-            scrollEventThrottle={16}
-            ListHeaderComponent={<View style={{ height: 14 }} />}
-            ListFooterComponent={
-              loadingOlder ? (
-                <View style={{ paddingVertical: 12, alignItems: "center" }}>
-                  <ActivityIndicator
-                    size="small"
-                    color={theme.colors.primary}
-                  />
-                </View>
-              ) : null
-            }
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>
-                  No messages yet. Say hello!
-                </Text>
-              </View>
-            }
-          />
+          {messageList}
 
           <ChatComposer
             styles={styles}

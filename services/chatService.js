@@ -40,6 +40,64 @@ export async function fetchChats(token) {
   return parseResponse(response);
 }
 
+const messageRequests = new Map();
+export const MESSAGE_PAGE_SIZE = 25;
+
+// a warmup and an open chat can share the same recent-page request
+export async function fetchMessagePage(
+  chatId,
+  token,
+  {
+    signal,
+    background = false,
+    limit = MESSAGE_PAGE_SIZE,
+    beforeId,
+    afterId,
+  } = {},
+) {
+  if (signal?.aborted) throw new Error("Message request cancelled.");
+  const params = new URLSearchParams({ limit: String(limit), clientIds: "1" });
+  if (beforeId) params.set("beforeId", String(beforeId));
+  if (afterId) {
+    params.set("afterId", String(afterId));
+    params.set("sync", "1");
+  }
+  const url = `${API_URL}/api/messages/${encodeURIComponent(chatId)}?${params}`;
+  const key = `${token}:${url}`;
+  let entry = messageRequests.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    const request = background ? fetch : fetchWithDatabaseRetry;
+    const promise = request(url, {
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    })
+      .then(parseResponse)
+      .finally(() => {
+        if (messageRequests.get(key)?.controller === controller)
+          messageRequests.delete(key);
+      });
+    entry = { controller, promise, consumers: 0 };
+    messageRequests.set(key, entry);
+  }
+
+  entry.consumers++;
+  let abort;
+  try {
+    return await new Promise((resolve, reject) => {
+      abort = () => reject(new Error("Message request cancelled."));
+      signal?.addEventListener("abort", abort, { once: true });
+      entry.promise.then(resolve, reject);
+    });
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    if (--entry.consumers === 0 && messageRequests.get(key) === entry) {
+      messageRequests.delete(key);
+      entry.controller.abort();
+    }
+  }
+}
+
 // sends text or attachment details to the message endpoint
 export async function createMessage({
   token,
@@ -49,6 +107,7 @@ export async function createMessage({
   replyTo,
   attachments,
   isForwarded = false,
+  clientMessageId,
   signal,
 }) {
   const response = await fetch(`${API_URL}/api/messages`, {
@@ -65,6 +124,7 @@ export async function createMessage({
       messageType,
       replyTo,
       isForwarded,
+      ...(clientMessageId ? { clientMessageId } : {}),
       ...(attachments ? { attachments } : {}),
     }),
   });

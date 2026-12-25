@@ -13,7 +13,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react-native";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Menu, Portal, Snackbar, useTheme } from "react-native-paper";
 import {
@@ -37,7 +37,7 @@ const mediaIcons = new Map([
   ["AUDIO", (props) => <Mic {...props} />],
 ]);
 
-export default function ChatRow({ chat, currentUserId, online }) {
+function ChatRow({ chat, currentUserId, online }) {
   const { colors } = useTheme();
   const router = useRouter();
   const [menuVisible, setMenuVisible] = useState(false);
@@ -316,3 +316,5 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
 });
+
+export default memo(ChatRow);

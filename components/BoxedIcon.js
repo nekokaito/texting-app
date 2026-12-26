@@ -1,6 +1,7 @@
 import AppIcon from "./AppIcon";
 import { View } from "react-native";
 
+// boxed icon component
 export default function BoxedIcon({ name, backgroundColor }) {
   return (
     <View

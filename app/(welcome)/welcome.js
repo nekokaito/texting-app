@@ -12,6 +12,7 @@ import {
 
 const welcomeImage = require("../../assets/images/icon.png");
 
+// welcome screen
 export default function WelcomeScreen() {
   const router = useRouter();
 
@@ -26,10 +27,12 @@ export default function WelcomeScreen() {
     link: isDark ? "#F5D76E" : "#B08A00",
   };
 
+  // opens privacy policy
   const openPrivacyPolicy = () => {
     Linking.openURL("https://example.com/privacy");
   };
 
+  // opens terms
   const openTerms = () => {
     Linking.openURL("https://example.com/terms");
   };

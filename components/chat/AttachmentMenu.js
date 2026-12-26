@@ -2,6 +2,7 @@ import AppIcon from "../AppIcon";
 import { Pressable, Text, View } from "react-native";
 import { onBrandYellow } from "../../constants/YellowTheme";
 
+// attachment menu component
 export default function AttachmentMenu({
   styles,
   onMediaPress,

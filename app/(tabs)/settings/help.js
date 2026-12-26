@@ -7,6 +7,7 @@ import {
 import { ProfileSettingsLayout } from "../../../components/ProfileSettingsLayout";
 import { projectUrl } from "../../../constants/ProjectLinks";
 
+// help settings screen
 export default function HelpSettings() {
   const { busy, error, run } = useSettingsAction();
   return (

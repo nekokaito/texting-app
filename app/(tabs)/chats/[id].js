@@ -67,17 +67,20 @@ import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 import { confirmedMessageId } from "../../../utils/messageReconciliation.mjs";
 import { selectGroupPins } from "../../../utils/messageUtils";
 
+// uses the item id as the list key
 const keyExtractor = (item) =>
   item.client_message_id
     ? `client:${item.sender_id}:${item.client_message_id}`
     : String(item.message_id);
 
+// opens the conversation identified by the route
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
   const chatId = Array.isArray(id) ? id[0] : id;
   return <ChatConversation key={chatId} chatId={chatId} />;
 }
 
+// shows the message timeline and composer
 function ChatConversation({ chatId }) {
   const chatSocket = useSocket();
   const router = useRouter();
@@ -307,6 +310,7 @@ function ChatConversation({ chatId }) {
     !!token &&
     !editingMessage &&
     (resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup);
+  // opens the recipient picker for a group announcement
   const openAudienceDialog = () => {
     setAttachmentMenuVisible(false);
     Keyboard.dismiss();
@@ -552,6 +556,7 @@ function ChatConversation({ chatId }) {
       }
     };
 
+    // subscribes to live message and group updates
     socket.on("receive_message", handleReceiveMessage);
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
@@ -856,6 +861,7 @@ function ChatConversation({ chatId }) {
     };
   }, [scrollToAbsoluteBottom]);
 
+  // sends an outgoing text message
   const handleSendMessage = async () => {
     const wasEditing = Boolean(editingMessage);
     const success = await sendMessage(roleId);
@@ -871,6 +877,7 @@ function ChatConversation({ chatId }) {
     }
   };
 
+  // sends the selected attachment as a chat message
   const handleSendAttachment = async (attachmentOverride = null) => {
     const success = await sendAttachment(attachmentOverride, roleId);
     if (success) {
@@ -885,6 +892,7 @@ function ChatConversation({ chatId }) {
     }
   };
 
+  // retries the outgoing message selected in the actions menu
   const handleRetry = () => {
     setError("");
     fetchMessages();
@@ -900,10 +908,12 @@ function ChatConversation({ chatId }) {
     return map;
   }, [messages]);
 
+  // opens the actions for a long-pressed message
   const handleMessageLongPress = useCallback((message, anchor) => {
     setActionMessage({ message, anchor });
   }, []);
 
+  // opens the full-screen attachment viewer
   const handleOpenMedia = useCallback((mediaPayload) => {
     setActiveMedia({
       url: mediaPayload.url || "",
@@ -915,6 +925,7 @@ function ChatConversation({ chatId }) {
     setViewerVisible(true);
   }, []);
 
+  // opens the notice or assignment linked from a message
   const handleOpenAnnouncement = useCallback(
     async (kind, sourceChatId, itemId) => {
       if (!chatId) return;
@@ -967,11 +978,13 @@ function ChatConversation({ chatId }) {
   useLayoutEffect(() => {
     unsentAction.current = handleUnsentMessage;
   }, [handleUnsentMessage]);
+  // opens the available actions for an unsent message
   const onUnsentMessage = useCallback(
     (message) => unsentAction.current(message),
     [],
   );
 
+  // renders a message in the conversation timeline
   const renderMessageItem = useCallback(
     ({ item }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {

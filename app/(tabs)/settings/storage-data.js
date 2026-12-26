@@ -9,6 +9,7 @@ import {
 import { ProfileSettingsLayout } from "../../../components/ProfileSettingsLayout";
 import { clearChatCache } from "../../../services/chatCacheService";
 
+// clears cache
 async function clearCache() {
   clearChatCache();
   if (Platform.OS !== "web") {
@@ -21,6 +22,7 @@ async function clearCache() {
   }
 }
 
+// storage settings screen
 export default function StorageSettings() {
   const { busy, error, message, run } = useSettingsAction();
   return (

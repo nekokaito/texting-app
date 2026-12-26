@@ -40,6 +40,7 @@ import { normalizeMessage } from "../utils/messageUtils";
 const INITIAL_BATCH_LIMIT = MESSAGE_PAGE_SIZE;
 const OLDER_PAGE_LIMIT = 20;
 
+// restores the initial message window from the cache
 function getInitialWindow(cachedEntry) {
   if (!cachedEntry || !Array.isArray(cachedEntry.messages)) {
     return { items: [], hasMore: true };
@@ -55,6 +56,7 @@ function getInitialWindow(cachedEntry) {
   };
 }
 
+// manages message history, pagination, and outgoing messages
 export function useChatMessages({ chatId, token, currentUserId }) {
   const [initialWindow] = useState(() =>
     getInitialWindow(chatId ? getCachedRawMessages(chatId) : null),
@@ -817,6 +819,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     return true;
   };
 
+  // sends an outgoing text message
   const sendMessage = (roleId = null) => {
     if (editingMessage) return saveEditedMessage();
     if (!text.trim() || !queueDraft(text.trim(), null, roleId)) return false;
@@ -824,6 +827,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     return true;
   };
 
+  // sends the selected attachment as a chat message
   const sendAttachment = (attachmentOverride = null, roleId = null) => {
     const attachment = attachmentOverride || selectedAttachment;
     if (!attachment || sending || mediaUploadGate.isActive()) return false;

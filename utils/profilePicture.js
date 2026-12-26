@@ -3,6 +3,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import { API_URL } from "../constants/API";
 
+// picks profile picture
 export async function pickProfilePicture() {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
@@ -13,6 +14,7 @@ export async function pickProfilePicture() {
   return result.canceled ? null : (result.assets[0] ?? null);
 }
 
+// reads image as base64
 async function readImageAsBase64(asset) {
   if (Platform.OS === "web") {
     // 1. Handle data URIs directly (e.g., data:image/jpeg;base64,...)
@@ -70,6 +72,7 @@ async function readImageAsBase64(asset) {
   };
 }
 
+// uploads profile picture
 export async function uploadProfilePicture(asset) {
   // Read the selected image as Base64 on both Web and Native.
   const { base64: base64Image, detectedMimeType } =

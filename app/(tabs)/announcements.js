@@ -24,6 +24,7 @@ const kinds = {
   GROUP_UPDATE: { label: "Group update", icon: "people-outline" },
 };
 
+// announcements screen
 export default function AnnouncementsPage() {
   const { colors } = useTheme();
   const router = useRouter();
@@ -34,6 +35,7 @@ export default function AnnouncementsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [revision, setRevision] = useState(0);
 
+  // loads announcements for the selected view
   const load = useCallback(async (signal) => {
     try {
       const notifications = await fetchAnnouncements(signal);
@@ -49,6 +51,7 @@ export default function AnnouncementsPage() {
   }, []);
   useNotificationRefresh(load, { enabled: focused, refreshKey: revision });
 
+  // reloads the announcements list
   const refresh = () => {
     setRefreshing(true);
     setRevision((value) => value + 1);

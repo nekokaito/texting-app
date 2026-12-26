@@ -12,6 +12,7 @@ import {
 } from "react-native-paper";
 import { requestGroupRoles } from "../../services/chatService";
 
+// role dot component
 export function RoleDot({ color }) {
   return (
     <View
@@ -20,6 +21,7 @@ export function RoleDot({ color }) {
   );
 }
 
+// role options component
 export function RoleOptions({
   roles,
   value,
@@ -64,6 +66,7 @@ export function RoleOptions({
   );
 }
 
+// loads and updates the group’s roles
 function useGroupRoles(chatId, token, enabled) {
   const [state, setState] = useState(null);
   useFocusEffect(
@@ -89,6 +92,7 @@ function useGroupRoles(chatId, token, enabled) {
     : null;
 }
 
+// group audience dialog component
 export function GroupAudienceDialog({
   chatId,
   token,
@@ -152,6 +156,7 @@ export function GroupAudienceDialog({
   );
 }
 
+// lets group admins choose a member role
 export default function GroupRolePicker({
   chatId,
   token,

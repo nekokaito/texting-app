@@ -1,5 +1,6 @@
 export const GROUP_MEMBER_PREVIEW_LIMIT = 3;
 
+// searches group members
 export function searchGroupMembers(members, query) {
   const normalized = query.trim().toLowerCase().replace(/^@/, "");
   if (!normalized) return members;
@@ -10,6 +11,7 @@ export function searchGroupMembers(members, query) {
   );
 }
 
+// gets group member actions
 export function getGroupMemberActions(viewerRole, viewerId, member) {
   const isSelf = String(viewerId) === String(member.userId);
   const isAdmin = viewerRole === "ADMIN" || viewerRole === "OWNER";

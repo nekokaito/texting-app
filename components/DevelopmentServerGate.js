@@ -25,6 +25,7 @@ const enabled =
   __DEV__ || process.env.EXPO_PUBLIC_DEVELOPMENT_SERVER === "true";
 const disconnected = "Connection failed. Check the API address and try again.";
 
+// development server gate component
 export default function DevelopmentServerGate({ children }) {
   const [ready, setReady] = useState(!enabled);
   const [checking, setChecking] = useState(enabled);

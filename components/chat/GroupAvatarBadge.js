@@ -2,6 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { useTheme } from "react-native-paper";
 import AppIcon from "../AppIcon";
 
+// group avatar badge component
 export default function GroupAvatarBadge() {
   const { colors } = useTheme();
 

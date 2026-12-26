@@ -7,6 +7,7 @@ const mediaPreviewLabels = new Map([
   ["DOCUMENT", "Attachment"],
 ]);
 
+// gets message display content
 export function getMessageDisplayContent(message) {
   const content = message?.content ?? "";
   return message?.is_forwarded
@@ -14,6 +15,7 @@ export function getMessageDisplayContent(message) {
     : content;
 }
 
+// selects group pins
 export function selectGroupPins(items) {
   // reserve space for the latest item of each kind
   const latest = new Map();
@@ -28,6 +30,7 @@ export function selectGroupPins(items) {
   return [...latest.values()].sort((a, b) => b.createdAt - a.createdAt);
 }
 
+// gets chat preview type
 export function getChatPreviewType(chat) {
   const type =
     chat.LAST_MESSAGE_TYPE ??
@@ -36,6 +39,7 @@ export function getChatPreviewType(chat) {
   return typeof type === "string" ? type.trim().toUpperCase() : "";
 }
 
+// formats chat preview
 export function formatChatPreview(chat, currentUserId) {
   const latest = chat.last_message;
   const text = [chat.lastMessage, chat.LAST_MESSAGE_TEXT, latest?.content].find(
@@ -124,6 +128,7 @@ export function normalizeMessage(message = {}) {
   };
 }
 
+// formats message time
 export function formatMessageTime(date) {
   if (!date) return "";
 
@@ -137,6 +142,7 @@ export function formatMessageTime(date) {
   });
 }
 
+// formats chat list time
 export function formatChatListTime(value, now = Date.now()) {
   if (!value) return "";
   const date = new Date(value);

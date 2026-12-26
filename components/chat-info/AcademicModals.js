@@ -95,6 +95,7 @@ export default function AcademicModals({
     await openDocumentInApp(fileUrl, fileName);
   };
 
+  // creates notice
   async function handleCreateNotice() {
     if (!noticeTitle.trim() || !noticeContent.trim()) {
       Alert.alert("Error", "Title and content are required.");
@@ -144,6 +145,7 @@ export default function AcademicModals({
     }
   }
 
+  // creates assignment
   async function handleCreateAssignment() {
     if (!assignmentTitle.trim()) {
       Alert.alert("Error", "Assignment title is required.");

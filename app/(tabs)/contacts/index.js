@@ -94,6 +94,7 @@ async function readDeviceContacts() {
   throw new Error("Device contacts are unavailable on this platform.");
 }
 
+// contacts screen
 export default function ContactsPage() {
   const theme = useTheme();
   const router = useRouter();
@@ -521,6 +522,7 @@ export default function ContactsPage() {
   const [contactBusy, setContactBusy] = useState(false);
   const [eligibleGroups, setEligibleGroups] = useState([]);
 
+  // loads groups
   async function loadGroups() {
     setEligibleGroups([]);
     setContactAction({ ...contactAction, mode: "groups", error: null });
@@ -629,6 +631,7 @@ export default function ContactsPage() {
     }
   }
 
+  // renders a registered contact in the list
   const renderContact = ({ item }) => {
     const registeredUser = item.user;
 

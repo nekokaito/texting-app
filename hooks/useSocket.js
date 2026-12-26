@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { connectSocket } from "../services/socket";
 
+// subscribes to chat events from the socket
 export function useSocket() {
   const [socket, setSocket] = useState(null);
 

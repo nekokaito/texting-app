@@ -24,6 +24,7 @@ import {
   useEditableProfile,
 } from "../../../utils/profileSettings";
 
+// profile detail screen
 function ProfileDetail({ label, value, placeholder, actions }) {
   const { colors } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -85,6 +86,7 @@ function ProfileDetail({ label, value, placeholder, actions }) {
   );
 }
 
+// my profile screen
 export default function MyProfile() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -109,6 +111,7 @@ export default function MyProfile() {
     }
   }
 
+  // copies the selected profile value
   async function copy(value, label) {
     try {
       const copied = await Clipboard.setStringAsync(value);

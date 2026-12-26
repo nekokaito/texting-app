@@ -12,6 +12,7 @@ import {
   useTheme,
 } from "react-native-paper";
 
+// name screen
 const NameScreen = () => {
   const router = useRouter();
   const { phone } = useLocalSearchParams();

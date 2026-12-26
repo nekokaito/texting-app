@@ -38,6 +38,7 @@ const mediaIcons = new Map([
   ["AUDIO", (props) => <Mic {...props} />],
 ]);
 
+// chat row component
 function ChatRow({ chat, currentUserId, online }) {
   const { colors } = useTheme();
   const router = useRouter();

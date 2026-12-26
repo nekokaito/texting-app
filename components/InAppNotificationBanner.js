@@ -17,6 +17,7 @@ import { openNotification } from "../services/notificationInbox";
 import { playIncomingMessageHaptic } from "../utils/navigationHaptics";
 import { isAnnouncement } from "../utils/notificationTarget.mjs";
 
+// in app notification banner component
 export default function InAppNotificationBanner() {
   const router = useRouter();
   const pathname = usePathname();

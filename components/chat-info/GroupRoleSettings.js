@@ -19,6 +19,7 @@ import { RoleDot } from "./GroupRolePicker";
 
 const defaultRoleColor = "#6750A4";
 
+// group role settings component
 export default function GroupRoleSettings({ chatId, token, onRolesChanged }) {
   const { height } = useWindowDimensions();
   const [data, setData] = useState(null);
@@ -44,6 +45,7 @@ export default function GroupRoleSettings({ chatId, token, onRolesChanged }) {
     }
   };
 
+  // closes the role settings dialog
   const close = () => {
     setOpen(false);
     setEditing(null);

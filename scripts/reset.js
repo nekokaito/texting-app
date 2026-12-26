@@ -1,3 +1,4 @@
+// project reset script
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
@@ -16,6 +17,7 @@ const foldersToRemove = [
   "ios/build",
 ];
 
+// removes folder
 function removeFolder(folder) {
   const target = path.join(root, folder);
 

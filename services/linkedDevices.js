@@ -1,6 +1,7 @@
 import { API_URL } from "../constants/API";
 import { getItem } from "../utils/storage";
 
+// requests linked devices
 export async function requestLinkedDevices(path = "", method = "GET", token) {
   if (!token) {
     const raw = await getItem("user_session");

@@ -34,6 +34,7 @@ import { splitForwardedAnnouncement } from "../../../../utils/announcementMessag
 
 const PAGE_SIZE = 10;
 
+// extracts the original url from a media link
 function unwrapMediaUrl(rawUrl) {
   const str = String(rawUrl || "").trim();
   if (!str) return "";
@@ -48,6 +49,7 @@ function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
+// gets video thumbnail url
 function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
@@ -61,6 +63,7 @@ function getVideoThumbnailUrl(originalUrl) {
   return `${basePath}${jpgLeaf}`;
 }
 
+// formats starred timestamp
 function formatStarredTimestamp(dateValue) {
   if (!dateValue) return "";
   const d = new Date(dateValue);
@@ -77,11 +80,13 @@ function formatStarredTimestamp(dateValue) {
   return `${datePart} • ${timePart}`;
 }
 
+// chat starred messages screen
 export default function ChatStarredMessagesPage() {
   const { id } = useLocalSearchParams();
   return <StarredMessagesPage chatId={Array.isArray(id) ? id[0] : id} />;
 }
 
+// starred messages screen
 export function StarredMessagesPage({ chatId }) {
   const router = useRouter();
   const { colors } = useTheme();
@@ -185,6 +190,7 @@ export function StarredMessagesPage({ chatId }) {
     }, [fetchStarredPage]),
   );
 
+  // loads the next page of starred messages
   const handleLoadMore = () => {
     if (!hasMore || loading || loadingMore || !nextCursor) return;
     fetchStarredPage({ cursor: nextCursor, append: true });
@@ -231,6 +237,7 @@ export function StarredMessagesPage({ chatId }) {
     }
   };
 
+  // renders attachment
   const renderAttachment = (att, index, msgType) => {
     const canonicalUrl = unwrapMediaUrl(att.URL) || att.URL;
     const rawType = String(att.FILE_TYPE || "").toLowerCase();
@@ -307,6 +314,7 @@ export function StarredMessagesPage({ chatId }) {
     );
   };
 
+  // renders starred item
   const renderStarredItem = ({ item }) => {
     const senderName = item.SENDER_FULL_NAME || item.SENDER_USERNAME || "User";
     const isForwarded = item.IS_FORWARDED === "Y";

@@ -10,10 +10,12 @@ import { inviteUrl } from "../../../constants/ProjectLinks";
 
 const invite = `Try Texting: ${inviteUrl}`;
 
+// tell a friend screen
 export default function TellAFriend() {
   const { busy, error, message, run } = useSettingsAction();
   const canShare = Platform.OS !== "web" || !!globalThis.navigator?.share;
 
+  // opens the device share sheet with the invite link
   async function share() {
     if (Platform.OS !== "web") {
       await Share.share({ message: invite });

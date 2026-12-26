@@ -1,6 +1,7 @@
 import Colors from "./Colors";
 import { StyleSheet } from "react-native";
 
+// shared layout and component styles
 export const defaultStyles = StyleSheet.create({
   block: {
     backgroundColor: "#fff",

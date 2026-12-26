@@ -28,6 +28,7 @@ import {
   searchGroupMembers,
 } from "../../utils/groupMembers.mjs";
 
+// group members section component
 export default function GroupMembersSection({
   chatId,
   members,
@@ -99,6 +100,7 @@ export default function GroupMembersSection({
     };
   }, [socket, members]);
 
+  // adds members
   const handleAddMembers = () => {
     router.push({
       pathname: "/chats/add-members",
@@ -165,6 +167,7 @@ export default function GroupMembersSection({
     }
   };
 
+  // saves custom role
   const saveCustomRole = async () => {
     setBusy(true);
     setError("");
@@ -188,6 +191,7 @@ export default function GroupMembersSection({
     }
   };
 
+  // renders member
   const renderMember = ({ item }) => {
     const isOnline = presence[item.userId] ?? item.isOnline === true;
     const status = isOnline ? "Online" : "Offline";
@@ -424,6 +428,7 @@ function memberName(member) {
   return member.fullName || member.username || "Group member";
 }
 
+// member avatar component
 function MemberAvatar({ member, size }) {
   return member.profilePicture ? (
     <Avatar.Image size={size} source={{ uri: member.profilePicture }} />
@@ -435,6 +440,7 @@ function MemberAvatar({ member, size }) {
   );
 }
 
+// group list action component
 function GroupListAction({ title, icon, onPress, disabled }) {
   const { colors } = useTheme();
   return (

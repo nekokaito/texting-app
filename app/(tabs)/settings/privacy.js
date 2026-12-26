@@ -9,6 +9,7 @@ import {
   useEditableProfile,
 } from "../../../utils/profileSettings";
 
+// privacy settings screen
 export default function PrivacySettings() {
   const { colors } = useTheme();
   const { profile, error: loadError, retry } = useEditableProfile();
@@ -28,6 +29,7 @@ export default function PrivacySettings() {
   const current = saved ?? profile.phoneVisibility;
   const visibility = selection ?? current;
 
+  // saves the selected privacy options
   async function save() {
     setBusy(true);
     setError("");

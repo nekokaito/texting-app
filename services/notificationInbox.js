@@ -4,6 +4,7 @@ import { getItem } from "../utils/storage";
 
 const readListeners = new Set();
 
+// sends an authenticated notification request
 async function request(path, options) {
   const token = JSON.parse((await getItem("user_session")) || "{}").token;
   if (!token) throw new Error("Please sign in again.");
@@ -17,10 +18,12 @@ async function request(path, options) {
   return data;
 }
 
+// fetches unread counts
 export function fetchUnreadCounts(signal) {
   return request("/unread", { signal });
 }
 
+// fetches announcements
 export async function fetchAnnouncements(signal) {
   const { notifications } = await request("?category=announcements", {
     signal,
@@ -30,11 +33,13 @@ export async function fetchAnnouncements(signal) {
   return notifications;
 }
 
+// subscribes to notification reads
 export function subscribeToNotificationReads(listener) {
   readListeners.add(listener);
   return () => readListeners.delete(listener);
 }
 
+// opens notification
 export function openNotification(router, notification, onReadError) {
   const target = getNotificationTarget(notification);
   if (!target) return;

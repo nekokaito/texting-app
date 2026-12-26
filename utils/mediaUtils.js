@@ -29,6 +29,7 @@ export function getProxyMediaUrl(url, fileName) {
   return stringUrl;
 }
 
+// hashes string
 function hashString(input) {
   let hash = 0;
   const str = String(input || "");
@@ -39,6 +40,7 @@ function hashString(input) {
   return Math.abs(hash).toString(36);
 }
 
+// gets safe local doc file name
 function getSafeLocalDocFileName(originalUrl, fileName) {
   const cleanUrl = String(originalUrl || "").split("?")[0];
   const urlLeaf = cleanUrl.split("/").pop() || "";
@@ -57,6 +59,7 @@ function getSafeLocalDocFileName(originalUrl, fileName) {
   return `${prefix}_${baseCandidate}${ext}`;
 }
 
+// gets mime type from file name
 function getMimeTypeFromFileName(fileName, url) {
   const target = `${fileName || ""} ${url || ""}`.toLowerCase();
   if (target.includes(".pdf")) return "application/pdf";
@@ -77,6 +80,7 @@ function getMimeTypeFromFileName(fileName, url) {
   return "application/pdf";
 }
 
+// downloads document to device
 async function downloadDocumentToDevice(originalUrl, downloadUrl, fileName) {
   if (Platform.OS === "web") return downloadUrl;
   if (documentDownloads.has(originalUrl))

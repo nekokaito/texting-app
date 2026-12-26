@@ -1,3 +1,4 @@
+// updates chat preview
 export function patchChatPreview(chats, event, viewerId) {
   const index = chats.findIndex(
     (chat) => Number(chat.CHAT_ID ?? chat.chat_id) === event.chatId,

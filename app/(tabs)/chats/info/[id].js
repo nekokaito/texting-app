@@ -159,6 +159,7 @@ export default function ChatInfoPage() {
   const isAdmin = userRole === "ADMIN" || userRole === "OWNER";
   const canEditGroup = isGroup && isAdmin && !!groupSession;
 
+  // applies group update
   const applyGroupUpdate = (fields) =>
     setChat((current) => ({ ...current, ...fields }));
 

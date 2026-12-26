@@ -11,6 +11,7 @@ import { connectSocket } from "../../../services/socket";
 const isWeb = Platform.OS === "web";
 const Stack = isWeb ? WebStack : JSStack;
 
+// chats navigation layout
 export default function ChatsLayout() {
   const { colors } = useTheme();
   const { direction } = useLocale();

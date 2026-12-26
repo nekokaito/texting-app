@@ -1,3 +1,4 @@
+// creates voice playback
 export function createVoicePlayback(createPlayer, configure) {
   let active = null;
 

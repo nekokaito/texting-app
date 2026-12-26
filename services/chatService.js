@@ -1,6 +1,7 @@
 import { fetchWithDatabaseRetry } from "../utils/databaseRetry";
 import { API_URL } from "../constants/API";
 
+// parses response
 async function parseResponse(response) {
   const data = await response.json();
 
@@ -13,6 +14,7 @@ async function parseResponse(response) {
   return data;
 }
 
+// fetches chat messages
 export async function fetchChatMessages(chatId, token) {
   const response = await fetchWithDatabaseRetry(
     `${API_URL}/api/messages/${encodeURIComponent(chatId)}`,
@@ -28,6 +30,7 @@ export async function fetchChatMessages(chatId, token) {
   return parseResponse(response);
 }
 
+// fetches chats
 export async function fetchChats(token, { chatId, category } = {}) {
   const params = new URLSearchParams();
   if (chatId != null) params.set("chatId", String(chatId));
@@ -47,6 +50,7 @@ export async function fetchChats(token, { chatId, category } = {}) {
   return parseResponse(response);
 }
 
+// fetches chat members
 export async function fetchChatMembers(chatId, token, signal) {
   const response = await fetchWithDatabaseRetry(
     `${API_URL}/api/chats/${encodeURIComponent(chatId)}/members`,
@@ -57,6 +61,7 @@ export async function fetchChatMembers(chatId, token, signal) {
   return members;
 }
 
+// fetches user profile
 export async function fetchUserProfile(userId, token, signal) {
   const response = await fetchWithDatabaseRetry(
     `${API_URL}/api/user/${encodeURIComponent(userId)}`,
@@ -67,6 +72,7 @@ export async function fetchUserProfile(userId, token, signal) {
   return user;
 }
 
+// opens direct chat
 export async function openDirectChat(userId, token, signal) {
   const { chatId, CHAT_ID } = await sendChatRequest("/api/chats", token, {
     method: "POST",
@@ -78,6 +84,7 @@ export async function openDirectChat(userId, token, signal) {
   return id;
 }
 
+// updates group profile
 export async function updateGroupProfile(chatId, token, changes) {
   return sendChatRequest(
     `/api/chats/${encodeURIComponent(chatId)}/group`,
@@ -89,6 +96,7 @@ export async function updateGroupProfile(chatId, token, changes) {
   );
 }
 
+// updates group member
 export async function updateGroupMember(chatId, userId, token, action) {
   return sendChatRequest(
     `/api/chats/${encodeURIComponent(chatId)}/members/${encodeURIComponent(userId)}`,
@@ -99,6 +107,7 @@ export async function updateGroupMember(chatId, userId, token, action) {
   );
 }
 
+// requests group roles
 export function requestGroupRoles(
   chatId,
   token,
@@ -113,6 +122,7 @@ export function requestGroupRoles(
   );
 }
 
+// sends chat request
 async function sendChatRequest(path, token, { method, body, signal }) {
   const response = await fetch(`${API_URL}${path}`, {
     method,

@@ -8,6 +8,7 @@ import {
 } from "../services/attachmentService";
 import { inspectAttachment, mediaUploadGate } from "../services/mediaService";
 
+// handles picking and sending chat attachments
 export function useChatAttachments({
   attachment,
   onAttachmentSelected,

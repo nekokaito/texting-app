@@ -20,6 +20,7 @@ import { API_URL } from "../../constants/API";
 import { getCachedChats } from "../../services/chatCacheService";
 import { getMessageDisplayContent } from "../../utils/messageUtils";
 
+// gets message preview text
 function getMessagePreviewText(message) {
   if (!message) return "";
   const isDeleted =
@@ -46,6 +47,7 @@ function getMessagePreviewText(message) {
   return "Message";
 }
 
+// gets chat title
 function getChatTitle(chat) {
   if (!chat) return "Chat";
   if (chat.CHAT_TYPE === "GROUP") {

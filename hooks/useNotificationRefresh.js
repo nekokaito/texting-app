@@ -4,6 +4,7 @@ import { subscribeToNotificationReads } from "../services/notificationInbox";
 import { isAnnouncement } from "../utils/notificationTarget.mjs";
 import { useSocket } from "./useSocket";
 
+// refreshes data after notification updates
 export function useNotificationRefresh(
   load,
   { enabled = true, includeChats = false, refreshKey = 0 } = {},

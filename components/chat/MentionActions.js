@@ -10,6 +10,7 @@ import {
 import { resolveMentionMembers } from "../../utils/groupMentions.mjs";
 import AnchoredMenu from "../AnchoredMenu";
 
+// mention actions component
 export default function MentionActions({
   mention,
   chatId,

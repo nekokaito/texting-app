@@ -1,3 +1,4 @@
+// normalizes profile phone
 export function normalizeProfilePhone(value) {
   const compact = value.trim().replace(/[\s()-]/g, "");
   const number = compact.startsWith("01")

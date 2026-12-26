@@ -2,6 +2,7 @@ import AppIcon from "../AppIcon";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { IconButton, Surface, useTheme } from "react-native-paper";
 
+// chat info header component
 export default function ChatInfoHeader({
   chat,
   user,

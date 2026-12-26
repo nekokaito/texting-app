@@ -17,6 +17,7 @@ export function getActiveMention(text, selection) {
   };
 }
 
+// gets mention suggestions
 export function getMentionSuggestions(members, query, currentUserId) {
   const peers = members.filter(
     (member) => String(member.userId) !== String(currentUserId),
@@ -47,6 +48,7 @@ export function getMentionSuggestions(members, query, currentUserId) {
   return suggestions;
 }
 
+// completes mention
 export function completeMention(text, { start, end }, value) {
   const next = text.slice(end);
   const hasSpace = /^\s/u.test(next);
@@ -59,6 +61,7 @@ export function completeMention(text, { start, end }, value) {
   };
 }
 
+// splits mention text
 export function splitMentionText(text, ranges) {
   const parts = [];
   let cursor = 0;

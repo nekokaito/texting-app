@@ -2,6 +2,7 @@ const CLOUDINARY_UPLOAD =
   /^(https:\/\/res\.cloudinary\.com\/[^/]+\/)(image|video)(\/upload\/)([^?#]+)([?#].*)?$/i;
 const PREVIEW_TRANSFORM = "c_limit,h_640,w_480,q_auto:eco";
 
+// gets chat media preview urls
 export function getChatMediaPreviewUrls(url, isVideo, fallbackUrl) {
   const upload = CLOUDINARY_UPLOAD.exec(url);
   const expectedType = isVideo ? "video" : "image";

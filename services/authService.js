@@ -21,10 +21,12 @@ export async function requestOtp(phoneNumber, purpose) {
 // keep credentials out of route parameters and browser history
 let otpPassword;
 
+// temporarily stores otp password
 export function rememberOtpPassword(phone, purpose, password) {
   otpPassword = { phone, purpose, password };
 }
 
+// reads otp password
 export function readOtpPassword(phone, purpose) {
   return otpPassword &&
     otpPassword.phone === phone &&
@@ -33,6 +35,7 @@ export function readOtpPassword(phone, purpose) {
     : null;
 }
 
+// clears otp password
 export function clearOtpPassword() {
   otpPassword = null;
 }

@@ -4,6 +4,7 @@ import { Animated, Easing, Image, StyleSheet, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import AppIcon from "./AppIcon";
 
+// profile avatar component
 export default function ProfileAvatar({ picture, initials, size = 64 }) {
   const { colors } = useTheme();
   const [progress] = useState(() => new Animated.Value(0));

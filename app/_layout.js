@@ -44,6 +44,7 @@ const darkTheme = {
   colors: { ...MD3DarkTheme.colors, ...darkYellowColors },
 };
 
+// root navigation layout
 export default function RootLayout() {
   return (
     <DevelopmentServerGate>
@@ -52,6 +53,7 @@ export default function RootLayout() {
   );
 }
 
+// app navigation screen
 function AppNavigation() {
   const colorScheme = useColorScheme();
   const router = useRouter();

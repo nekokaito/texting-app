@@ -15,6 +15,7 @@ import { subscribeToChatPresence } from "../services/chatPresence";
 import { getSocket } from "../services/socket";
 import { useChatActions } from "./useChatActions";
 
+// loads chat details and manages group actions
 export function useChatInfo(id) {
   const router = useRouter();
 
@@ -52,6 +53,7 @@ export function useChatInfo(id) {
   const [currentSubmissions, setCurrentSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
 
+  // fetches notices
   const fetchNotices = useCallback(
     async (tokenOverride) => {
       try {
@@ -74,6 +76,7 @@ export function useChatInfo(id) {
     [id],
   );
 
+  // fetches assignments
   const fetchAssignments = useCallback(
     async (tokenOverride) => {
       try {

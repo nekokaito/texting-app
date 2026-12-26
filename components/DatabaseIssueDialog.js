@@ -8,6 +8,7 @@ import {
   subscribeToDatabaseIssues,
 } from "../utils/databaseRetry";
 
+// database issue dialog component
 export default function DatabaseIssueDialog() {
   const { colors } = useTheme();
   const [{ visible, retrying }, setState] = useState({

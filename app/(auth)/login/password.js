@@ -11,6 +11,7 @@ import {
 import { rememberOtpPassword, requestOtp } from "../../../services/authService";
 import { getPasswordError } from "../../../utils/passwordValidation.mjs";
 
+// password screen
 const PasswordScreen = () => {
   const router = useRouter();
   const { phone } = useLocalSearchParams();

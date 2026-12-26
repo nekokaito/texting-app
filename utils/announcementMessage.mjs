@@ -44,6 +44,7 @@ export function splitForwardedAnnouncement(content) {
   return { content };
 }
 
+// parses announcement message
 export function parseAnnouncementMessage(messageType, rawContent, isForwarded) {
   const rawText = String(rawContent || "");
   const isAssignment = assignmentPrefix.test(rawText.trimStart());
@@ -94,6 +95,7 @@ export function parseAnnouncementMessage(messageType, rawContent, isForwarded) {
   };
 }
 
+// chooses the label for an announcement’s source
 function contextLabel(value, fallback, limit) {
   return (
     String(value ?? "")
@@ -103,6 +105,7 @@ function contextLabel(value, fallback, limit) {
   );
 }
 
+// gets forwarded announcement
 export function getForwardedAnnouncement(message, chatId, chatName) {
   const announcement = parseAnnouncementMessage(
     String(message.message_type ?? "").toUpperCase(),

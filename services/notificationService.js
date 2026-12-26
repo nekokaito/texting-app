@@ -44,6 +44,7 @@ if (Platform.OS !== "web") {
   }
 }
 
+// registers reply and mute actions for push notifications
 export async function setupNotificationCategories() {
   if (Platform.OS === "web") return;
 

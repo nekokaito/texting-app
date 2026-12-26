@@ -1,6 +1,7 @@
 import { Keyboard, Platform } from "react-native";
 import { useEffect, useState } from "react";
 
+// tracks keyboard height for screen layout
 export function useKeyboardHeight() {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 

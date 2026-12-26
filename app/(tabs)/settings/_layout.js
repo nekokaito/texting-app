@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { useTheme } from "react-native-paper";
 
+// settings navigation layout
 export default function SettingsLayout() {
   const { colors } = useTheme();
 

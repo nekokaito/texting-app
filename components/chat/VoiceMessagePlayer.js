@@ -19,10 +19,12 @@ const playback = createVoicePlayback(createAudioPlayer, () =>
   setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }),
 );
 
+// stops all media playback
 export function stopAllMediaPlayback() {
   playback.stop();
 }
 
+// voice message player component
 export default function VoiceMessagePlayer({
   url,
   fileName,
@@ -57,6 +59,7 @@ export default function VoiceMessagePlayer({
     ? theme.colors.onPrimaryContainer
     : theme.colors.onSurfaceVariant;
 
+  // pauses or resumes the voice message
   const handleTogglePlay = () => {
     if (!playbackUri) return;
     void playback

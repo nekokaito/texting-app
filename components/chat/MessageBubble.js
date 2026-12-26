@@ -52,6 +52,7 @@ const AUDIO_EXT_REGEX = /\.(m4a|mp3|wav|aac|ogg|opus|flac|caf|amr|weba)(\?|$)/i;
 const URL_SPLIT_REGEX = /((?:https?:\/\/|www\.)[^\s<>"'`]+)/gi;
 const TRAILING_PUNCTUATION_REGEX = /[.,!?;:\]]+$/;
 
+// removes trailing punctuation
 function stripTrailingPunctuation(rawCandidate) {
   let clean = rawCandidate.replace(TRAILING_PUNCTUATION_REGEX, "");
 
@@ -71,6 +72,7 @@ function stripTrailingPunctuation(rawCandidate) {
   };
 }
 
+// opens url
 async function handleOpenUrl(rawUrl) {
   if (!rawUrl) return;
   const normalizedUrl = /^https?:\/\//i.test(rawUrl)
@@ -113,12 +115,14 @@ function LinkedText({ content, linkStyle, onLongPress }) {
   });
 }
 
+// converts a stored flag to a boolean
 function toFlagBool(value) {
   return (
     value === true || value === 1 || String(value || "").toUpperCase() === "Y"
   );
 }
 
+// renders forwarded label
 function renderForwardedLabel(color) {
   return (
     <View style={metaStyles.forwardedRow}>
@@ -128,6 +132,7 @@ function renderForwardedLabel(color) {
   );
 }
 
+// shows the source group of a forwarded announcement
 function AnnouncementOrigin({ origin, isAssignment, colors }) {
   const captionColor = { color: colors.onSurfaceVariant };
   const avatarColor = { backgroundColor: colors.secondaryContainer };
@@ -174,6 +179,7 @@ function AnnouncementOrigin({ origin, isAssignment, colors }) {
   );
 }
 
+// calculates media dimensions
 function computeMediaDimensions(aspectRatio) {
   const safeRatio =
     Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 4 / 3;
@@ -194,6 +200,7 @@ function computeMediaDimensions(aspectRatio) {
   };
 }
 
+// gets readable file name
 function getReadableFileName(rawName, rawUrl) {
   const trimmed = String(rawName || "").trim();
   if (trimmed && trimmed.toLowerCase() !== "attachment") {
@@ -351,6 +358,7 @@ function MediaAttachmentView({
   );
 }
 
+// document attachment view component
 function DocumentAttachmentView({
   url,
   fileName,
@@ -497,6 +505,7 @@ function MessageBubble({
     });
   }, [message, onLongPress, onUnsentMessage]);
 
+  // renders receipt
   const renderReceipt = (color) =>
     isMine &&
     !isDeleted &&
@@ -526,6 +535,7 @@ function MessageBubble({
       />
     ));
 
+  // renders the message time and delivery status
   const renderMetaFooter = (extraStyle, overMedia = false) => (
     <View style={[metaStyles.row, extraStyle]}>
       {!isDeleted && isStarred && (

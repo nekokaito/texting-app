@@ -16,14 +16,17 @@ export const PRESET_WALLPAPERS = [
   { id: "mist", type: "color", color: "#E8EEF5", label: "Soft Mist" },
 ];
 
+// builds the cache key for a chat
 function getChatKey(chatId) {
   return String(chatId || "");
 }
 
+// gets storage key
 function getStorageKey(chatId) {
   return `${WALLPAPER_KEY_PREFIX}${getChatKey(chatId)}`;
 }
 
+// notifies chat listeners
 function notifyChatListeners(chatId, wallpaper) {
   const key = getChatKey(chatId);
   const set = listenersByChat.get(key);
@@ -53,12 +56,14 @@ export function onChatWallpaperChange(chatId, callback) {
   };
 }
 
+// gets chat wallpaper
 export function getChatWallpaper(chatId) {
   const key = getChatKey(chatId);
   if (!key) return { type: "default" };
   return wallpapersByChat.get(key) || { type: "default" };
 }
 
+// parses wallpaper payload
 function parseWallpaperPayload(raw) {
   if (!raw) return null;
   if (typeof raw === "object" && raw.type) return raw;
@@ -78,6 +83,7 @@ function parseWallpaperPayload(raw) {
   return null;
 }
 
+// saves the wallpaper choice on this device
 async function persistChatWallpaperLocal(chatId, config) {
   const key = getChatKey(chatId);
   if (!key) return;
@@ -95,6 +101,7 @@ async function persistChatWallpaperLocal(chatId, config) {
   }
 }
 
+// loads chat wallpaper
 export async function loadChatWallpaper(chatId) {
   const key = getChatKey(chatId);
   if (!key) return { type: "default" };
@@ -146,6 +153,7 @@ export async function syncChatWallpaperFromServer(chatId, serverWallpaper) {
   return parsed;
 }
 
+// gets wallpaper token
 async function getWallpaperToken(token) {
   if (token) return token;
   const rawSession = await getItem("user_session");
@@ -175,6 +183,7 @@ async function saveChatWallpaper(chatId, config, tokenOverride) {
   return syncChatWallpaperFromServer(chatId, result.wallpaper);
 }
 
+// sets chat wallpaper image
 export async function setChatWallpaperImage(chatId, pickedAsset, token) {
   const key = getChatKey(chatId);
   const pickedUri =
@@ -200,6 +209,7 @@ export async function setChatWallpaperImage(chatId, pickedAsset, token) {
   return saveChatWallpaper(key, { type: "image", uri }, authToken);
 }
 
+// sets chat wallpaper preset
 export async function setChatWallpaperPreset(chatId, preset, token) {
   const key = getChatKey(chatId);
   if (!key) return { type: "default" };
@@ -217,6 +227,7 @@ export async function setChatWallpaperPreset(chatId, preset, token) {
   );
 }
 
+// resets chat wallpaper
 export async function resetChatWallpaper(chatId, token) {
   const key = getChatKey(chatId);
   if (!key) return { type: "default" };

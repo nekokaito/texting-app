@@ -19,6 +19,7 @@ const demoFiles = [
   "scripts/remove-development-server.test.mjs",
 ];
 
+// replaces a marked section of the project source
 function replaceSection(source, section, replacement, file) {
   if (!source.includes(section)) {
     throw new Error(`The development server section in ${file} has changed.`);
@@ -26,10 +27,12 @@ function replaceSection(source, section, replacement, file) {
   return source.replace(section, replacement);
 }
 
+// reads a project file before cleanup
 function readSource(file) {
   return readFileSync(join(root, file), "utf8");
 }
 
+// cleans layout
 function cleanLayout(source) {
   if (!source.includes("DevelopmentServerGate")) return source;
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
@@ -59,6 +62,7 @@ function cleanLayout(source) {
   );
 }
 
+// cleans api
 function cleanApi(source) {
   if (!source.includes("setApiUrl")) return source;
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
@@ -75,6 +79,7 @@ function cleanApi(source) {
   );
 }
 
+// cleans build profiles
 function cleanBuildProfiles(source) {
   const config = JSON.parse(source);
   let changed = false;
@@ -91,6 +96,7 @@ function cleanBuildProfiles(source) {
     : formatted;
 }
 
+// removes development server
 function removeDevelopmentServer() {
   // check for unrelated expo config edits before deleting the demo-only file
   const hasConfig = existsSync(configPath);

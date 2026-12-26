@@ -19,6 +19,7 @@ export function connectSocket() {
   return connecting;
 }
 
+// opens socket
 async function openSocket(generation) {
   const sessionString = await getItem("user_session");
   if (generation !== sessionGeneration) return null;
@@ -79,10 +80,12 @@ async function openSocket(generation) {
   return socket;
 }
 
+// gets socket
 export function getSocket() {
   return socket;
 }
 
+// disconnects socket
 export function disconnectSocket() {
   sessionGeneration++;
   connecting = null;

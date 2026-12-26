@@ -1,6 +1,7 @@
 import { ImageBackground, Text, View } from "react-native";
 import GroupAvatarBadge from "./GroupAvatarBadge";
 
+// chat header component
 export default function ChatHeader({
   chat,
   loading,

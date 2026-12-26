@@ -6,6 +6,7 @@ const announcementTypes = new Set([
   "GROUP_UPDATE",
 ]);
 
+// converts a notification id to a string
 function idString(value) {
   return (typeof value === "number" || typeof value === "string") &&
     /^[1-9]\d*$/.test(String(value))
@@ -13,10 +14,12 @@ function idString(value) {
     : null;
 }
 
+// checks whether the notification describes an announcement
 export function isAnnouncement(notification) {
   return announcementTypes.has(notification?.type);
 }
 
+// gets notification target
 export function getNotificationTarget(notification) {
   const id = idString(notification?.chatId);
   if (!id) return null;

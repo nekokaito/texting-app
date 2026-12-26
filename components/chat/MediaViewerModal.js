@@ -135,6 +135,7 @@ export default function MediaViewerModal({
     }
   }, [mediaType, mediaUrl]);
 
+  // opens the current attachment outside the app
   const handleOpenExternal = async () => {
     try {
       if (Platform.OS === "web") {

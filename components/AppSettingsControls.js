@@ -3,6 +3,7 @@ import { List, RadioButton, Switch, Text, useTheme } from "react-native-paper";
 import { ProfileSettingsLayout } from "./ProfileSettingsLayout";
 import { useAppSettings } from "../utils/appSettingsContext";
 
+// settings feedback component
 export function SettingsFeedback({ error, message }) {
   const { colors } = useTheme();
   if (error)
@@ -16,6 +17,7 @@ export function SettingsFeedback({ error, message }) {
   ) : null;
 }
 
+// tracks progress and feedback for a settings action
 export function useSettingsAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -38,6 +40,7 @@ export function useSettingsAction() {
   return { busy, error, message, run };
 }
 
+// settings toggle component
 export function SettingsToggle({ name, title, description }) {
   const { settings, update } = useAppSettings();
   const { busy, error, run } = useSettingsAction();
@@ -61,6 +64,7 @@ export function SettingsToggle({ name, title, description }) {
   );
 }
 
+// theme settings component
 export function ThemeSettings() {
   const { settings, update } = useAppSettings();
   const { busy, error, run } = useSettingsAction();
@@ -84,6 +88,7 @@ export function ThemeSettings() {
   );
 }
 
+// settings link component
 export function SettingsLink({ title, description, onPress }) {
   return (
     <List.Item

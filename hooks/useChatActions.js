@@ -14,8 +14,10 @@ import {
 } from "../services/wallpaperService";
 import { getItem } from "../utils/storage";
 
+// waits before the next server check
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// manages actions available for chat messages
 export function useChatActions(id) {
   const [isChatMuted, setIsChatMuted] = useState(false);
   // Per-Chat Wallpaper State
@@ -30,6 +32,7 @@ export function useChatActions(id) {
     return onChatWallpaperChange(id, setWallpaper);
   }, [id]);
 
+  // fetches mute status
   const fetchMuteStatus = useCallback(
     async (tokenOverride) => {
       try {
@@ -87,6 +90,7 @@ export function useChatActions(id) {
     }
   };
 
+  // selects wallpaper preset
   const handleSelectWallpaperPreset = async (preset) => {
     try {
       setSavingWallpaper(true);
@@ -100,6 +104,7 @@ export function useChatActions(id) {
     }
   };
 
+  // resets wallpaper
   const handleResetWallpaper = async () => {
     try {
       setSavingWallpaper(true);

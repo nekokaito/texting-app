@@ -5,6 +5,7 @@ export const settingDefaults = {
   preloadChats: true,
 };
 
+// normalizes settings
 export function normalizeSettings(value) {
   const theme = ["system", "light", "dark"].includes(value?.theme)
     ? value.theme
@@ -17,6 +18,7 @@ export function normalizeSettings(value) {
   };
 }
 
+// checks whether the active theme uses dark colors
 export function isDarkTheme(theme, systemTheme) {
   return theme === "dark" || (theme === "system" && systemTheme === "dark");
 }

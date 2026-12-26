@@ -7,6 +7,7 @@ import { createUploadGate } from "../utils/uploadGate.mjs";
 
 export const mediaUploadGate = createUploadGate();
 
+// tracks whether a media upload is in progress
 export function useMediaUploadBusy() {
   return useSyncExternalStore(
     mediaUploadGate.subscribe,
@@ -126,10 +127,12 @@ export async function uploadMedia(
   }
 }
 
+// uploads to cloudinary
 export function uploadToCloudinary(attachment, token) {
   return mediaUploadGate.run(() => uploadMedia(attachment, token));
 }
 
+// uploads attachment to cloudinary
 export async function uploadAttachmentToCloudinary(attachment, token = null) {
   const uploaded = await uploadToCloudinary(attachment, token);
   return {
@@ -144,6 +147,7 @@ export async function uploadAttachmentToCloudinary(attachment, token = null) {
   };
 }
 
+// uploads document to cloudinary
 export async function uploadDocumentToCloudinary(file, token = null) {
   const data = await uploadToCloudinary(file, token);
   return {

@@ -45,6 +45,7 @@ const CHAT_CATEGORIES = [
   { value: "groups", label: "Groups", empty: "No group chats yet." },
 ];
 
+// shows the chat list and category filters
 export default function ChatIndex() {
   const { colors } = useTheme();
   const router = useRouter();
@@ -338,6 +339,7 @@ export default function ChatIndex() {
     fetchChatsPage({ reset: false, query: searchQuery });
   }, [loading, refreshing, loadingMore, hasMore, fetchChatsPage, searchQuery]);
 
+  // selects category
   function selectCategory(nextCategory) {
     if (category === nextCategory) return;
     // prevent the previous category or cached page from filling the new list

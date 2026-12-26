@@ -15,6 +15,7 @@ import {
 import { requestLinkedDevices } from "../../../services/linkedDevices";
 import { handleSessionExpired, signOut } from "../../../utils/authSession";
 
+// linked devices screen
 export default function LinkedDevices() {
   const { colors } = useTheme();
   const [data, setData] = useState(null);
@@ -59,6 +60,7 @@ export default function LinkedDevices() {
       </ProfileSettingsLayout>
     );
 
+  // revokes the selected device session
   async function remove() {
     const id = selected.id;
     setSelected(null);

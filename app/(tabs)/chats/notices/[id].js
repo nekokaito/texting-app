@@ -40,6 +40,7 @@ import {
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
+// notices screen
 export default function NoticesPage() {
   const mediaBusy = useMediaUploadBusy();
   const { id, itemId } = useLocalSearchParams();
@@ -64,6 +65,7 @@ export default function NoticesPage() {
   const [attachments, setAttachments] = useState([]);
   const [posting, setPosting] = useState(false);
 
+  // loads notices and the member’s group role
   const loadNoticesAndRole = useCallback(async () => {
     if (!id) return;
     try {
@@ -109,6 +111,7 @@ export default function NoticesPage() {
     }, [loadNoticesAndRole]),
   );
 
+  // picks document
   const handlePickDocument = async () => {
     try {
       const picked = await pickDocumentFromDevice();
@@ -120,6 +123,7 @@ export default function NoticesPage() {
     }
   };
 
+  // picks media
   const handlePickMedia = async () => {
     try {
       const picked = await pickMediaFromGallery();

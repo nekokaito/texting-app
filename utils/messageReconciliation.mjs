@@ -1,3 +1,4 @@
+// checks whether the compared message fields match
 function sameFields(a, b) {
   const keys = Object.keys(a);
   return (
@@ -6,12 +7,14 @@ function sameFields(a, b) {
   );
 }
 
+// reads the id of a message confirmed by the server
 export function confirmedMessageId(message) {
   if (message?.local_status) return null;
   const id = Number(message?.message_id);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+// reads the client id used to match pending and confirmed messages
 function clientKey(message) {
   return message.client_message_id
     ? `${message.sender_id}:${message.client_message_id}`

@@ -32,6 +32,7 @@ import {
 } from "../../utils/groupMentions.mjs";
 import MentionSuggestions from "./MentionSuggestions";
 
+// chat composer component
 export default function ChatComposer({
   styles,
   theme,

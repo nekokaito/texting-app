@@ -6,6 +6,7 @@ import { fetchWithDatabaseRetry } from "./databaseRetry";
 
 const photoListeners = new Set();
 
+// requests profile
 export async function requestProfile(
   path = "",
   method = "GET",
@@ -36,6 +37,7 @@ export async function requestProfile(
   return data;
 }
 
+// loads and updates editable profile fields
 export function useEditableProfile({ watchPhoto = false } = {}) {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState("");

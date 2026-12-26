@@ -40,6 +40,7 @@ import {
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
+// assignments screen
 export default function AssignmentsPage() {
   const mediaBusy = useMediaUploadBusy();
   const { id, itemId } = useLocalSearchParams();
@@ -76,6 +77,7 @@ export default function AssignmentsPage() {
   const [submissions, setSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
 
+  // loads assignments and the member’s group role
   const loadAssignmentsAndRole = useCallback(async () => {
     if (!id) return;
     try {
@@ -121,6 +123,7 @@ export default function AssignmentsPage() {
     }, [loadAssignmentsAndRole]),
   );
 
+  // picks question document
   const handlePickQuestionDocument = async () => {
     try {
       const picked = await pickDocumentFromDevice();
@@ -132,6 +135,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // picks question media
   const handlePickQuestionMedia = async () => {
     try {
       const picked = await pickMediaFromGallery();
@@ -147,6 +151,7 @@ export default function AssignmentsPage() {
     setQuestionAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  // picks submission file
   const handlePickSubmissionFile = async () => {
     try {
       const picked = await pickDocumentFromDevice();
@@ -158,6 +163,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // picks submission media
   const handlePickSubmissionMedia = async () => {
     try {
       const picked = await pickMediaFromGallery();

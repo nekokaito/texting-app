@@ -7,6 +7,7 @@ import {
 } from "../../../components/ProfileSettingsLayout";
 import { useEditableProfile } from "../../../utils/profileSettings";
 
+// account settings screen
 export default function AccountSettings() {
   const router = useRouter();
   const { profile, error, retry } = useEditableProfile();

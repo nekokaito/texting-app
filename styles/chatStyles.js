@@ -5,6 +5,7 @@ import { brandYellow } from "../constants/YellowTheme";
 const chatLabelFont =
   Platform.OS === "android" ? { fontFamily: "sans-serif" } : {};
 
+// creates chat styles
 export const createChatStyles = (theme) =>
   StyleSheet.create({
     container: {

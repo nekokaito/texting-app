@@ -9,6 +9,7 @@ import {
 import { fetchChatMembers } from "../../services/chatService";
 import { getMentionSuggestions } from "../../utils/groupMentions.mjs";
 
+// mention suggestions component
 export default function MentionSuggestions({
   chatId,
   token,

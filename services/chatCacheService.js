@@ -16,6 +16,7 @@ let webCacheOwner = null;
 let persistTimer = null;
 const WEB_CACHE_KEY = "chat_cache_v2";
 
+// extracts the original url from a media link
 export function unwrapMediaUrl(rawUrl) {
   const str = String(rawUrl || "").trim();
   if (!str) return "";
@@ -30,6 +31,7 @@ export function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
+// prepares an image url for display
 export function toDisplayableImageUrl(rawUrl, fileName = "") {
   const clean = unwrapMediaUrl(rawUrl) || String(rawUrl || "").trim();
   if (!clean) return clean;
@@ -53,6 +55,7 @@ export function toDisplayableImageUrl(rawUrl, fileName = "") {
   return clean;
 }
 
+// gets video thumbnail url
 export function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
@@ -69,11 +72,13 @@ export function getVideoThumbnailUrl(originalUrl) {
   );
 }
 
+// gets cached aspect ratio
 export function getCachedAspectRatio(canonicalUrl) {
   const key = unwrapMediaUrl(canonicalUrl) || String(canonicalUrl || "");
   return sharedAspectRatioCache.get(key) ?? null;
 }
 
+// sets cached aspect ratio
 export function setCachedAspectRatio(canonicalUrl, ratio) {
   const key = unwrapMediaUrl(canonicalUrl) || String(canonicalUrl || "");
   if (key && Number.isFinite(ratio) && ratio > 0) {
@@ -81,6 +86,7 @@ export function setCachedAspectRatio(canonicalUrl, ratio) {
   }
 }
 
+// gets cached chats
 export function getCachedChats() {
   return Date.now() < chatListExpiresAt ? cachedChatList : [];
 }
@@ -131,6 +137,7 @@ export function restoreWebChatCache(userId) {
   }
 }
 
+// schedules web cache write
 function scheduleWebCacheWrite() {
   if (!webCacheOwner || persistTimer !== null) return;
   persistTimer = setTimeout(() => {
@@ -169,6 +176,7 @@ function scheduleWebCacheWrite() {
   }, 500);
 }
 
+// sets cached chats
 export function setCachedChats(chats) {
   if (!Array.isArray(chats)) return;
   cachedChatList = chats.slice(0, CHAT_LIMIT);
@@ -176,10 +184,12 @@ export function setCachedChats(chats) {
   scheduleWebCacheWrite();
 }
 
+// gets cached raw messages
 export function getCachedRawMessages(chatId) {
   return cachedMessagesByChat.get(Number(chatId)) ?? null;
 }
 
+// updates cached messages
 export function patchCachedMessages(chatId, ids, patch, senderId) {
   const entry = getCachedRawMessages(chatId);
   if (!entry) return;
@@ -254,6 +264,7 @@ export async function warmRecentChats(chats, token) {
   }
 }
 
+// clears chat cache
 export function clearChatCache() {
   warmupController?.abort();
   warmupController = null;

@@ -17,6 +17,7 @@ const durations = [
   [1440, "24 hours"],
 ];
 
+// sends a notification mute change for the account
 async function requestMute(minutes) {
   const raw = await getItem("user_session");
   const token = raw ? JSON.parse(raw)?.token : null;
@@ -36,6 +37,7 @@ async function requestMute(minutes) {
   return data.mutedUntil;
 }
 
+// notification settings screen
 export default function NotificationSettings() {
   const { busy, error, run } = useSettingsAction();
   const [mutedUntil, setMutedUntil] = useState(null);
@@ -70,6 +72,7 @@ export default function NotificationSettings() {
     return () => clearTimeout(timer);
   }, [mutedUntil]);
 
+  // updates how long account notifications are muted
   function changeMute(minutes) {
     changeVersion.current++;
     setLoadError("");

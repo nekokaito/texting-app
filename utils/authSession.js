@@ -12,6 +12,7 @@ const listeners = new Set();
 const sessionListeners = new Set();
 let isRedirecting = false;
 
+// decodes base64 url
 function decodeBase64Url(str) {
   const base64 = str.replace(/-/g, "+").replace(/_/g, "/");
   const padded = base64.padEnd(
@@ -41,6 +42,7 @@ function decodeBase64Url(str) {
   return output;
 }
 
+// checks whether jwt token is expired
 export function isJwtTokenExpired(token) {
   if (!token || typeof token !== "string") return true;
   const parts = token.split(".");
@@ -55,6 +57,7 @@ export function isJwtTokenExpired(token) {
   }
 }
 
+// recognizes an expired session error
 export function isTokenExpiredError(status, message = "") {
   if (status === 401 || status === 403) return true;
   const text = String(message || "").toLowerCase();
@@ -77,12 +80,14 @@ export function onSessionChanged(callback) {
   return () => sessionListeners.delete(callback);
 }
 
+// saves session
 export async function saveSession(session) {
   if (!session?.token) throw new Error("Authentication token was not received");
   await storage.saveItem(SESSION_KEY, JSON.stringify(session));
   for (const callback of sessionListeners) callback(true);
 }
 
+// signs out
 export async function signOut({ revoke = true } = {}) {
   const raw = revoke ? await storage.getItem(SESSION_KEY) : null;
   const session = raw ? JSON.parse(raw) : null;
@@ -98,6 +103,7 @@ export async function signOut({ revoke = true } = {}) {
   for (const callback of listeners) callback();
 }
 
+// clears stored session
 export async function clearStoredSession() {
   if (Platform.OS === "web" && typeof window !== "undefined") {
     try {

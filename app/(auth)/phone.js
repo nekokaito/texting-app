@@ -33,6 +33,7 @@ const BD_PHONE = [
   /\d/,
 ];
 
+// phone number screen
 const PhoneNumberScreen = () => {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [loading, setLoading] = useState(false);

@@ -18,6 +18,7 @@ import {
 import { rememberOtpPassword, requestOtp } from "../../../services/authService";
 import { getPasswordError } from "../../../utils/passwordValidation.mjs";
 
+// register password screen
 const RegisterPasswordScreen = () => {
   const router = useRouter();
   const { phone, fullName, username, email, profilePicture } =

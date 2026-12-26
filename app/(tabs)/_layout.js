@@ -190,12 +190,14 @@ function BottomNavbar({
   );
 }
 
+// tabs navigation layout
 export default function TabsLayout() {
   const { colors } = useTheme();
   const pathname = usePathname();
   const { profile } = useEditableProfile({ watchPhoto: true });
   const hideTabBar = pathname.startsWith("/chats/");
   const [unread, setUnread] = useState({});
+  // refreshes unread badges from the server
   const loadUnread = useCallback(async (signal) => {
     try {
       const { unreadChats, unreadAnnouncements } =

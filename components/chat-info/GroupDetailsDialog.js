@@ -10,6 +10,7 @@ import {
 } from "react-native-paper";
 import { updateGroupProfile } from "../../services/chatService";
 
+// group details dialog component
 export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
   const { colors } = useTheme();
   const initialDescription = chat.GROUP_DESCRIPTION || "";

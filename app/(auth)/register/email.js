@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// email screen
 export default function EmailScreen() {
   const router = useRouter();
   const { phone, fullName } = useLocalSearchParams();

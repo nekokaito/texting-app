@@ -1,3 +1,4 @@
+// creates expiring cache
 export function createExpiringCache(limit, ttl, now = Date.now) {
   const entries = new Map();
   return {

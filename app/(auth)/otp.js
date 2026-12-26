@@ -31,6 +31,7 @@ import {
 
 const CELL_COUNT = 6;
 
+// verifies the code sent to the user’s phone
 export default function OTP() {
   const { phone, purpose, fullName, username, email, profilePicture } =
     useLocalSearchParams();

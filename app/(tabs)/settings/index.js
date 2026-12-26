@@ -26,6 +26,7 @@ import { API_URL } from "../../../constants/API";
 import { signOut } from "../../../utils/authSession";
 import { getItem } from "../../../utils/storage";
 
+// settings screen
 export default function SettingsPage() {
   const router = useRouter();
   const { colors } = useTheme();

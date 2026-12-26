@@ -17,6 +17,7 @@ import { Portal, Surface } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { placeMenu } from "../utils/menuPlacement.mjs";
 
+// anchored menu component
 export default function AnchoredMenu({
   anchor,
   visible,
@@ -51,6 +52,7 @@ export default function AnchoredMenu({
   );
 }
 
+// menu overlay component
 function MenuOverlay({
   trigger,
   coordinates,

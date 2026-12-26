@@ -14,6 +14,7 @@ import { Button, useTheme } from "react-native-paper";
 import { getDefaultWallpaperColor } from "../../constants/YellowTheme";
 import { PRESET_WALLPAPERS } from "../../services/wallpaperService";
 
+// chat wallpaper modal component
 export default function ChatWallpaperModal({
   visible,
   wallpaper,

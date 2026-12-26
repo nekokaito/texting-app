@@ -37,6 +37,7 @@ import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
 import MediaViewerModal from "../../../components/chat/MediaViewerModal";
+import MentionActions from "../../../components/chat/MentionActions";
 import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
@@ -107,6 +108,7 @@ function ChatConversation({ chatId }) {
   const [chatMenuVisible, setChatMenuVisible] = useState(false);
   const [muteStatusLoading, setMuteStatusLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
+  const [activeMention, setActiveMention] = useState(null);
 
   const cachedHeaderChat = useMemo(
     () =>
@@ -464,15 +466,22 @@ function ChatConversation({ chatId }) {
         payload?.text;
 
       if (!targetId || updatedText === undefined) return;
+      const mentionRanges = payload?.mentionRanges ?? [];
       patchCachedMessages(chatId, new Set([String(targetId)]), {
         MESSAGE_TEXT: String(updatedText),
+        MENTION_RANGES: mentionRanges,
         IS_EDITED: "Y",
       });
 
       setMessages((prev) =>
         prev.map((m) =>
           String(m.message_id) === String(targetId)
-            ? { ...m, content: String(updatedText), is_edited: true }
+            ? {
+                ...m,
+                content: String(updatedText),
+                mention_ranges: mentionRanges,
+                is_edited: true,
+              }
             : m,
         ),
       );
@@ -941,6 +950,7 @@ function ChatConversation({ chatId }) {
           onUnsentMessage={onUnsentMessage}
           onOpenMedia={handleOpenMedia}
           onOpenAnnouncement={handleOpenAnnouncement}
+          onOpenMention={setActiveMention}
         />
       );
     },
@@ -1367,6 +1377,14 @@ function ChatConversation({ chatId }) {
             theme={theme}
             text={text}
             setText={setText}
+            mentionChatId={
+              (resolvedChatInfo?.CHAT_TYPE === "GROUP" ||
+                resolvedChatInfo?.isGroup) &&
+              !editingMessage?.is_forwarded
+                ? chatId
+                : null
+            }
+            token={token}
             replyMessage={replyMessage}
             currentUserId={currentUserId}
             onClearReply={() => setReplyMessage(null)}
@@ -1444,6 +1462,15 @@ function ChatConversation({ chatId }) {
             )
           }
           onDelete={(msg, mode) => deleteMessage(msg, mode)}
+        />
+      )}
+      {activeMention && (
+        <MentionActions
+          mention={activeMention}
+          chatId={chatId}
+          token={token}
+          currentUserId={currentUserId}
+          onClose={() => setActiveMention(null)}
         />
       )}
       <Portal>

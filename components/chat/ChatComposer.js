@@ -12,7 +12,7 @@ import {
   Video,
   X,
 } from "lucide-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -26,12 +26,19 @@ import {
   useVoiceRecorder,
 } from "../../hooks/useVoiceRecorder";
 import { getMessageDisplayContent } from "../../utils/messageUtils";
+import {
+  completeMention,
+  getActiveMention,
+} from "../../utils/groupMentions.mjs";
+import MentionSuggestions from "./MentionSuggestions";
 
 export default function ChatComposer({
   styles,
   theme,
   text,
   setText,
+  mentionChatId,
+  token,
   replyMessage,
   currentUserId,
   onClearReply,
@@ -54,6 +61,11 @@ export default function ChatComposer({
   onCancelUpload,
 }) {
   const [cameraOptionsVisible, setCameraOptionsVisible] = useState(false);
+  const inputRef = useRef(null);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const [forcedSelection, setForcedSelection] = useState(null);
+  const [acceptedMention, setAcceptedMention] = useState(null);
 
   const {
     isRecording,
@@ -65,6 +77,24 @@ export default function ChatComposer({
   } = useVoiceRecorder();
 
   const busy = sending || mediaDisabled;
+  const mentionQuery =
+    mentionChatId && token && inputFocused && !isRecording && !busy
+      ? getActiveMention(text, selection)
+      : null;
+  const activeMention =
+    acceptedMention?.text === text &&
+    acceptedMention.start === mentionQuery?.start
+      ? null
+      : mentionQuery;
+  const insertMention = (value) => {
+    const completed = completeMention(text, activeMention, value);
+    const nextSelection = { start: completed.caret, end: completed.caret };
+    setAcceptedMention({ text: completed.text, start: activeMention.start });
+    setSelection(nextSelection);
+    setForcedSelection(nextSelection);
+    setText(completed.text);
+    inputRef.current?.focus();
+  };
   const AttachmentIcon = attachmentMenuVisible ? X : Plus;
   const CameraIcon = cameraOptionsVisible ? CircleX : Camera;
   const SendIcon = editingMessage ? Check : Send;
@@ -249,6 +279,18 @@ export default function ChatComposer({
         </View>
       )}
 
+      {activeMention && (
+        <MentionSuggestions
+          key={mentionChatId}
+          chatId={mentionChatId}
+          token={token}
+          query={activeMention.query}
+          currentUserId={currentUserId}
+          theme={theme}
+          onSelect={insertMention}
+        />
+      )}
+
       {isRecording ? (
         <View style={[styles.composerBar, styles.recordingContainer]}>
           <Pressable
@@ -303,8 +345,25 @@ export default function ChatComposer({
           )}
 
           <TextInput
+            ref={inputRef}
             value={text}
-            onChangeText={setText}
+            onChangeText={(value) => {
+              setAcceptedMention(null);
+              setForcedSelection(null);
+              setText(value);
+            }}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
+            selection={forcedSelection || undefined}
+            onSelectionChange={({ nativeEvent }) => {
+              setSelection(nativeEvent.selection);
+              if (
+                forcedSelection?.start === nativeEvent.selection.start &&
+                forcedSelection?.end === nativeEvent.selection.end
+              ) {
+                setForcedSelection(null);
+              }
+            }}
             placeholder={
               editingMessage
                 ? "Edit message"

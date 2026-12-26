@@ -357,10 +357,16 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         throw new Error(data.error || "Unable to edit message.");
       }
 
+      const mentionRanges = data.data?.mentionRanges ?? [];
       setMessages((prev) =>
         prev.map((m) =>
           String(m.message_id) === String(targetId)
-            ? { ...m, content: trimmedText, is_edited: true }
+            ? {
+                ...m,
+                content: trimmedText,
+                mention_ranges: mentionRanges,
+                is_edited: true,
+              }
             : m,
         ),
       );
@@ -370,6 +376,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
           MESSAGE_ID: targetId,
           CHAT_ID: Number(chatId),
           MESSAGE_TEXT: trimmedText,
+          MENTION_RANGES: mentionRanges,
           IS_EDITED: "Y",
         },
       ]);

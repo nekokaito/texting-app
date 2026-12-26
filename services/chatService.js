@@ -47,6 +47,16 @@ export async function fetchChats(token, { chatId, category } = {}) {
   return parseResponse(response);
 }
 
+export async function fetchChatMembers(chatId, token, signal) {
+  const response = await fetchWithDatabaseRetry(
+    `${API_URL}/api/chats/${encodeURIComponent(chatId)}/members`,
+    { headers: { Authorization: `Bearer ${token}` }, signal },
+  );
+  const { members } = await parseResponse(response);
+  if (!Array.isArray(members)) throw new Error("Invalid group members.");
+  return members;
+}
+
 const messageRequests = new Map();
 export const MESSAGE_PAGE_SIZE = 25;
 

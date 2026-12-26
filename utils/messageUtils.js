@@ -97,6 +97,7 @@ export function normalizeMessage(message = {}) {
     sender_avatar:
       message.SENDER_PROFILE_PICTURE ?? message.sender_avatar ?? null,
     content: message.MESSAGE_TEXT ?? message.content ?? "",
+    mention_ranges: message.MENTION_RANGES ?? message.mention_ranges ?? [],
     message_type: message.MESSAGE_TYPE ?? message.message_type ?? "TEXT",
     created_at: message.SENT_AT ?? message.created_at ?? null,
     message_status:

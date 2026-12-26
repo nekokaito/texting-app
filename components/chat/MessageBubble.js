@@ -29,6 +29,7 @@ import {
 } from "../../services/chatCacheService";
 import { getChatMediaPreviewUrls } from "../../utils/chatMediaPreview.mjs";
 import { parseAnnouncementMessage } from "../../utils/announcementMessage.mjs";
+import { splitMentionText } from "../../utils/groupMentions.mjs";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
 import {
   formatMessageTime,
@@ -440,6 +441,7 @@ function MessageBubble({
   onLongPress,
   onOpenMedia,
   onOpenAnnouncement,
+  onOpenMention,
   onUnsentMessage,
 }) {
   const isMine =
@@ -1149,11 +1151,56 @@ function MessageBubble({
                   isMine ? styles.myMessageText : styles.otherMessageText,
                 ]}
               >
-                <LinkedText
-                  content={message.content}
-                  linkStyle={bubbleLinkStyle}
-                  onLongPress={triggerLongPress}
-                />
+                {splitMentionText(
+                  String(message.content),
+                  message.mention_ranges,
+                ).map(({ text, mention, target }, index) =>
+                  mention ? (
+                    <Text
+                      key={index}
+                      style={bubbleLinkStyle}
+                      accessibilityRole={onOpenMention ? "button" : undefined}
+                      onLongPress={triggerLongPress}
+                      onPress={
+                        onOpenMention
+                          ? (event) => {
+                              event.stopPropagation();
+                              const { pageX, pageY } = event.nativeEvent;
+                              if (
+                                Number.isFinite(pageX) &&
+                                Number.isFinite(pageY) &&
+                                (pageX || pageY)
+                              ) {
+                                onOpenMention({
+                                  text,
+                                  target,
+                                  anchor: { x: pageX, y: pageY },
+                                });
+                              } else {
+                                actionAnchor.current?.measureInWindow(
+                                  (x, y, width, height) =>
+                                    onOpenMention({
+                                      text,
+                                      target,
+                                      anchor: { x, y, width, height },
+                                    }),
+                                );
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      {text}
+                    </Text>
+                  ) : (
+                    <LinkedText
+                      key={index}
+                      content={text}
+                      linkStyle={bubbleLinkStyle}
+                      onLongPress={triggerLongPress}
+                    />
+                  ),
+                )}
               </Text>
 
               {renderMetaFooter()}

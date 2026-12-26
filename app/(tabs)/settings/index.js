@@ -30,6 +30,8 @@ export default function SettingsPage() {
   const router = useRouter();
   const { colors } = useTheme();
 
+  const [logoutError, setLogoutError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -111,26 +113,29 @@ export default function SettingsPage() {
 
   // ends the session and returns to sign-in
   const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError("");
     try {
       await signOut();
       disconnectSocket();
       setLogoutVisible(false);
     } catch (error) {
-      console.error("Logout Error:", error);
+      setLogoutError(error.message);
+    } finally {
+      setLoggingOut(false);
     }
   };
 
   const devices = [
     {
-      name: "Broadcast Lists",
-      icon: "bullhorn-outline",
-    },
-    {
       name: "Starred Messages",
+      route: "/settings/starred",
       icon: "star-outline",
     },
     {
       name: "Linked Devices",
+      route: "/settings/linked-devices",
       icon: "devices",
     },
   ];
@@ -138,6 +143,7 @@ export default function SettingsPage() {
   const items = [
     {
       name: "Account",
+      route: "/settings/account",
       icon: "account-key-outline",
     },
     {
@@ -146,26 +152,27 @@ export default function SettingsPage() {
       route: "/settings/privacy",
     },
     {
-      name: "Chats",
-      icon: "whatsapp",
-    },
-    {
       name: "Notifications",
+      route: "/settings/notifications",
       icon: "bell-outline",
     },
     {
       name: "Storage and Data",
+      route: "/settings/storage-data",
       icon: "database-outline",
     },
+    { name: "Theme", icon: "color-palette-outline", route: "/settings/theme" },
   ];
 
   const support = [
     {
       name: "Help",
+      route: "/settings/help",
       icon: "help-circle-outline",
     },
     {
       name: "Tell a Friend",
+      route: "/settings/tell-a-friend",
       icon: "heart-outline",
     },
   ];
@@ -356,7 +363,10 @@ export default function SettingsPage() {
           {/* Logout */}
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => setLogoutVisible(true)}
+            onPress={() => {
+              setLogoutError("");
+              setLogoutVisible(true);
+            }}
           >
             <Text
               style={[
@@ -376,7 +386,7 @@ export default function SettingsPage() {
       <Portal>
         <Dialog
           visible={logoutVisible}
-          onDismiss={() => setLogoutVisible(false)}
+          onDismiss={loggingOut ? undefined : () => setLogoutVisible(false)}
         >
           <Dialog.Title>Log out?</Dialog.Title>
 
@@ -384,12 +394,28 @@ export default function SettingsPage() {
             <Text variant="bodyMedium">
               Are you sure you want to log out of your account?
             </Text>
+            {logoutError ? (
+              <Text accessibilityRole="alert" style={{ color: colors.error }}>
+                {logoutError}
+              </Text>
+            ) : null}
           </Dialog.Content>
 
           <Dialog.Actions>
-            <Button onPress={() => setLogoutVisible(false)}>Cancel</Button>
+            <Button
+              disabled={loggingOut}
+              onPress={() => setLogoutVisible(false)}
+            >
+              Cancel
+            </Button>
 
-            <Button onPress={handleLogout}>Log Out</Button>
+            <Button
+              loading={loggingOut}
+              disabled={loggingOut}
+              onPress={handleLogout}
+            >
+              Log Out
+            </Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>

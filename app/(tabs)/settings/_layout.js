@@ -33,6 +33,20 @@ export default function SettingsLayout() {
       <Stack.Screen name="profile" options={{ title: "Edit profile" }} />
       <Stack.Screen name="change-phone" options={{ title: "Phone number" }} />
       <Stack.Screen name="privacy" options={{ title: "Privacy" }} />
+      <Stack.Screen
+        name="linked-devices"
+        options={{ title: "Linked Devices" }}
+      />
+      <Stack.Screen name="account" options={{ title: "Account" }} />
+      <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+      <Stack.Screen
+        name="storage-data"
+        options={{ title: "Storage and Data" }}
+      />
+      <Stack.Screen name="help" options={{ title: "Help" }} />
+      <Stack.Screen name="tell-a-friend" options={{ title: "Tell a Friend" }} />
+      <Stack.Screen name="theme" options={{ title: "Theme" }} />
+      <Stack.Screen name="starred" options={{ title: "Starred Messages" }} />
     </Stack>
   );
 }

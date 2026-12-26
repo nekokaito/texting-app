@@ -2,6 +2,7 @@ import { createContext } from "react";
 import { Platform } from "react-native";
 
 import * as storage from "./storage";
+import { requestLinkedDevices } from "../services/linkedDevices";
 
 export const SignedInContext = createContext(false);
 
@@ -82,7 +83,16 @@ export async function saveSession(session) {
   for (const callback of sessionListeners) callback(true);
 }
 
-export async function signOut() {
+export async function signOut({ revoke = true } = {}) {
+  const raw = revoke ? await storage.getItem(SESSION_KEY) : null;
+  const session = raw ? JSON.parse(raw) : null;
+  if (session?.token && !isJwtTokenExpired(session.token)) {
+    try {
+      await requestLinkedDevices("", "DELETE", session.token);
+    } catch (error) {
+      if (error.status !== 401) throw error;
+    }
+  }
   await storage.removeItem(SESSION_KEY);
   for (const callback of sessionListeners) callback(false);
   for (const callback of listeners) callback();

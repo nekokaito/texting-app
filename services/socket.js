@@ -1,6 +1,6 @@
 import { io } from "socket.io-client";
 import { API_URL } from "../constants/API";
-import { onSessionExpired } from "../utils/authSession";
+import { handleSessionExpired, onSessionExpired } from "../utils/authSession";
 import { getItem } from "../utils/storage";
 
 let socket = null;
@@ -66,6 +66,10 @@ async function openSocket(generation) {
 
   socket.on("connect_error", (error) => {
     console.log("[Socket] Connection error:", error.message);
+  });
+
+  socket.on("device-session-ended", () => {
+    void handleSessionExpired();
   });
 
   socket.on("disconnect", (reason) => {

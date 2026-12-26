@@ -27,6 +27,12 @@ import {
   SignedInContext,
 } from "../utils/authSession";
 import { getItem } from "../utils/storage";
+import { isDarkTheme, settingDefaults } from "../utils/appSettings.mjs";
+import {
+  loadAppSettings,
+  SettingsContext,
+  updateAppSettings,
+} from "../utils/appSettingsContext";
 
 const lightTheme = {
   ...MD3LightTheme,
@@ -51,7 +57,24 @@ function AppNavigation() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(null);
 
-  const isDark = colorScheme === "dark";
+  const [settings, setSettings] = useState(null);
+  useEffect(() => {
+    loadAppSettings()
+      .then(setSettings)
+      .catch((error) => {
+        console.warn("Could not load settings:", error.message);
+        setSettings(settingDefaults);
+      });
+  }, []);
+  const settingsContext = useMemo(
+    () => ({
+      settings: settings ?? settingDefaults,
+      update: (key, value) => updateAppSettings(key, value, setSettings),
+    }),
+    [settings],
+  );
+
+  const isDark = isDarkTheme(settingsContext.settings.theme, colorScheme);
   const theme = isDark ? darkTheme : lightTheme;
 
   const navigationTheme = useMemo(() => {
@@ -137,43 +160,50 @@ function AppNavigation() {
   }, [signedIn]);
 
   return (
-    <PaperProvider theme={theme} settings={paperIconSettings}>
-      <ThemeProvider value={navigationTheme}>
-        <StatusBar
-          style={isDark ? "light" : "dark"}
-          backgroundColor={theme.colors.background}
-          translucent={false}
-        />
+    <SettingsContext.Provider value={settingsContext}>
+      <PaperProvider theme={theme} settings={paperIconSettings}>
+        <ThemeProvider value={navigationTheme}>
+          <StatusBar
+            style={isDark ? "light" : "dark"}
+            backgroundColor={theme.colors.background}
+            translucent={false}
+          />
 
-        {signedIn && <InAppNotificationBanner />}
-        <DatabaseIssueDialog />
+          {signedIn && settingsContext.settings.inAppNotifications && (
+            <InAppNotificationBanner />
+          )}
+          <DatabaseIssueDialog />
 
-        {signedIn === null ? (
-          <ActivityIndicator size="large" style={{ flex: 1 }} />
-        ) : (
-          <SignedInContext.Provider value={signedIn}>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: {
-                  backgroundColor: theme.colors.background,
-                },
-              }}
-            >
-              {/* removing a protected group also removes its entries from back history */}
-              <Stack.Screen name="index" />
-              <Stack.Protected guard={signedIn === false} redirectTo="/chats">
-                <Stack.Screen name="(welcome)/welcome" />
-                <Stack.Screen name="(auth)" />
-              </Stack.Protected>
-              <Stack.Protected guard={signedIn === true} redirectTo="/welcome">
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="(group)/create" />
-              </Stack.Protected>
-            </Stack>
-          </SignedInContext.Provider>
-        )}
-      </ThemeProvider>
-    </PaperProvider>
+          {signedIn === null || !settings ? (
+            <ActivityIndicator size="large" style={{ flex: 1 }} />
+          ) : (
+            <SignedInContext.Provider value={signedIn}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: {
+                    backgroundColor: theme.colors.background,
+                  },
+                }}
+              >
+                {/* removing a protected group also removes its entries from back history */}
+                <Stack.Screen name="index" />
+                <Stack.Protected guard={signedIn === false} redirectTo="/chats">
+                  <Stack.Screen name="(welcome)/welcome" />
+                  <Stack.Screen name="(auth)" />
+                </Stack.Protected>
+                <Stack.Protected
+                  guard={signedIn === true}
+                  redirectTo="/welcome"
+                >
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="(group)/create" />
+                </Stack.Protected>
+              </Stack>
+            </SignedInContext.Provider>
+          )}
+        </ThemeProvider>
+      </PaperProvider>
+    </SettingsContext.Provider>
   );
 }

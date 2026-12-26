@@ -1,3 +1,4 @@
+import { getAppSettings } from "../../../utils/appSettingsContext";
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
@@ -189,9 +190,13 @@ export default function ChatIndex() {
           setChats(incoming);
           if (!query.trim() && category.value === "all") {
             setCachedChats(incoming);
-            if (warmedToken.current !== session.token) {
+            if (
+              getAppSettings().preloadChats &&
+              warmedToken.current !== session.token
+            ) {
               clearTimeout(warmupTimer.current);
               warmupTimer.current = setTimeout(() => {
+                if (!getAppSettings().preloadChats) return;
                 warmedToken.current = session.token;
                 void warmRecentChats(incoming, session.token);
               }, 500);

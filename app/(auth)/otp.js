@@ -1,3 +1,4 @@
+import * as Device from "expo-device";
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 
 import { useRef, useState } from "react";
@@ -73,6 +74,9 @@ export default function OTP() {
     setLoading(true);
 
     try {
+      const deviceName = [Device.modelName, Device.osName, Device.osVersion]
+        .filter(Boolean)
+        .join(" ");
       let response;
 
       if (otpPurpose === "REGISTRATION") {
@@ -89,6 +93,7 @@ export default function OTP() {
             profilePicture: profilePicture || null,
             password,
             otp: enteredCode,
+            deviceName,
           }),
         });
       } else {
@@ -99,6 +104,7 @@ export default function OTP() {
           },
           body: JSON.stringify({
             identifier: cleanPhoneNumber,
+            deviceName,
             password,
             otp: enteredCode,
           }),

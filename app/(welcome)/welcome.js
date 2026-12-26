@@ -1,13 +1,13 @@
 import { useRouter } from "expo-router";
+import { useTheme } from "react-native-paper";
 
 import {
   Image,
   Linking,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
-  useColorScheme,
 } from "react-native";
 
 const welcomeImage = require("../../assets/images/icon.png");
@@ -15,8 +15,7 @@ const welcomeImage = require("../../assets/images/icon.png");
 export default function WelcomeScreen() {
   const router = useRouter();
 
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === "dark";
+  const { dark: isDark } = useTheme();
 
   const colors = {
     background: isDark ? "#000000" : "#FFFFFF",
@@ -40,13 +39,9 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.background,
-        },
-      ]}
+    <ScrollView
+      contentContainerStyle={styles.container}
+      style={{ backgroundColor: colors.background }}
     >
       <Image source={welcomeImage} style={styles.welcome} />
 
@@ -117,13 +112,13 @@ export default function WelcomeScreen() {
           Agree & Continue
         </Text>
       </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 20,

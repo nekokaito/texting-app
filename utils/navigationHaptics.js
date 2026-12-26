@@ -1,5 +1,6 @@
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
+import { getAppSettings } from "./appSettingsContext";
 
 function playHaptic(trigger) {
   if (Platform.OS === "web") return;
@@ -19,6 +20,7 @@ export function playNavigationHaptic(kind) {
 }
 
 export function playIncomingMessageHaptic() {
+  if (!getAppSettings().chatHaptics) return;
   playHaptic(() =>
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
   );

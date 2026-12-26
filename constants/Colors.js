@@ -1,3 +1,4 @@
+// shared color palette
 const Colors = {
   primary: "#1063FD",
   muted: "#3A5A92",

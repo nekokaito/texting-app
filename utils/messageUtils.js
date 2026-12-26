@@ -1,3 +1,5 @@
+import { splitForwardedAnnouncement } from "./announcementMessage.mjs";
+
 const mediaPreviewLabels = new Map([
   ["IMAGE", "Photo"],
   ["VIDEO", "Video"],
@@ -5,6 +7,15 @@ const mediaPreviewLabels = new Map([
   ["DOCUMENT", "Attachment"],
 ]);
 
+// gets message display content
+export function getMessageDisplayContent(message) {
+  const content = message?.content ?? "";
+  return message?.is_forwarded
+    ? splitForwardedAnnouncement(content).content
+    : content;
+}
+
+// selects group pins
 export function selectGroupPins(items) {
   // reserve space for the latest item of each kind
   const latest = new Map();
@@ -19,6 +30,7 @@ export function selectGroupPins(items) {
   return [...latest.values()].sort((a, b) => b.createdAt - a.createdAt);
 }
 
+// gets chat preview type
 export function getChatPreviewType(chat) {
   const type =
     chat.LAST_MESSAGE_TYPE ??
@@ -27,13 +39,15 @@ export function getChatPreviewType(chat) {
   return typeof type === "string" ? type.trim().toUpperCase() : "";
 }
 
+// formats chat preview
 export function formatChatPreview(chat, currentUserId) {
   const latest = chat.last_message;
   const text = [chat.lastMessage, chat.LAST_MESSAGE_TEXT, latest?.content].find(
     (value) => typeof value === "string" && value.trim(),
   );
 
-  const label = mediaPreviewLabels.get(getChatPreviewType(chat));
+  const type = getChatPreviewType(chat);
+  const label = mediaPreviewLabels.get(type);
   const senderId =
     chat.LAST_MESSAGE_SENDER_ID ??
     chat.lastMessageSenderId ??
@@ -47,7 +61,14 @@ export function formatChatPreview(chat, currentUserId) {
     senderId != null;
   if (!hasMessage) return "No messages yet";
 
-  const body = text || label || "Message";
+  // announcement previews show the title even when a socket preview cuts off the attribution
+  const isAnnouncement =
+    type === "ANNOUNCEMENT" ||
+    /^(?:📢\s*NOTICE|📝\s*ASSIGNMENT):/i.test(text?.trimStart() ?? "");
+  const body =
+    (isAnnouncement ? text?.trimStart().split(/\r?\n/, 1)[0] : text) ||
+    label ||
+    "Message";
   const preview = body.length > 40 ? `${body.substring(0, 40)}...` : body;
   const isMine =
     currentUserId != null &&
@@ -66,6 +87,8 @@ export function normalizeMessage(message = {}) {
 
   return {
     message_id: message.MESSAGE_ID ?? message.message_id ?? null,
+    client_message_id:
+      message.CLIENT_MESSAGE_ID ?? message.client_message_id ?? null,
     chat_id: message.CHAT_ID ?? message.chat_id ?? null,
     sender_id: message.SENDER_ID ?? message.sender_id ?? null,
     sender_name:
@@ -75,7 +98,10 @@ export function normalizeMessage(message = {}) {
       message.USERNAME ??
       message.sender_name ??
       "User",
+    sender_avatar:
+      message.SENDER_PROFILE_PICTURE ?? message.sender_avatar ?? null,
     content: message.MESSAGE_TEXT ?? message.content ?? "",
+    mention_ranges: message.MENTION_RANGES ?? message.mention_ranges ?? [],
     message_type: message.MESSAGE_TYPE ?? message.message_type ?? "TEXT",
     created_at: message.SENT_AT ?? message.created_at ?? null,
     message_status:
@@ -84,7 +110,8 @@ export function normalizeMessage(message = {}) {
     is_forwarded:
       message.IS_FORWARDED === "Y" ||
       message.IS_FORWARDED === true ||
-      message.is_forwarded === true,
+      message.is_forwarded === true ||
+      message.is_forwarded === "Y",
     is_edited:
       message.IS_EDITED === "Y" ||
       message.IS_EDITED === true ||
@@ -101,6 +128,7 @@ export function normalizeMessage(message = {}) {
   };
 }
 
+// formats message time
 export function formatMessageTime(date) {
   if (!date) return "";
 
@@ -114,23 +142,7 @@ export function formatMessageTime(date) {
   });
 }
 
-// keep live read receipts when an older response completes
-export function mergeRecentMessages(previous, fresh) {
-  const messages = new Map(
-    previous.map((message) => [message.message_id, message]),
-  );
-  for (const message of fresh) {
-    const existing = messages.get(message.message_id);
-    messages.set(
-      message.message_id,
-      existing?.message_status === "SEEN" && message.message_status !== "SEEN"
-        ? { ...message, message_status: "SEEN" }
-        : message,
-    );
-  }
-  return [...messages.values()].sort((a, b) => a.message_id - b.message_id);
-}
-
+// formats chat list time
 export function formatChatListTime(value, now = Date.now()) {
   if (!value) return "";
   const date = new Date(value);

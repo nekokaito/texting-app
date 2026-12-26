@@ -1,76 +1,63 @@
-import { Alert } from "react-native";
+import { useEffect, useRef, useState } from "react";
 import {
   capturePhotoFromCamera,
   pickDocumentFromDevice,
   pickMediaFromGallery,
   recordVideoFromCamera,
+  releaseAttachment,
 } from "../services/attachmentService";
+import { inspectAttachment, mediaUploadGate } from "../services/mediaService";
 
-// passes camera and picker results into the chat attachment flow
-export function useChatAttachments({ onAttachmentSelected, onCloseMenu }) {
-  const capturePhoto = async () => {
+// handles picking and sending chat attachments
+export function useChatAttachments({
+  attachment,
+  onAttachmentSelected,
+  onCloseMenu,
+  onError,
+}) {
+  const picking = useRef(false);
+  const mounted = useRef(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => () => releaseAttachment(attachment), [attachment]);
+
+  // lock before opening the picker so repeated taps cannot launch it twice
+  const select = async (pick) => {
+    if (picking.current || mediaUploadGate.isActive()) return;
+    picking.current = true;
+    setPickerOpen(true);
     onCloseMenu?.();
-
+    onError("");
+    let selected;
     try {
-      const attachment = await capturePhotoFromCamera();
-      if (attachment) {
-        onAttachmentSelected(attachment);
-      }
-    } catch (err) {
-      console.error("Camera photo error:", err);
-      Alert.alert("Unable to take photo", err.message || "Please try again.");
-    }
-  };
-
-  const recordVideo = async () => {
-    onCloseMenu?.();
-
-    try {
-      const attachment = await recordVideoFromCamera();
-      if (attachment) {
-        onAttachmentSelected(attachment);
-      }
-    } catch (err) {
-      console.error("Camera video error:", err);
-      Alert.alert("Unable to record video", err.message || "Please try again.");
-    }
-  };
-
-  const pickMedia = async () => {
-    onCloseMenu?.();
-
-    try {
-      const attachment = await pickMediaFromGallery();
-      if (attachment) {
-        onAttachmentSelected(attachment);
-      }
-    } catch (err) {
-      console.error("Media picker error:", err);
-      Alert.alert("Unable to open gallery", err.message || "Please try again.");
-    }
-  };
-
-  const pickDocument = async () => {
-    onCloseMenu?.();
-
-    try {
-      const attachment = await pickDocumentFromDevice();
-      if (attachment) {
-        onAttachmentSelected(attachment);
-      }
-    } catch (err) {
-      console.error("Document picker error:", err);
-      Alert.alert(
-        "Unable to open documents",
-        err.message || "Please try again.",
-      );
+      selected = await pick();
+      if (!selected) return;
+      const { kind, mimeType } = await inspectAttachment(selected);
+      if (!mounted.current || mediaUploadGate.isActive()) return;
+      onAttachmentSelected({ ...selected, kind, mimeType });
+      selected = null;
+    } catch (error) {
+      if (mounted.current)
+        onError(error.message || "Unable to add attachment. Please try again.");
+    } finally {
+      releaseAttachment(selected);
+      picking.current = false;
+      if (mounted.current) setPickerOpen(false);
     }
   };
 
   return {
-    capturePhoto,
-    recordVideo,
-    pickMedia,
-    pickDocument,
+    pickerOpen,
+    capturePhoto: () => select(capturePhotoFromCamera),
+    recordVideo: () => select(recordVideoFromCamera),
+    pickMedia: () => select(pickMediaFromGallery),
+    pickDocument: () => select(pickDocumentFromDevice),
   };
 }

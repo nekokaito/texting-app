@@ -1,3 +1,4 @@
+import { useMediaUploadBusy } from "../../services/mediaService";
 import AppIcon from "../AppIcon";
 import {
   Dimensions,
@@ -13,6 +14,7 @@ import { Button, useTheme } from "react-native-paper";
 import { getDefaultWallpaperColor } from "../../constants/YellowTheme";
 import { PRESET_WALLPAPERS } from "../../services/wallpaperService";
 
+// chat wallpaper modal component
 export default function ChatWallpaperModal({
   visible,
   wallpaper,
@@ -23,6 +25,7 @@ export default function ChatWallpaperModal({
   onReset,
 }) {
   const { colors, dark } = useTheme();
+  const mediaBusy = useMediaUploadBusy();
   const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
 
   if (!visible) return null;
@@ -101,7 +104,7 @@ export default function ChatWallpaperModal({
             mode="contained"
             icon="image-outline"
             loading={savingWallpaper}
-            disabled={savingWallpaper}
+            disabled={savingWallpaper || mediaBusy}
             onPress={onPickPhoto}
             style={{ marginBottom: 14 }}
           >

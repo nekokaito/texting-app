@@ -1,3 +1,5 @@
+import AnchoredMenu from "./AnchoredMenu";
+import GroupAvatarBadge from "./chat/GroupAvatarBadge";
 import { useRouter } from "expo-router";
 import { playNavigationHaptic } from "../utils/navigationHaptics";
 import {
@@ -12,7 +14,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react-native";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Menu, Portal, Snackbar, useTheme } from "react-native-paper";
 import {
@@ -36,7 +38,8 @@ const mediaIcons = new Map([
   ["AUDIO", (props) => <Mic {...props} />],
 ]);
 
-export default function ChatRow({ chat, currentUserId, online }) {
+// chat row component
+function ChatRow({ chat, currentUserId, online }) {
   const { colors } = useTheme();
   const router = useRouter();
   const [menuVisible, setMenuVisible] = useState(false);
@@ -61,6 +64,7 @@ export default function ChatRow({ chat, currentUserId, online }) {
     (chat.CHAT_TYPE === "GROUP" || chat.isGroup ? "Group Chat" : "Unknown");
 
   const profileImage =
+    chat.GROUP_PROFILE_PICTURE ??
     chat.OTHER_PROFILE_PICTURE ??
     chat.otherUser?.profilePicture ??
     chat.profile_image ??
@@ -80,8 +84,9 @@ export default function ChatRow({ chat, currentUserId, online }) {
     currentUserId != null && String(senderId) === String(currentUserId);
   const seen = Number(chat.LAST_MESSAGE_SEEN) === 1;
   const Tick = seen ? CheckCheck : Check;
+  const isGroup = chat.isGroup || chat.CHAT_TYPE === "GROUP";
   const isOnline =
-    !(chat.isGroup || chat.CHAT_TYPE === "GROUP") &&
+    !isGroup &&
     (online ?? chat.otherUser?.isOnline ?? chat.OTHER_IS_ONLINE === "Y");
 
   // Do not render a row without a valid chat ID.
@@ -93,10 +98,9 @@ export default function ChatRow({ chat, currentUserId, online }) {
 
   return (
     <>
-      <Menu
+      <AnchoredMenu
         visible={menuVisible}
         onDismiss={() => setMenuVisible(false)}
-        anchorPosition="bottom"
         contentStyle={[styles.menu, { borderColor: colors.outlineVariant }]}
         anchor={
           <Pressable
@@ -154,6 +158,7 @@ export default function ChatRow({ chat, currentUserId, online }) {
                   </Text>
                 </View>
               )}
+              {isGroup && <GroupAvatarBadge />}
               {isOnline && (
                 <View
                   accessible
@@ -242,7 +247,7 @@ export default function ChatRow({ chat, currentUserId, online }) {
             }}
           />
         ))}
-      </Menu>
+      </AnchoredMenu>
       {demoAction && (
         <Portal>
           <Snackbar
@@ -316,3 +321,5 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
 });
+
+export default memo(ChatRow);

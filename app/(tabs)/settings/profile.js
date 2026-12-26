@@ -22,6 +22,7 @@ import {
   useEditableProfile,
 } from "../../../utils/profileSettings";
 
+// edit profile screen
 export default function EditProfile() {
   const router = useRouter();
   const pathname = usePathname();
@@ -61,6 +62,7 @@ export default function EditProfile() {
   const usernameLocked = Boolean(nextChange);
   const picture = photo?.uri || profile.profilePicture;
 
+  // picks photo
   async function pickPhoto() {
     try {
       const asset = await pickProfilePicture();

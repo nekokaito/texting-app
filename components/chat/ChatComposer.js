@@ -1,3 +1,4 @@
+import { releaseAttachment } from "../../services/attachmentService";
 import {
   Camera,
   Check,
@@ -11,7 +12,7 @@ import {
   Video,
   X,
 } from "lucide-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -24,12 +25,21 @@ import {
   formatAudioDuration,
   useVoiceRecorder,
 } from "../../hooks/useVoiceRecorder";
+import { getMessageDisplayContent } from "../../utils/messageUtils";
+import {
+  completeMention,
+  getActiveMention,
+} from "../../utils/groupMentions.mjs";
+import MentionSuggestions from "./MentionSuggestions";
 
+// chat composer component
 export default function ChatComposer({
   styles,
   theme,
   text,
   setText,
+  mentionChatId,
+  token,
   replyMessage,
   currentUserId,
   onClearReply,
@@ -45,8 +55,18 @@ export default function ChatComposer({
   onSendVoiceMessage,
   sending,
   uploading,
+  mediaDisabled,
+  mediaError,
+  onClearMediaError,
+  canCancelUpload,
+  onCancelUpload,
 }) {
   const [cameraOptionsVisible, setCameraOptionsVisible] = useState(false);
+  const inputRef = useRef(null);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const [forcedSelection, setForcedSelection] = useState(null);
+  const [acceptedMention, setAcceptedMention] = useState(null);
 
   const {
     isRecording,
@@ -57,7 +77,25 @@ export default function ChatComposer({
     stopAndGetRecording,
   } = useVoiceRecorder();
 
-  const busy = sending || uploading;
+  const busy = sending || mediaDisabled;
+  const mentionQuery =
+    mentionChatId && token && inputFocused && !isRecording && !busy
+      ? getActiveMention(text, selection)
+      : null;
+  const activeMention =
+    acceptedMention?.text === text &&
+    acceptedMention.start === mentionQuery?.start
+      ? null
+      : mentionQuery;
+  const insertMention = (value) => {
+    const completed = completeMention(text, activeMention, value);
+    const nextSelection = { start: completed.caret, end: completed.caret };
+    setAcceptedMention({ text: completed.text, start: activeMention.start });
+    setSelection(nextSelection);
+    setForcedSelection(nextSelection);
+    setText(completed.text);
+    inputRef.current?.focus();
+  };
   const AttachmentIcon = attachmentMenuVisible ? X : Plus;
   const CameraIcon = cameraOptionsVisible ? CircleX : Camera;
   const SendIcon = editingMessage ? Check : Send;
@@ -69,7 +107,11 @@ export default function ChatComposer({
     if (busy) return;
     const audioAttachment = await stopAndGetRecording();
     if (audioAttachment) {
-      await onSendVoiceMessage?.(audioAttachment);
+      try {
+        await onSendVoiceMessage?.(audioAttachment);
+      } finally {
+        releaseAttachment(audioAttachment);
+      }
     }
   };
 
@@ -110,7 +152,7 @@ export default function ChatComposer({
             </Text>
 
             <Text numberOfLines={1} style={styles.replyText}>
-              {replyMessage.content ||
+              {getMessageDisplayContent(replyMessage) ||
                 (replyMessage.message_type === "IMAGE"
                   ? "Photo"
                   : replyMessage.message_type === "VIDEO"
@@ -154,6 +196,7 @@ export default function ChatComposer({
           </View>
 
           <Pressable
+            accessibilityLabel="Remove attachment"
             onPress={onRemoveAttachment}
             style={styles.removeAttachmentButton}
             disabled={uploading}
@@ -163,7 +206,51 @@ export default function ChatComposer({
         </View>
       )}
 
-      {cameraOptionsVisible && !isRecording && (
+      {!!mediaError && (
+        <View style={styles.attachmentPreview}>
+          <Text
+            accessibilityRole="alert"
+            style={[
+              styles.attachmentPreviewInfo,
+              { color: theme.colors.error },
+            ]}
+          >
+            {mediaError}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss attachment error"
+            onPress={onClearMediaError}
+            hitSlop={8}
+          >
+            <CircleX size={20} color={theme.colors.onSurfaceVariant} />
+          </Pressable>
+        </View>
+      )}
+
+      {uploading && (
+        <View style={styles.attachmentPreview}>
+          <ActivityIndicator size="small" color={theme.colors.primary} />
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.attachmentPreviewInfo, styles.attachmentPreviewName]}
+          >
+            {canCancelUpload ? "Uploading attachment…" : "Sending attachment…"}
+          </Text>
+          {canCancelUpload && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel upload"
+              onPress={onCancelUpload}
+              hitSlop={8}
+            >
+              <CircleX size={24} color={theme.colors.onSurfaceVariant} />
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {cameraOptionsVisible && !isRecording && !mediaDisabled && (
         <View style={styles.cameraQuickMenu}>
           <Pressable
             style={styles.attachmentOption}
@@ -191,6 +278,18 @@ export default function ChatComposer({
             <Text style={styles.attachmentOptionText}>Video</Text>
           </Pressable>
         </View>
+      )}
+
+      {activeMention && (
+        <MentionSuggestions
+          key={mentionChatId}
+          chatId={mentionChatId}
+          token={token}
+          query={activeMention.query}
+          currentUserId={currentUserId}
+          theme={theme}
+          onSelect={insertMention}
+        />
       )}
 
       {isRecording ? (
@@ -232,9 +331,11 @@ export default function ChatComposer({
           {!editingMessage && (
             <Pressable
               style={styles.inputIcon}
+              accessibilityRole="button"
               accessibilityLabel={
                 attachmentMenuVisible ? "Close attachments" : "Add attachment"
               }
+              disabled={mediaDisabled}
               onPress={() => {
                 setCameraOptionsVisible(false);
                 onToggleAttachmentMenu();
@@ -245,12 +346,29 @@ export default function ChatComposer({
           )}
 
           <TextInput
+            ref={inputRef}
             value={text}
-            onChangeText={setText}
+            onChangeText={(value) => {
+              setAcceptedMention(null);
+              setForcedSelection(null);
+              setText(value);
+            }}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
+            selection={forcedSelection || undefined}
+            onSelectionChange={({ nativeEvent }) => {
+              setSelection(nativeEvent.selection);
+              if (
+                forcedSelection?.start === nativeEvent.selection.start &&
+                forcedSelection?.end === nativeEvent.selection.end
+              ) {
+                setForcedSelection(null);
+              }
+            }}
             placeholder={
               editingMessage
                 ? "Edit message"
-                : selectedAttachment
+                : selectedAttachment && !uploading
                   ? "Add a caption..."
                   : "Message"
             }
@@ -262,10 +380,11 @@ export default function ChatComposer({
 
           {!editingMessage &&
           text.trim().length === 0 &&
-          !selectedAttachment ? (
+          (!selectedAttachment || uploading) ? (
             <>
               <Pressable
                 style={styles.inputIcon}
+                accessibilityRole="button"
                 accessibilityLabel={
                   cameraOptionsVisible
                     ? "Close camera options"
@@ -282,6 +401,7 @@ export default function ChatComposer({
 
               <Pressable
                 style={styles.inputIcon}
+                accessibilityRole="button"
                 accessibilityLabel="Record voice message"
                 disabled={busy || isPreparing}
                 onPress={() => {
@@ -290,24 +410,25 @@ export default function ChatComposer({
                   startRecording();
                 }}
               >
-                {uploading ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={theme.colors.primary}
-                  />
-                ) : (
-                  <Mic size={22} color={theme.colors.primary} />
-                )}
+                <Mic size={22} color={theme.colors.primary} />
               </Pressable>
             </>
           ) : (
             <Pressable
+              accessibilityRole="button"
               accessibilityLabel={editingMessage ? "Save edit" : "Send message"}
               style={[styles.sendButton, sending && styles.sendButtonDisabled]}
               onPress={onSend}
-              disabled={busy || (editingMessage && text.trim().length === 0)}
+              disabled={
+                sending ||
+                (selectedAttachment &&
+                  !uploading &&
+                  !editingMessage &&
+                  mediaDisabled) ||
+                (editingMessage && text.trim().length === 0)
+              }
             >
-              {busy ? (
+              {sending ? (
                 <ActivityIndicator
                   size="small"
                   color={theme.colors.onPrimary}

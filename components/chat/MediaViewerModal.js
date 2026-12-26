@@ -4,6 +4,7 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
 import {
+  AppState,
   Image,
   Modal,
   Platform,
@@ -49,6 +50,9 @@ function ModalVideoPlayer({
   });
 
   useEffect(() => {
+    const appStateSub = AppState.addEventListener("change", (state) => {
+      if (state !== "active" && player.playing) player.pause();
+    });
     const endSub = player.addListener("playToEnd", () => {
       didFinishRef.current = true;
       savedPositionRef.current = 0;
@@ -67,6 +71,7 @@ function ModalVideoPlayer({
       try {
         player.pause();
       } catch (e) {}
+      appStateSub.remove();
       endSub.remove();
       playingSub.remove();
     };
@@ -130,6 +135,7 @@ export default function MediaViewerModal({
     }
   }, [mediaType, mediaUrl]);
 
+  // opens the current attachment outside the app
   const handleOpenExternal = async () => {
     try {
       if (Platform.OS === "web") {

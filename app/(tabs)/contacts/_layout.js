@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { useTheme } from "react-native-paper";
+// contacts navigation layout
 export default function ContactsLayout() {
   const theme = useTheme();
   return (

@@ -1,12 +1,18 @@
+import { createContext } from "react";
 import { Platform } from "react-native";
 
 import * as storage from "./storage";
+import { requestLinkedDevices } from "../services/linkedDevices";
+
+export const SignedInContext = createContext(false);
 
 const SESSION_KEY = "user_session";
 const LOGIN_ROUTE = "/welcome";
 const listeners = new Set();
+const sessionListeners = new Set();
 let isRedirecting = false;
 
+// decodes base64 url
 function decodeBase64Url(str) {
   const base64 = str.replace(/-/g, "+").replace(/_/g, "/");
   const padded = base64.padEnd(
@@ -36,6 +42,7 @@ function decodeBase64Url(str) {
   return output;
 }
 
+// checks whether jwt token is expired
 export function isJwtTokenExpired(token) {
   if (!token || typeof token !== "string") return true;
   const parts = token.split(".");
@@ -50,6 +57,7 @@ export function isJwtTokenExpired(token) {
   }
 }
 
+// recognizes an expired session error
 export function isTokenExpiredError(status, message = "") {
   if (status === 401 || status === 403) return true;
   const text = String(message || "").toLowerCase();
@@ -67,6 +75,35 @@ export function onSessionExpired(callback) {
   return () => listeners.delete(callback);
 }
 
+export function onSessionChanged(callback) {
+  sessionListeners.add(callback);
+  return () => sessionListeners.delete(callback);
+}
+
+// saves session
+export async function saveSession(session) {
+  if (!session?.token) throw new Error("Authentication token was not received");
+  await storage.saveItem(SESSION_KEY, JSON.stringify(session));
+  for (const callback of sessionListeners) callback(true);
+}
+
+// signs out
+export async function signOut({ revoke = true } = {}) {
+  const raw = revoke ? await storage.getItem(SESSION_KEY) : null;
+  const session = raw ? JSON.parse(raw) : null;
+  if (session?.token && !isJwtTokenExpired(session.token)) {
+    try {
+      await requestLinkedDevices("", "DELETE", session.token);
+    } catch (error) {
+      if (error.status !== 401) throw error;
+    }
+  }
+  await storage.removeItem(SESSION_KEY);
+  for (const callback of sessionListeners) callback(false);
+  for (const callback of listeners) callback();
+}
+
+// clears stored session
 export async function clearStoredSession() {
   if (Platform.OS === "web" && typeof window !== "undefined") {
     try {
@@ -75,13 +112,7 @@ export async function clearStoredSession() {
   }
 
   try {
-    if (typeof storage.removeItem === "function") {
-      await storage.removeItem(SESSION_KEY);
-    } else if (typeof storage.deleteItem === "function") {
-      await storage.deleteItem(SESSION_KEY);
-    } else if (typeof storage.setItem === "function") {
-      await storage.setItem(SESSION_KEY, "");
-    }
+    await storage.removeItem(SESSION_KEY);
   } catch {}
 }
 
@@ -93,11 +124,15 @@ export async function handleSessionExpired(router) {
   try {
     await clearStoredSession();
 
+    for (const callback of sessionListeners) callback(false);
+
     for (const cb of listeners) {
       try {
         cb();
       } catch {}
     }
+
+    if (sessionListeners.size > 0) return;
 
     if (router && typeof router.replace === "function") {
       router.replace(LOGIN_ROUTE);

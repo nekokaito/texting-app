@@ -17,7 +17,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Surface, useTheme } from "react-native-paper";
+import { Button, Surface, useTheme } from "react-native-paper";
 
 import MediaViewerModal from "../../../../components/chat/MediaViewerModal";
 import { API_URL } from "../../../../constants/API";
@@ -30,9 +30,11 @@ import {
   openDocumentInApp,
 } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
+import { splitForwardedAnnouncement } from "../../../../utils/announcementMessage.mjs";
 
 const PAGE_SIZE = 10;
 
+// extracts the original url from a media link
 function unwrapMediaUrl(rawUrl) {
   const str = String(rawUrl || "").trim();
   if (!str) return "";
@@ -47,6 +49,7 @@ function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
+// gets video thumbnail url
 function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
@@ -60,6 +63,7 @@ function getVideoThumbnailUrl(originalUrl) {
   return `${basePath}${jpgLeaf}`;
 }
 
+// formats starred timestamp
 function formatStarredTimestamp(dateValue) {
   if (!dateValue) return "";
   const d = new Date(dateValue);
@@ -76,14 +80,19 @@ function formatStarredTimestamp(dateValue) {
   return `${datePart} • ${timePart}`;
 }
 
-export default function StarredMessagesPage() {
+// chat starred messages screen
+export default function ChatStarredMessagesPage() {
   const { id } = useLocalSearchParams();
-  const chatId = Array.isArray(id) ? id[0] : id;
+  return <StarredMessagesPage chatId={Array.isArray(id) ? id[0] : id} />;
+}
 
+// starred messages screen
+export function StarredMessagesPage({ chatId }) {
   const router = useRouter();
   const { colors } = useTheme();
 
   const [items, setItems] = useState([]);
+  const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -104,7 +113,10 @@ export default function StarredMessagesPage() {
   // loads starred messages one page at a time
   const fetchStarredPage = useCallback(
     async ({ cursor = null, append = false } = {}) => {
-      if (!chatId) return;
+      const path =
+        chatId == null
+          ? "/api/chats/starred"
+          : `/api/chats/${encodeURIComponent(chatId)}/starred`;
       if (append && loadingMoreRef.current) return;
 
       try {
@@ -112,6 +124,7 @@ export default function StarredMessagesPage() {
           loadingMoreRef.current = true;
           setLoadingMore(true);
         } else {
+          setLoadError("");
           setLoading(true);
         }
 
@@ -128,7 +141,7 @@ export default function StarredMessagesPage() {
         }
 
         const res = await fetchWithDatabaseRetry(
-          `${API_URL}/api/chats/${chatId}/starred?${query.toString()}`,
+          `${API_URL}${path}?${query.toString()}`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -158,7 +171,7 @@ export default function StarredMessagesPage() {
         setHasMore(Boolean(data.hasMore));
         setNextCursor(data.nextCursor ?? null);
       } catch (err) {
-        Alert.alert("Error", err.message || "Could not load starred messages.");
+        setLoadError(err.message || "Could not load starred messages.");
       } finally {
         if (append) {
           loadingMoreRef.current = false;
@@ -177,6 +190,7 @@ export default function StarredMessagesPage() {
     }, [fetchStarredPage]),
   );
 
+  // loads the next page of starred messages
   const handleLoadMore = () => {
     if (!hasMore || loading || loadingMore || !nextCursor) return;
     fetchStarredPage({ cursor: nextCursor, append: true });
@@ -223,6 +237,7 @@ export default function StarredMessagesPage() {
     }
   };
 
+  // renders attachment
   const renderAttachment = (att, index, msgType) => {
     const canonicalUrl = unwrapMediaUrl(att.URL) || att.URL;
     const rawType = String(att.FILE_TYPE || "").toLowerCase();
@@ -299,9 +314,13 @@ export default function StarredMessagesPage() {
     );
   };
 
+  // renders starred item
   const renderStarredItem = ({ item }) => {
     const senderName = item.SENDER_FULL_NAME || item.SENDER_USERNAME || "User";
     const isForwarded = item.IS_FORWARDED === "Y";
+    const { content, origin } = isForwarded
+      ? splitForwardedAnnouncement(item.MESSAGE_TEXT)
+      : { content: item.MESSAGE_TEXT };
     const isEdited = item.IS_EDITED === "Y";
     const attachments = Array.isArray(item.ATTACHMENTS) ? item.ATTACHMENTS : [];
 
@@ -323,6 +342,8 @@ export default function StarredMessagesPage() {
           </View>
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Unstar message"
             hitSlop={10}
             onPress={() => handleUnstar(item.MESSAGE_ID)}
             style={styles.starBtn}
@@ -365,12 +386,22 @@ export default function StarredMessagesPage() {
           renderAttachment(att, idx, item.MESSAGE_TYPE),
         )}
 
-        {!!item.MESSAGE_TEXT && (
+        {!!content && (
           <Text
             selectable
             style={[styles.messageBody, { color: colors.onSurface }]}
           >
-            {item.MESSAGE_TEXT}
+            {content}
+          </Text>
+        )}
+        {chatId == null && (
+          <Button compact onPress={() => router.push(`/chats/${item.CHAT_ID}`)}>
+            Open chat
+          </Button>
+        )}
+        {!!origin && (
+          <Text style={[styles.tagText, { color: colors.onSurfaceVariant }]}>
+            {origin.author} · {origin.group}
           </Text>
         )}
       </Surface>
@@ -406,29 +437,39 @@ export default function StarredMessagesPage() {
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.35}
           ListFooterComponent={
-            loadingMore ? (
+            loadError ? (
+              <View style={styles.centerBox}>
+                <Text accessibilityRole="alert" style={{ color: colors.error }}>
+                  {loadError}
+                </Text>
+                <Button onPress={() => fetchStarredPage()}>Retry</Button>
+              </View>
+            ) : loadingMore ? (
               <View style={{ paddingVertical: 16, alignItems: "center" }}>
                 <ActivityIndicator size="small" color={colors.primary} />
               </View>
             ) : null
           }
           ListEmptyComponent={
-            <View style={styles.centerBox}>
-              <AppIcon
-                name="star-outline"
-                size={46}
-                color={colors.onSurfaceVariant}
-              />
-              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
-                No Starred Messages
-              </Text>
-              <Text
-                style={[styles.emptyText, { color: colors.onSurfaceVariant }]}
-              >
-                Long-press any message in this chat and tap Star to save it
-                here.
-              </Text>
-            </View>
+            loadError ? null : (
+              <View style={styles.centerBox}>
+                <AppIcon
+                  name="star-outline"
+                  size={46}
+                  color={colors.onSurfaceVariant}
+                />
+                <Text
+                  style={[styles.emptyTitle, { color: colors.onBackground }]}
+                >
+                  No Starred Messages
+                </Text>
+                <Text
+                  style={[styles.emptyText, { color: colors.onSurfaceVariant }]}
+                >
+                  Long-press a message and tap Star to save it here.
+                </Text>
+              </View>
+            )
           }
         />
       )}

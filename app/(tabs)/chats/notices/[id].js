@@ -1,7 +1,13 @@
+import GroupRolePicker from "../../../../components/chat-info/GroupRolePicker";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -27,33 +33,46 @@ import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
 } from "../../../../services/attachmentService";
-import { uploadAttachmentToCloudinary } from "../../../../services/mediaService";
+import {
+  uploadAttachmentToCloudinary,
+  useMediaUploadBusy,
+} from "../../../../services/mediaService";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
+// notices screen
 export default function NoticesPage() {
-  const { id } = useLocalSearchParams();
+  const mediaBusy = useMediaUploadBusy();
+  const { id, itemId } = useLocalSearchParams();
+  const router = useRouter();
   const theme = useTheme();
   const { colors } = theme;
 
   const [notices, setNotices] = useState([]);
+  const visibleNotices = itemId
+    ? notices.filter((item) => String(item.noticeId) === itemId)
+    : notices;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   // Create Notice Modal
   const [modalVisible, setModalVisible] = useState(false);
+  const [roleToken, setRoleToken] = useState(null);
+  const [roleId, setRoleId] = useState(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [attachments, setAttachments] = useState([]);
   const [posting, setPosting] = useState(false);
 
+  // loads notices and the member’s group role
   const loadNoticesAndRole = useCallback(async () => {
     if (!id) return;
     try {
       const storedSession = await getItem("user_session");
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
+      setRoleToken(token);
       const currentUserId = session.userId || session.user?.userId;
       if (!token) return;
 
@@ -86,10 +105,13 @@ export default function NoticesPage() {
     }
   }, [id]);
 
-  useEffect(() => {
-    loadNoticesAndRole();
-  }, [loadNoticesAndRole]);
+  useFocusEffect(
+    useCallback(() => {
+      loadNoticesAndRole();
+    }, [loadNoticesAndRole]),
+  );
 
+  // picks document
   const handlePickDocument = async () => {
     try {
       const picked = await pickDocumentFromDevice();
@@ -101,6 +123,7 @@ export default function NoticesPage() {
     }
   };
 
+  // picks media
   const handlePickMedia = async () => {
     try {
       const picked = await pickMediaFromGallery();
@@ -142,6 +165,7 @@ export default function NoticesPage() {
         },
         body: JSON.stringify({
           title: title.trim(),
+          roleId,
           content: content.trim(),
           attachments: uploadedAttachments,
         }),
@@ -154,6 +178,7 @@ export default function NoticesPage() {
 
       setModalVisible(false);
       setTitle("");
+      setRoleId(null);
       setContent("");
       setAttachments([]);
       loadNoticesAndRole();
@@ -211,7 +236,16 @@ export default function NoticesPage() {
             />
           }
         >
-          {notices.length === 0 ? (
+          {itemId && (
+            <Button onPress={() => router.setParams({ itemId: "" })}>
+              View all notices
+            </Button>
+          )}
+          {itemId && visibleNotices.length === 0 ? (
+            <Text style={{ color: colors.onSurface }}>
+              This notice is unavailable.
+            </Text>
+          ) : visibleNotices.length === 0 ? (
             <View style={styles.emptyBox}>
               <AppIcon
                 name="megaphone-outline"
@@ -238,7 +272,7 @@ export default function NoticesPage() {
               )}
             </View>
           ) : (
-            notices.map((item, idx) => (
+            visibleNotices.map((item, idx) => (
               <Surface
                 key={item.noticeId || idx}
                 elevation={2}
@@ -362,6 +396,13 @@ export default function NoticesPage() {
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Notice & Announcement
               </Text>
+              <GroupRolePicker
+                chatId={id}
+                token={roleToken}
+                enabled={modalVisible}
+                value={roleId}
+                onChange={setRoleId}
+              />
               <TextInput
                 placeholder="Title"
                 placeholderTextColor={colors.onSurfaceVariant}
@@ -394,6 +435,7 @@ export default function NoticesPage() {
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || posting}
                   onPress={handlePickDocument}
                 >
                   Attach File
@@ -402,6 +444,7 @@ export default function NoticesPage() {
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || posting}
                   onPress={handlePickMedia}
                 >
                   Photo / Video

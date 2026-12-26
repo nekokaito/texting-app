@@ -23,6 +23,7 @@ import {
 import { API_URL } from "../../../constants/API";
 import { getItem } from "../../../utils/storage";
 
+// prepares alternate phone formats for contact matching
 function getPhoneVariants(phone) {
   if (!phone) return [];
 
@@ -81,6 +82,7 @@ async function readDeviceContacts() {
   return [];
 }
 
+// add members screen
 export default function AddMembersScreen() {
   const { chatId } = useLocalSearchParams();
   const router = useRouter();
@@ -98,6 +100,7 @@ export default function AddMembersScreen() {
     fetchRegisteredContacts();
   }, [chatId]);
 
+  // fetches registered contacts
   async function fetchRegisteredContacts() {
     try {
       setLoading(true);
@@ -267,6 +270,7 @@ export default function AddMembersScreen() {
     });
   }, [users, search]);
 
+  // toggles user selection
   function toggleUserSelection(userId) {
     const normalizedId = String(userId);
     if (selectedUserIds.includes(normalizedId)) {
@@ -276,6 +280,7 @@ export default function AddMembersScreen() {
     }
   }
 
+  // adds members
   async function handleAddMembers() {
     if (selectedUserIds.length === 0) {
       Alert.alert("Notice", "Please select at least one contact to add.");

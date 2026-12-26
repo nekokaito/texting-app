@@ -15,6 +15,7 @@ import { subscribeToChatPresence } from "../services/chatPresence";
 import { getSocket } from "../services/socket";
 import { useChatActions } from "./useChatActions";
 
+// loads chat details and manages group actions
 export function useChatInfo(id) {
   const router = useRouter();
 
@@ -23,6 +24,7 @@ export function useChatInfo(id) {
   const [user, setUser] = useState(null);
   const [presence, setPresence] = useState(null);
   const [members, setMembers] = useState([]);
+  const [groupSession, setGroupSession] = useState(null);
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
   const [exitingGroup, setExitingGroup] = useState(false);
@@ -51,6 +53,7 @@ export function useChatInfo(id) {
   const [currentSubmissions, setCurrentSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
 
+  // fetches notices
   const fetchNotices = useCallback(
     async (tokenOverride) => {
       try {
@@ -73,6 +76,7 @@ export function useChatInfo(id) {
     [id],
   );
 
+  // fetches assignments
   const fetchAssignments = useCallback(
     async (tokenOverride) => {
       try {
@@ -202,15 +206,16 @@ export function useChatInfo(id) {
             headers: { Authorization: `Bearer ${token}` },
           },
         );
-        if (membersRes.ok) {
-          const membersData = await membersRes.json();
-          const memberList = membersData.members || [];
-          setMembers(memberList);
-          const me = memberList.find(
-            (m) => String(m.userId) === String(currentUserId),
-          );
-          if (me) setUserRole(me.role);
-        }
+        const membersData = await membersRes.json();
+        if (!membersRes.ok)
+          throw new Error(membersData.error || "Failed to load group members.");
+        const memberList = membersData.members || [];
+        const me = memberList.find(
+          (m) => String(m.userId) === String(currentUserId),
+        );
+        setMembers(memberList);
+        setUserRole(me?.role || currentChat.MY_ROLE || "MEMBER");
+        setGroupSession({ token, currentUserId });
       }
 
       const tasks = [fetchMuteStatus(token)];
@@ -239,7 +244,13 @@ export function useChatInfo(id) {
   useFocusEffect(
     useCallback(() => {
       loadChatInfo();
-    }, [loadChatInfo]),
+      const socket = getSocket();
+      const onRemoved = ({ chatId }) => {
+        if (String(chatId) === String(id)) router.replace("/chats");
+      };
+      socket?.on("group_member_removed", onRemoved);
+      return () => socket?.off("group_member_removed", onRemoved);
+    }, [id, loadChatInfo, router]),
   );
 
   const otherUserId = chat?.CHAT_TYPE !== "GROUP" ? chat?.OTHER_USER_ID : null;
@@ -362,6 +373,9 @@ export function useChatInfo(id) {
         : chat.OTHER_IS_ONLINE === "Y" || chat.OTHER_IS_ONLINE === true),
     members,
     userRole,
+    groupSession,
+    setChat,
+    setMembers,
     error,
     isChatMuted,
     exitingGroup,

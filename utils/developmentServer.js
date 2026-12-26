@@ -38,6 +38,7 @@ export function apiUrlFromAddress(value) {
   return `${scheme || (isLocal ? "http" : "https")}://${address}`;
 }
 
+// checks api server
 export async function checkApiServer(url, timeoutMs = 5000) {
   if (!url) return false;
 

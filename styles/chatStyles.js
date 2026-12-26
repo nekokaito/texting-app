@@ -5,6 +5,7 @@ import { brandYellow } from "../constants/YellowTheme";
 const chatLabelFont =
   Platform.OS === "android" ? { fontFamily: "sans-serif" } : {};
 
+// creates chat styles
 export const createChatStyles = (theme) =>
   StyleSheet.create({
     container: {
@@ -24,6 +25,10 @@ export const createChatStyles = (theme) =>
       color: theme.colors.onSurfaceVariant,
     },
 
+    headerAvatarFrame: {
+      marginRight: 10,
+    },
+
     headerAvatar: {
       width: 38,
       height: 38,
@@ -31,7 +36,6 @@ export const createChatStyles = (theme) =>
       backgroundColor: theme.colors.surfaceVariant,
       alignItems: "center",
       justifyContent: "center",
-      marginRight: 10,
       overflow: "hidden",
     },
 
@@ -432,7 +436,7 @@ export const createChatStyles = (theme) =>
       borderWidth: 1,
       borderColor: theme.colors.outlineVariant,
       overflow: "hidden",
-      backgroundColor: "#000000",
+      backgroundColor: theme.colors.surfaceVariant,
     },
 
     mediaMessageBubble: {
@@ -520,7 +524,13 @@ export const createChatStyles = (theme) =>
     },
 
     imageLoading: {
-      opacity: 0.55,
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    imageUnavailable: {
+      color: theme.colors.onSurfaceVariant,
     },
 
     chatAttachmentFile: {

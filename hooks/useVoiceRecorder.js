@@ -11,6 +11,7 @@ import { Alert, Platform } from "react-native";
 
 import { stopAllMediaPlayback } from "../components/chat/VoiceMessagePlayer";
 
+// formats audio duration
 export function formatAudioDuration(seconds) {
   const totalSecs = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(totalSecs / 60);
@@ -18,6 +19,7 @@ export function formatAudioDuration(seconds) {
   return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
 }
 
+// manages recording and preparing a voice message
 export function useVoiceRecorder() {
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(audioRecorder, 250);
@@ -139,6 +141,7 @@ export function useVoiceRecorder() {
       mimeType: isWeb ? "audio/webm" : "audio/mp4",
       size: fileSize,
       kind: "audio",
+      temporary: true,
       durationSeconds: Math.max(1, Math.round(durationMs / 1000)),
     };
   }, [audioRecorder, recorderState.durationMillis, resetAudioMode]);

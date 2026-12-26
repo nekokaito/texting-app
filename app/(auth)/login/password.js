@@ -8,8 +8,10 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
-import { API_URL } from "../../../constants/API";
+import { rememberOtpPassword, requestOtp } from "../../../services/authService";
+import { getPasswordError } from "../../../utils/passwordValidation.mjs";
 
+// password screen
 const PasswordScreen = () => {
   const router = useRouter();
   const { phone } = useLocalSearchParams();
@@ -17,9 +19,10 @@ const PasswordScreen = () => {
 
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const [error, setError] = useState("");
 
-  const isValid = password.length >= 8 && password.length <= 20;
+  const passwordError = getPasswordError(password, passwordTouched);
 
   const handleBack = () => {
     router.back();
@@ -27,46 +30,26 @@ const PasswordScreen = () => {
 
   // signs in with the entered password and saves the session
   const handleNext = async () => {
-    if (!isValid || loading) return;
+    if (loading) return;
+    setPasswordTouched(true);
+    if (getPasswordError(password, true)) return;
 
     setError("");
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/send-otp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          phoneNumber: phone,
-          purpose: "LOGIN",
-        }),
-      });
+      await requestOtp(phone, "LOGIN");
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        setError(data.error || "Failed to send OTP");
-        return;
-      }
-
-      if (data.exists === false) {
-        setError("No account was found with this phone number");
-        return;
-      }
-
+      rememberOtpPassword(phone, "LOGIN", password);
       router.push({
         pathname: "/otp",
         params: {
           phone,
-          password,
           purpose: "LOGIN",
         },
       });
     } catch (error) {
-      console.error("Send Login OTP Error:", error);
-      setError("Unable to connect to the server");
+      setError(error.message || "Unable to send verification code.");
     } finally {
       setLoading(false);
     }
@@ -151,10 +134,14 @@ const PasswordScreen = () => {
             style={styles.input}
             outlineColor={colors.outline}
             activeOutlineColor={colors.primary}
-            error={!!error}
+            onBlur={() => {
+              if (password.length > 0) setPasswordTouched(true);
+            }}
+            onSubmitEditing={handleNext}
+            error={Boolean(passwordError)}
           />
 
-          {error ? (
+          {passwordError || error ? (
             <Text
               variant="bodySmall"
               style={[
@@ -164,7 +151,7 @@ const PasswordScreen = () => {
                 },
               ]}
             >
-              {error}
+              {passwordError || error}
             </Text>
           ) : null}
         </View>
@@ -173,7 +160,7 @@ const PasswordScreen = () => {
           <Button
             mode="contained"
             onPress={handleNext}
-            disabled={!isValid || loading}
+            disabled={loading}
             loading={loading}
             contentStyle={styles.buttonContent}
             style={styles.button}

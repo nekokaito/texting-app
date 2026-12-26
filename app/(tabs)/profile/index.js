@@ -1,10 +1,10 @@
+import AnchoredMenu from "../../../components/AnchoredMenu";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import {
   ActivityIndicator,
-  Button,
   Menu,
   Snackbar,
   Text,
@@ -24,6 +24,7 @@ import {
   useEditableProfile,
 } from "../../../utils/profileSettings";
 
+// profile detail screen
 function ProfileDetail({ label, value, placeholder, actions }) {
   const { colors } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -53,10 +54,9 @@ function ProfileDetail({ label, value, placeholder, actions }) {
   if (!actions) return <View style={styles.detail}>{detail}</View>;
 
   return (
-    <Menu
+    <AnchoredMenu
       visible={menuOpen}
       onDismiss={() => setMenuOpen(false)}
-      anchorPosition="bottom"
       anchor={
         <Pressable
           accessibilityRole="button"
@@ -82,10 +82,11 @@ function ProfileDetail({ label, value, placeholder, actions }) {
           }}
         />
       ))}
-    </Menu>
+    </AnchoredMenu>
   );
 }
 
+// my profile screen
 export default function MyProfile() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -110,6 +111,7 @@ export default function MyProfile() {
     }
   }
 
+  // copies the selected profile value
   async function copy(value, label) {
     try {
       const copied = await Clipboard.setStringAsync(value);

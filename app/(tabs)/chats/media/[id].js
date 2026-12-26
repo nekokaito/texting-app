@@ -50,6 +50,7 @@ const IMAGE_EXT_REGEX = /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
 const DOC_EXT_REGEX =
   /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods|odp|zip|rar|7z)(\?|$)/i;
 
+// extracts the original url from a media link
 function unwrapMediaUrl(rawUrl) {
   const str = String(rawUrl || "").trim();
   if (!str) return "";
@@ -64,6 +65,7 @@ function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
+// prepares an image url for display
 function toDisplayableImageUrl(rawUrl, fileName = "") {
   const clean = unwrapMediaUrl(rawUrl) || String(rawUrl || "").trim();
   if (!clean) return clean;
@@ -87,6 +89,7 @@ function toDisplayableImageUrl(rawUrl, fileName = "") {
   return clean;
 }
 
+// gets video thumbnail url
 function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
@@ -100,6 +103,7 @@ function getVideoThumbnailUrl(originalUrl) {
   return `${basePath}${jpgLeaf}`;
 }
 
+// classifies media attachment
 function classifyMediaAttachment(item) {
   const canonicalUrl = unwrapMediaUrl(item?.URL) || String(item?.URL || "");
   const fileName = String(item?.FILE_NAME || "");
@@ -138,6 +142,7 @@ function classifyMediaAttachment(item) {
   };
 }
 
+// formats file size for display
 function formatBytes(bytes) {
   const num = Number(bytes);
   if (!num || num <= 0) return "";
@@ -146,6 +151,7 @@ function formatBytes(bytes) {
   return `${(num / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// formats short date
 function formatShortDate(dateValue) {
   if (!dateValue) return "";
   const d = new Date(dateValue);
@@ -157,6 +163,7 @@ function formatShortDate(dateValue) {
   });
 }
 
+// chat shared resources screen
 export default function ChatSharedResourcesPage() {
   const { id, tab } = useLocalSearchParams();
   const chatId = Array.isArray(id) ? id[0] : id;
@@ -237,6 +244,7 @@ export default function ChatSharedResourcesPage() {
     loadSharedResources();
   }, [loadSharedResources]);
 
+  // opens link
   const handleOpenLink = async (url) => {
     try {
       const supported = await Linking.canOpenURL(url);
@@ -250,6 +258,7 @@ export default function ChatSharedResourcesPage() {
     }
   };
 
+  // opens the selected shared document
   const handleOpenDoc = async (docItem) => {
     const key = docItem.ATTACHMENT_ID ?? docItem.MESSAGE_ID;
     if (openingDocId === key) return;
@@ -261,6 +270,7 @@ export default function ChatSharedResourcesPage() {
     }
   };
 
+  // opens media tile
   const handleOpenMediaTile = (item, canonicalUrl, fullUri, isVideo) => {
     const fileName = item.FILE_NAME || (isVideo ? "Video" : "Photo");
 
@@ -316,6 +326,7 @@ export default function ChatSharedResourcesPage() {
     );
   };
 
+  // renders media item
   const renderMediaItem = ({ item }) => {
     const { isVideo } = classifyMediaAttachment(item);
     const rawCanonical = unwrapMediaUrl(item.URL) || item.URL;
@@ -360,6 +371,7 @@ export default function ChatSharedResourcesPage() {
     );
   };
 
+  // renders link item
   const renderLinkItem = ({ item }) => (
     <Pressable
       style={[
@@ -401,6 +413,7 @@ export default function ChatSharedResourcesPage() {
     </Pressable>
   );
 
+  // renders doc item
   const renderDocItem = ({ item }) => {
     const key = item.ATTACHMENT_ID ?? item.MESSAGE_ID;
     const isPdf = /\.pdf(\?|$)/i.test(`${item.FILE_NAME} ${item.URL}`);

@@ -15,8 +15,10 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
-import { API_URL } from "../../../constants/API";
+import { rememberOtpPassword, requestOtp } from "../../../services/authService";
+import { getPasswordError } from "../../../utils/passwordValidation.mjs";
 
+// register password screen
 const RegisterPasswordScreen = () => {
   const router = useRouter();
   const { phone, fullName, username, email, profilePicture } =
@@ -28,12 +30,12 @@ const RegisterPasswordScreen = () => {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmationTouched, setConfirmationTouched] = useState(false);
+  const [otpError, setOtpError] = useState("");
 
-  const passwordValid = password.length >= 8 && password.length <= 72;
-
-  const passwordsMatch = password.length > 0 && password === confirmPassword;
-
-  const isValid = passwordValid && passwordsMatch;
+  const passwordError = getPasswordError(password, passwordTouched);
+  const mismatch = confirmationTouched && password !== confirmPassword;
 
   const handleBack = () => {
     router.back();
@@ -41,49 +43,35 @@ const RegisterPasswordScreen = () => {
 
   // checks the password before submitting registration
   const handleNext = async () => {
-    if (!isValid || loading) return;
+    if (loading) return;
+    setPasswordTouched(true);
+    setConfirmationTouched(true);
+    if (getPasswordError(password, true) || password !== confirmPassword)
+      return;
+    setOtpError("");
 
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/send-otp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          phoneNumber: phone,
-          purpose: "REGISTRATION",
-        }),
-      });
+      await requestOtp(phone, "REGISTRATION");
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || "Unable to send verification code");
-      }
-
+      rememberOtpPassword(phone, "REGISTRATION", password);
       router.push({
         pathname: "/otp",
         params: {
           phone,
           fullName,
           username,
-          password,
           email,
           profilePicture,
           purpose: "REGISTRATION",
         },
       });
     } catch (error) {
-      console.log("Registration OTP error:", error);
-
+      setOtpError(error.message || "Unable to send verification code.");
+    } finally {
       setLoading(false);
-
-      return;
     }
-
-    setLoading(false);
   };
 
   return (
@@ -152,6 +140,10 @@ const RegisterPasswordScreen = () => {
             placeholder="Enter your password"
             value={password}
             onChangeText={setPassword}
+            onBlur={() => {
+              if (password.length > 0) setPasswordTouched(true);
+            }}
+            error={Boolean(passwordError)}
             secureTextEntry={!passwordVisible}
             autoFocus
             autoCapitalize="none"
@@ -169,11 +161,8 @@ const RegisterPasswordScreen = () => {
             }
           />
 
-          <HelperText
-            type={password.length > 0 && !passwordValid ? "error" : "info"}
-            visible
-          >
-            Use 8-72 characters.
+          <HelperText type={passwordError ? "error" : "info"} visible>
+            {passwordError || "Use 8-20 characters."}
           </HelperText>
 
           <TextInput
@@ -182,6 +171,9 @@ const RegisterPasswordScreen = () => {
             placeholder="Enter your password again"
             value={confirmPassword}
             onChangeText={setConfirmPassword}
+            onBlur={() => {
+              if (confirmPassword.length > 0) setConfirmationTouched(true);
+            }}
             secureTextEntry={!confirmPasswordVisible}
             autoCapitalize="none"
             autoCorrect={false}
@@ -190,7 +182,7 @@ const RegisterPasswordScreen = () => {
             style={styles.input}
             outlineColor={colors.outline}
             activeOutlineColor={colors.primary}
-            error={confirmPassword.length > 0 && !passwordsMatch}
+            error={mismatch}
             right={
               <TextInput.Icon
                 icon={confirmPasswordVisible ? "eye-off" : "eye"}
@@ -201,19 +193,21 @@ const RegisterPasswordScreen = () => {
             }
           />
 
-          <HelperText
-            type="error"
-            visible={confirmPassword.length > 0 && !passwordsMatch}
-          >
+          <HelperText type="error" visible={mismatch}>
             Passwords do not match.
           </HelperText>
+          {!!otpError && (
+            <HelperText type="error" visible>
+              {otpError}
+            </HelperText>
+          )}
         </View>
 
         <View style={styles.bottom}>
           <Button
             mode="contained"
             onPress={handleNext}
-            disabled={!isValid || loading}
+            disabled={loading}
             contentStyle={styles.buttonContent}
             style={styles.button}
           >

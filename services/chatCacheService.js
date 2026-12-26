@@ -1,38 +1,22 @@
-import * as FileSystem from "expo-file-system";
-import { Image } from "expo-image";
-import { Image as RNImage, Platform } from "react-native";
+import { Platform } from "react-native";
 
-import { API_URL } from "../constants/API";
-import {
-  handleSessionExpired,
-  isJwtTokenExpired,
-  isTokenExpiredError,
-  onSessionExpired,
-} from "../utils/authSession";
-import { getProxyMediaUrl } from "../utils/mediaUtils";
-import { getItem } from "../utils/storage";
+import { onSessionExpired } from "../utils/authSession";
+import { createExpiringCache } from "../utils/expiringCache.mjs";
+import { fetchMessagePage, MESSAGE_PAGE_SIZE } from "./chatService";
 
-const CACHE_VERSION = "v1";
-const DISK_CACHE_PATH =
-  Platform.OS !== "web" && FileSystem?.documentDirectory
-    ? `${FileSystem.documentDirectory}chat_preload_${CACHE_VERSION}.json`
-    : null;
-
-const PRELOAD_CHAT_LIMIT = 10;
-const PRELOAD_MESSAGES_LIMIT = 25;
-
-const VIDEO_EXT_REGEX =
-  /\.(mp4|mov|m4v|webm|mkv|avi|3gp|3g2|wmv|flv|mpeg|mpg|ts|hevc)(\?|$)/i;
-const IMAGE_EXT_REGEX = /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|svg)(\?|$)/i;
-
-// Instant 0ms synchronous in-memory caches
+const CACHE_TTL = 30 * 60 * 1000;
+const CHAT_LIMIT = 20;
+const MESSAGE_LIMIT = 60;
 let cachedChatList = [];
-const cachedMessagesByChat = new Map();
-const sharedAspectRatioCache = new Map();
-let activeSessionKey = null;
-let preloadInFlight = false;
-let hydratedOnce = false;
+let chatListExpiresAt = 0;
+const cachedMessagesByChat = createExpiringCache(CHAT_LIMIT, CACHE_TTL);
+const sharedAspectRatioCache = createExpiringCache(300, CACHE_TTL);
+let warmupController = null;
+let webCacheOwner = null;
+let persistTimer = null;
+const WEB_CACHE_KEY = "chat_cache_v2";
 
+// extracts the original url from a media link
 export function unwrapMediaUrl(rawUrl) {
   const str = String(rawUrl || "").trim();
   if (!str) return "";
@@ -47,6 +31,7 @@ export function unwrapMediaUrl(rawUrl) {
   return str;
 }
 
+// prepares an image url for display
 export function toDisplayableImageUrl(rawUrl, fileName = "") {
   const clean = unwrapMediaUrl(rawUrl) || String(rawUrl || "").trim();
   if (!clean) return clean;
@@ -70,6 +55,7 @@ export function toDisplayableImageUrl(rawUrl, fileName = "") {
   return clean;
 }
 
+// gets video thumbnail url
 export function getVideoThumbnailUrl(originalUrl) {
   const cleanUrl = unwrapMediaUrl(originalUrl).split("?")[0];
   if (!cleanUrl) return originalUrl;
@@ -80,14 +66,19 @@ export function getVideoThumbnailUrl(originalUrl) {
   const jpgLeaf = /\.[a-zA-Z0-9]{2,5}$/.test(leaf)
     ? leaf.replace(/\.[a-zA-Z0-9]{2,5}$/, ".jpg")
     : `${leaf}.jpg`;
-  return `${basePath}${jpgLeaf}`;
+  return `${basePath}${jpgLeaf}`.replace(
+    /^(https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?=v\d+\/)/,
+    "$1c_limit,w_480,q_auto/",
+  );
 }
 
+// gets cached aspect ratio
 export function getCachedAspectRatio(canonicalUrl) {
   const key = unwrapMediaUrl(canonicalUrl) || String(canonicalUrl || "");
   return sharedAspectRatioCache.get(key) ?? null;
 }
 
+// sets cached aspect ratio
 export function setCachedAspectRatio(canonicalUrl, ratio) {
   const key = unwrapMediaUrl(canonicalUrl) || String(canonicalUrl || "");
   if (key && Number.isFinite(ratio) && ratio > 0) {
@@ -95,455 +86,202 @@ export function setCachedAspectRatio(canonicalUrl, ratio) {
   }
 }
 
-async function getSessionToken() {
-  try {
-    const raw = await getItem("user_session");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed?.token || null;
-  } catch {
-    return null;
-  }
-}
-
-// restores saved chat data into memory at startup
-export async function hydrateChatCache() {
-  if (hydratedOnce && cachedChatList.length > 0) return;
-  try {
-    let raw = null;
-    if (DISK_CACHE_PATH && FileSystem?.getInfoAsync) {
-      const info = await FileSystem.getInfoAsync(DISK_CACHE_PATH);
-      if (info.exists) {
-        raw = await FileSystem.readAsStringAsync(DISK_CACHE_PATH);
-      }
-    } else if (Platform.OS === "web" && typeof window !== "undefined") {
-      raw = window.localStorage?.getItem(`chat_cache_${CACHE_VERSION}`);
-    }
-
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed?.chats)) {
-      cachedChatList = parsed.chats;
-    }
-    if (parsed?.messagesByChat) {
-      Object.entries(parsed.messagesByChat).forEach(([id, entry]) => {
-        cachedMessagesByChat.set(Number(id), entry);
-      });
-    }
-    if (parsed?.aspectRatios) {
-      Object.entries(parsed.aspectRatios).forEach(([url, ratio]) => {
-        if (Number.isFinite(ratio) && ratio > 0) {
-          sharedAspectRatioCache.set(url, ratio);
-        }
-      });
-    }
-    hydratedOnce = true;
-  } catch (err) {
-    console.warn("[ChatCache] Hydrate skipped:", err.message);
-  }
-}
-
-async function persistChatCache() {
-  try {
-    const messagesByChat = {};
-    const chatIds = Array.from(cachedMessagesByChat.keys()).slice(0, 15);
-    for (const id of chatIds) {
-      const entry = cachedMessagesByChat.get(id);
-      if (entry) {
-        messagesByChat[id] = {
-          ...entry,
-          messages: (entry.messages || []).slice(-40),
-        };
-      }
-    }
-
-    const aspectRatios = {};
-    const ratioEntries = Array.from(sharedAspectRatioCache.entries()).slice(
-      -300,
-    );
-    for (const [k, v] of ratioEntries) {
-      aspectRatios[k] = v;
-    }
-
-    const serialized = JSON.stringify({
-      chats: cachedChatList.slice(0, 40),
-      messagesByChat,
-      aspectRatios,
-    });
-
-    if (DISK_CACHE_PATH && FileSystem?.writeAsStringAsync) {
-      await FileSystem.writeAsStringAsync(DISK_CACHE_PATH, serialized);
-    } else if (Platform.OS === "web" && typeof window !== "undefined") {
-      window.localStorage?.setItem(`chat_cache_${CACHE_VERSION}`, serialized);
-    }
-  } catch (err) {
-    console.warn("[ChatCache] Persist skipped:", err.message);
-  }
-}
-
-export function extractMediaDescriptors(messages = []) {
-  const items = [];
-  const seen = new Set();
-
-  for (const msg of messages) {
-    const attachments = msg?.ATTACHMENTS || msg?.attachments || [];
-    for (const att of attachments) {
-      if (!att || typeof att !== "object") continue;
-      const rawUrl =
-        att.URL ??
-        att.url ??
-        att.FILE_URL ??
-        att.file_url ??
-        att.FILE_PATH ??
-        att.file_path ??
-        null;
-      const rawCanonical = unwrapMediaUrl(rawUrl) || rawUrl;
-      if (!rawCanonical) continue;
-
-      const fileName =
-        att.FILE_NAME ?? att.file_name ?? att.fileName ?? att.name ?? "media";
-      const rawType = String(
-        att.FILE_TYPE ?? att.file_type ?? att.fileType ?? "",
-      ).toLowerCase();
-      const urlStr = String(rawCanonical);
-
-      const isVideo =
-        rawType.startsWith("video/") ||
-        /\/video\/upload\//i.test(urlStr) ||
-        VIDEO_EXT_REGEX.test(urlStr) ||
-        VIDEO_EXT_REGEX.test(String(fileName));
-
-      const isImage =
-        !isVideo &&
-        (rawType.startsWith("image/") ||
-          /\/image\/upload\//i.test(urlStr) ||
-          IMAGE_EXT_REGEX.test(urlStr) ||
-          IMAGE_EXT_REGEX.test(String(fileName)));
-
-      if (!isImage && !isVideo) continue;
-
-      const canonicalUrl = isVideo
-        ? rawCanonical
-        : toDisplayableImageUrl(rawCanonical, fileName);
-
-      if (seen.has(canonicalUrl)) continue;
-      seen.add(canonicalUrl);
-
-      const knownWidth = Number(att.WIDTH ?? att.width ?? 0);
-      const knownHeight = Number(att.HEIGHT ?? att.height ?? 0);
-      if (knownWidth > 0 && knownHeight > 0) {
-        sharedAspectRatioCache.set(canonicalUrl, knownWidth / knownHeight);
-        sharedAspectRatioCache.set(rawCanonical, knownWidth / knownHeight);
-      }
-
-      const sourceUrl = isVideo
-        ? getVideoThumbnailUrl(canonicalUrl)
-        : canonicalUrl;
-      const displayUri = getProxyMediaUrl(sourceUrl, fileName);
-
-      items.push({
-        canonicalUrl,
-        displayUri: String(displayUri),
-        isVideo,
-      });
-    }
-  }
-
-  return items;
-}
-
-// warms media previews so they can display sooner
-export async function primeMediaCache({
-  rawUrl,
-  fileName = "media",
-  isVideo = false,
-  width = null,
-  height = null,
-  timeoutMs = 6000,
-}) {
-  const rawCanonical = unwrapMediaUrl(rawUrl) || rawUrl;
-  if (!rawCanonical) return;
-
-  const canonicalUrl = isVideo
-    ? rawCanonical
-    : toDisplayableImageUrl(rawCanonical, fileName);
-
-  const numW = Number(width || 0);
-  const numH = Number(height || 0);
-  if (numW > 0 && numH > 0) {
-    const ratio = numW / numH;
-    sharedAspectRatioCache.set(canonicalUrl, ratio);
-    sharedAspectRatioCache.set(rawCanonical, ratio);
-  }
-
-  const sourceUrl = isVideo ? getVideoThumbnailUrl(canonicalUrl) : canonicalUrl;
-  const displayUri = String(getProxyMediaUrl(sourceUrl, fileName));
-
-  const tasks = [];
-
-  if (Platform.OS !== "web" && Image?.prefetch && displayUri) {
-    tasks.push(Image.prefetch([displayUri], "memory-disk").catch(() => {}));
-  }
-
-  if (!sharedAspectRatioCache.has(canonicalUrl) && displayUri) {
-    tasks.push(
-      new Promise((resolve) => {
-        RNImage.getSize(
-          displayUri,
-          (w, h) => {
-            if (w && h) {
-              const ratio = w / h;
-              sharedAspectRatioCache.set(canonicalUrl, ratio);
-              sharedAspectRatioCache.set(rawCanonical, ratio);
-            }
-            resolve();
-          },
-          () => resolve(),
-        );
-      }),
-    );
-  }
-
-  if (tasks.length > 0) {
-    await Promise.race([
-      Promise.all(tasks),
-      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
-    ]);
-  }
-
-  persistChatCache();
-}
-
-export async function prepareMediaBatch(messages = [], timeoutMs = 1200) {
-  const descriptors = extractMediaDescriptors(messages);
-  if (descriptors.length === 0) return;
-
-  const displayUris = descriptors.map((d) => d.displayUri).filter(Boolean);
-  const tasks = [];
-
-  if (Platform.OS !== "web" && Image?.prefetch && displayUris.length > 0) {
-    tasks.push(Image.prefetch(displayUris, "memory-disk").catch(() => {}));
-  }
-
-  const unmeasured = descriptors.filter(
-    (d) => !sharedAspectRatioCache.has(d.canonicalUrl),
-  );
-
-  if (unmeasured.length > 0) {
-    tasks.push(
-      Promise.all(
-        unmeasured.map(
-          (item) =>
-            new Promise((resolve) => {
-              RNImage.getSize(
-                item.displayUri,
-                (w, h) => {
-                  if (w && h) {
-                    sharedAspectRatioCache.set(item.canonicalUrl, w / h);
-                  }
-                  resolve();
-                },
-                () => resolve(),
-              );
-            }),
-        ),
-      ),
-    );
-  }
-
-  if (tasks.length > 0) {
-    await Promise.race([
-      Promise.all(tasks),
-      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
-    ]);
-  }
-
-  persistChatCache();
-}
-
+// gets cached chats
 export function getCachedChats() {
-  return cachedChatList;
+  return Date.now() < chatListExpiresAt ? cachedChatList : [];
 }
 
+// a browser reload can restore a small cache after the account is known
+export function restoreWebChatCache(userId) {
+  if (Platform.OS !== "web" || typeof window === "undefined" || !userId) return;
+  const owner = String(userId);
+  if (webCacheOwner === owner) return;
+  if (webCacheOwner) {
+    cachedChatList = [];
+    chatListExpiresAt = 0;
+    cachedMessagesByChat.clear();
+    sharedAspectRatioCache.clear();
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  webCacheOwner = owner;
+  try {
+    window.localStorage.removeItem("chat_cache_v1");
+    const saved = JSON.parse(
+      window.localStorage.getItem(WEB_CACHE_KEY) || "null",
+    );
+    if (
+      saved?.owner !== owner ||
+      !Number.isFinite(saved.expiresAt) ||
+      saved.expiresAt <= Date.now()
+    )
+      return;
+    if (getCachedChats().length === 0 && Array.isArray(saved.chats)) {
+      cachedChatList = saved.chats.slice(0, CHAT_LIMIT);
+      chatListExpiresAt = saved.expiresAt;
+    }
+    for (const [id, entry] of saved.messages ?? []) {
+      if (!getCachedRawMessages(id) && Array.isArray(entry.messages)) {
+        cachedMessagesByChat.set(
+          Number(id),
+          {
+            messages: entry.messages.slice(-MESSAGE_PAGE_SIZE),
+            hasMore: Boolean(entry.hasMore),
+          },
+          saved.expiresAt,
+        );
+      }
+    }
+  } catch (error) {
+    console.warn("Browser chat cache could not be read:", error.message);
+  }
+}
+
+// schedules web cache write
+function scheduleWebCacheWrite() {
+  if (!webCacheOwner || persistTimer !== null) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    const chats = getCachedChats();
+    if (!chats.length) return;
+    try {
+      const messages = chats.slice(0, 2).flatMap((chat) => {
+        const id = chat.CHAT_ID ?? chat.chat_id;
+        const entry = getCachedRawMessages(id);
+        return entry
+          ? [
+              [
+                id,
+                {
+                  messages: entry.messages.slice(-MESSAGE_PAGE_SIZE),
+                  hasMore:
+                    entry.hasMore || entry.messages.length > MESSAGE_PAGE_SIZE,
+                },
+              ],
+            ]
+          : [];
+      });
+      window.localStorage.setItem(
+        WEB_CACHE_KEY,
+        JSON.stringify({
+          owner: webCacheOwner,
+          expiresAt: chatListExpiresAt,
+          chats,
+          messages,
+        }),
+      );
+    } catch (error) {
+      console.warn("Browser chat cache could not be saved:", error.message);
+    }
+  }, 500);
+}
+
+// sets cached chats
 export function setCachedChats(chats) {
   if (!Array.isArray(chats)) return;
-  cachedChatList = chats;
-  persistChatCache();
+  cachedChatList = chats.slice(0, CHAT_LIMIT);
+  chatListExpiresAt = Date.now() + CACHE_TTL;
+  scheduleWebCacheWrite();
 }
 
+// gets cached raw messages
 export function getCachedRawMessages(chatId) {
-  return cachedMessagesByChat.get(Number(chatId)) || null;
+  return cachedMessagesByChat.get(Number(chatId)) ?? null;
 }
 
-// combines incoming messages with the cached conversation
+// updates cached messages
+export function patchCachedMessages(chatId, ids, patch, senderId) {
+  const entry = getCachedRawMessages(chatId);
+  if (!entry) return;
+  entry.messages = entry.messages.map((message) => {
+    if (!ids.has(String(message.MESSAGE_ID ?? message.message_id)))
+      return message;
+    if (
+      senderId != null &&
+      String(message.SENDER_ID ?? message.sender_id) !== String(senderId)
+    )
+      return message;
+    if (
+      message.MESSAGE_STATUS === "SEEN" &&
+      patch.MESSAGE_STATUS &&
+      patch.MESSAGE_STATUS !== "SEEN"
+    )
+      return message;
+    return { ...message, ...patch };
+  });
+  scheduleWebCacheWrite();
+}
+
+// keep only the latest contiguous window for revisiting a conversation
 export function mergeRawChatMessages(chatId, incomingMessages = [], meta = {}) {
   const id = Number(chatId);
-  const existingEntry = cachedMessagesByChat.get(id);
+  const existing = cachedMessagesByChat.get(id);
   const byId = new Map();
-
-  for (const m of existingEntry?.messages || []) {
-    const msgId = m.MESSAGE_ID ?? m.message_id;
-    if (msgId != null) byId.set(Number(msgId), m);
+  for (const message of [
+    ...(meta.replace ? [] : (existing?.messages ?? [])),
+    ...incomingMessages,
+  ]) {
+    const messageId = Number(message.MESSAGE_ID ?? message.message_id);
+    if (messageId > 0)
+      byId.set(messageId, { ...byId.get(messageId), ...message });
   }
-  for (const m of incomingMessages) {
-    const msgId = m.MESSAGE_ID ?? m.message_id;
-    if (msgId != null) byId.set(Number(msgId), m);
-  }
 
-  const merged = Array.from(byId.values()).sort(
-    (a, b) =>
-      Number(a.MESSAGE_ID ?? a.message_id) -
-      Number(b.MESSAGE_ID ?? b.message_id),
-  );
-
+  const merged = [...byId.entries()].sort(([a], [b]) => a - b);
   const updated = {
-    messages: merged,
+    messages: merged.slice(-MESSAGE_LIMIT).map(([, message]) => message),
     hasMore:
-      meta.hasMore !== undefined
-        ? meta.hasMore
-        : (existingEntry?.hasMore ?? true),
-    oldestMessageId:
-      merged.length > 0
-        ? Number(merged[0].MESSAGE_ID ?? merged[0].message_id)
-        : null,
+      merged.length > MESSAGE_LIMIT ||
+      (meta.hasMore ?? existing?.hasMore ?? true),
   };
-
   cachedMessagesByChat.set(id, updated);
-  persistChatCache();
+  scheduleWebCacheWrite();
   return updated;
 }
 
-// preloads recent conversations and their media
-export async function preloadTopChatsAndMedia(force = false) {
-  const token = await getSessionToken();
-  if (!token) {
-    if (activeSessionKey) {
-      clearChatCache();
-    }
-    return;
-  }
-
-  if (isJwtTokenExpired(token)) {
-    await handleSessionExpired();
-    return;
-  }
-
-  const sessionKey = token.slice(-16);
-  if (!force && preloadInFlight) return;
-  if (!force && activeSessionKey === sessionKey && cachedChatList.length > 0) {
-    return;
-  }
-
-  preloadInFlight = true;
+// warm two recent conversations without issuing another chat-list request
+export async function warmRecentChats(chats, token) {
+  if (warmupController) return;
+  const controller = new AbortController();
+  warmupController = controller;
   try {
-    await hydrateChatCache();
-
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/json",
-    };
-
-    const chatsRes = await fetch(`${API_URL}/api/chats?limit=20&offset=0`, {
-      headers,
-    });
-
-    if (chatsRes.status === 401 || chatsRes.status === 403) {
-      await handleSessionExpired();
-      return;
-    }
-    if (!chatsRes.ok) return;
-
-    const chatsData = await chatsRes.json().catch(() => ({}));
-    if (isTokenExpiredError(chatsRes.status, chatsData?.error)) {
-      await handleSessionExpired();
-      return;
-    }
-
-    const chats = Array.isArray(chatsData?.chats) ? chatsData.chats : [];
-    cachedChatList = chats;
-    activeSessionKey = sessionKey;
-
-    if (Platform.OS !== "web" && Image?.prefetch) {
-      const avatarUrls = chats
-        .map(
-          (c) =>
-            c.OTHER_PROFILE_PICTURE ||
-            c.GROUP_ICON ||
-            c.AVATAR ||
-            c.profile_picture,
-        )
-        .filter(Boolean)
-        .map((u) =>
-          u.startsWith("http")
-            ? u
-            : `${API_URL}${u.startsWith("/") ? "" : "/"}${u}`,
-        );
-      if (avatarUrls.length > 0) {
-        Image.prefetch(avatarUrls, "disk").catch(() => {});
+    for (const chat of chats.slice(0, 2)) {
+      if (controller.signal.aborted) break;
+      const id = chat.CHAT_ID ?? chat.chat_id;
+      if (!id || getCachedRawMessages(id)) continue;
+      const data = await fetchMessagePage(id, token, {
+        signal: controller.signal,
+        background: true,
+      });
+      if (!controller.signal.aborted && !getCachedRawMessages(id)) {
+        mergeRawChatMessages(id, data.messages, { hasMore: data.hasMore });
       }
     }
-
-    const top10 = chats.slice(0, PRELOAD_CHAT_LIMIT);
-    const allPreloadedMessages = [];
-
-    for (let i = 0; i < top10.length; i += 3) {
-      const batch = top10.slice(i, i + 3);
-      await Promise.all(
-        batch.map(async (chat) => {
-          const chatId = chat.CHAT_ID ?? chat.chat_id;
-          if (!chatId) return;
-
-          const cached = getCachedRawMessages(chatId);
-          const latestMsg =
-            cached?.messages?.[cached.messages.length - 1] || null;
-          const latestId = latestMsg?.MESSAGE_ID ?? latestMsg?.message_id;
-
-          const query = latestId
-            ? `afterId=${latestId}&limit=${PRELOAD_MESSAGES_LIMIT}`
-            : `limit=${PRELOAD_MESSAGES_LIMIT}`;
-
-          const msgRes = await fetch(
-            `${API_URL}/api/messages/${chatId}?${query}`,
-            { headers },
-          );
-          if (!msgRes.ok) return;
-
-          const data = await msgRes.json().catch(() => ({}));
-          const incoming = Array.isArray(data?.messages) ? data.messages : [];
-          const updated = mergeRawChatMessages(chatId, incoming, {
-            hasMore: latestId ? cached?.hasMore : data?.hasMore,
-          });
-
-          allPreloadedMessages.push(...updated.messages);
-        }),
-      );
-    }
-
-    await prepareMediaBatch(allPreloadedMessages, 2500);
-    await persistChatCache();
-    console.log(
-      `[ChatCache] Preloaded ${top10.length} chats & ${allPreloadedMessages.length} messages`,
-    );
-  } catch (err) {
-    console.warn("[ChatCache] Preload skipped:", err.message);
+  } catch (error) {
+    if (!controller.signal.aborted)
+      console.warn("Chat warmup skipped:", error.message);
   } finally {
-    preloadInFlight = false;
+    if (warmupController === controller) warmupController = null;
   }
 }
 
+// clears chat cache
 export function clearChatCache() {
+  warmupController?.abort();
+  warmupController = null;
   cachedChatList = [];
+  chatListExpiresAt = 0;
   cachedMessagesByChat.clear();
   sharedAspectRatioCache.clear();
-  activeSessionKey = null;
-  hydratedOnce = false;
-  if (DISK_CACHE_PATH && FileSystem?.deleteAsync) {
-    FileSystem.deleteAsync(DISK_CACHE_PATH, { idempotent: true }).catch(
-      () => {},
-    );
-  }
+  clearTimeout(persistTimer);
+  persistTimer = null;
+  webCacheOwner = null;
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    window.localStorage?.removeItem(`chat_cache_${CACHE_VERSION}`);
+    try {
+      window.localStorage.removeItem("chat_cache_v1");
+      window.localStorage.removeItem(WEB_CACHE_KEY);
+    } catch (error) {
+      console.warn("Browser chat cache could not be cleared:", error.message);
+    }
   }
 }
 

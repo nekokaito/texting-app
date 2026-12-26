@@ -7,12 +7,14 @@ function publish() {
   listeners.forEach((listener) => listener(state));
 }
 
+// subscribes to database issues
 export function subscribeToDatabaseIssues(listener) {
   listeners.add(listener);
   publish();
   return () => listeners.delete(listener);
 }
 
+// recognizes a database availability error
 function isDatabaseIssue(response) {
   return (
     response.status >= 500 && response.headers.get("X-Database-Error") === "1"
@@ -64,6 +66,7 @@ export async function fetchWithDatabaseRetry(url, options) {
   });
 }
 
+// retries database reads
 export async function retryDatabaseReads() {
   if (retrying || pending.size === 0) return;
 
@@ -74,6 +77,7 @@ export async function retryDatabaseReads() {
   publish();
 }
 
+// dismisses database issue
 export function dismissDatabaseIssue() {
   if (retrying) return;
 

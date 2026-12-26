@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { useTheme } from "react-native-paper";
 
+// profile navigation layout
 export default function ProfileLayout() {
   const { colors } = useTheme();
 

@@ -6,6 +6,7 @@ import { AppState, Platform } from "react-native";
 
 import { API_URL } from "../constants/API";
 import { getItem } from "../utils/storage";
+import { openNotification } from "./notificationInbox";
 
 export const MESSAGE_CATEGORY_ID = "CHAT_MESSAGE";
 export const ACTION_REPLY = "REPLY";
@@ -43,6 +44,7 @@ if (Platform.OS !== "web") {
   }
 }
 
+// registers reply and mute actions for push notifications
 export async function setupNotificationCategories() {
   if (Platform.OS === "web") return;
 
@@ -171,7 +173,6 @@ export async function handleNotificationResponse(response, router) {
     const actionId = response?.actionIdentifier;
     const data = response?.notification?.request?.content?.data || {};
     const chatId = data?.chatId;
-    const assignmentId = data?.assignmentId;
     const notificationIdentifier = response?.notification?.request?.identifier;
 
     const storedSession = await getItem("user_session");
@@ -218,11 +219,7 @@ export async function handleNotificationResponse(response, router) {
     }
 
     if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER && chatId) {
-      if (assignmentId) {
-        router.push(`/chats/assignments/${chatId}`);
-      } else {
-        router.push(`/chats/${chatId}`);
-      }
+      openNotification(router, data);
     }
   } catch (err) {
     console.warn("[Notifications] Action handler error:", err?.message);

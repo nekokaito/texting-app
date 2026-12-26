@@ -5,6 +5,7 @@ import { Button, Surface, useTheme } from "react-native-paper";
 
 import { openDocumentInApp } from "../../utils/mediaUtils";
 
+// group academic section component
 export default function GroupAcademicSection({
   chatId,
   isAdmin,

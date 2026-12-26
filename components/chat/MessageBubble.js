@@ -1,11 +1,10 @@
 import AppIcon from "../AppIcon";
-import * as FileSystem from "expo-file-system";
 import { Image as ExpoImage } from "expo-image";
 import {
   cloneElement,
   Fragment,
   memo,
-  useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -14,8 +13,6 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Image as RNImage,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -30,11 +27,15 @@ import {
   toDisplayableImageUrl,
   unwrapMediaUrl,
 } from "../../services/chatCacheService";
+import { getChatMediaPreviewUrls } from "../../utils/chatMediaPreview.mjs";
+import { parseAnnouncementMessage } from "../../utils/announcementMessage.mjs";
+import { splitMentionText } from "../../utils/groupMentions.mjs";
 import { getProxyMediaUrl, openDocumentInApp } from "../../utils/mediaUtils";
-import { formatMessageTime } from "../../utils/messageUtils";
+import {
+  formatMessageTime,
+  getMessageDisplayContent,
+} from "../../utils/messageUtils";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
-
-const localVideoCache = new Map();
 
 const MAX_MEDIA_WIDTH = 240;
 const MAX_MEDIA_HEIGHT = 320;
@@ -51,6 +52,7 @@ const AUDIO_EXT_REGEX = /\.(m4a|mp3|wav|aac|ogg|opus|flac|caf|amr|weba)(\?|$)/i;
 const URL_SPLIT_REGEX = /((?:https?:\/\/|www\.)[^\s<>"'`]+)/gi;
 const TRAILING_PUNCTUATION_REGEX = /[.,!?;:\]]+$/;
 
+// removes trailing punctuation
 function stripTrailingPunctuation(rawCandidate) {
   let clean = rawCandidate.replace(TRAILING_PUNCTUATION_REGEX, "");
 
@@ -70,6 +72,7 @@ function stripTrailingPunctuation(rawCandidate) {
   };
 }
 
+// opens url
 async function handleOpenUrl(rawUrl) {
   if (!rawUrl) return;
   const normalizedUrl = /^https?:\/\//i.test(rawUrl)
@@ -84,7 +87,7 @@ async function handleOpenUrl(rawUrl) {
 }
 
 // renders links inside otherwise plain message text
-function renderLinkedText(content, linkStyle, onLongPress) {
+function LinkedText({ content, linkStyle, onLongPress }) {
   if (!content) return null;
   const parts = String(content).split(URL_SPLIT_REGEX);
 
@@ -112,55 +115,71 @@ function renderLinkedText(content, linkStyle, onLongPress) {
   });
 }
 
+// converts a stored flag to a boolean
 function toFlagBool(value) {
   return (
     value === true || value === 1 || String(value || "").toUpperCase() === "Y"
   );
 }
 
-function parseAnnouncementMessage(messageType, rawContent) {
-  const text = String(rawContent || "").trim();
-  const isNoticePrefix = /^📢\s*NOTICE:/i.test(text);
-  const isAssignmentPrefix = /^📝\s*ASSIGNMENT:/i.test(text);
-
-  if (
-    messageType !== "ANNOUNCEMENT" &&
-    !isNoticePrefix &&
-    !isAssignmentPrefix
-  ) {
-    return null;
-  }
-
-  const kind = isAssignmentPrefix ? "ASSIGNMENT" : "NOTICE";
-  const lines = text.split("\n");
-  const firstLine = lines[0] || "";
-
-  const title = firstLine
-    .replace(/^📢\s*NOTICE:\s*/i, "")
-    .replace(/^📝\s*ASSIGNMENT:\s*/i, "")
-    .trim();
-
-  let dueText = "";
-  let bodyStartIndex = 1;
-
-  if (kind === "ASSIGNMENT" && lines[1] && /^Due:\s*/i.test(lines[1].trim())) {
-    dueText = lines[1]
-      .trim()
-      .replace(/^Due:\s*/i, "")
-      .trim();
-    bodyStartIndex = 2;
-  }
-
-  const body = lines.slice(bodyStartIndex).join("\n").trim();
-
-  return {
-    kind,
-    title: title || (kind === "ASSIGNMENT" ? "New Assignment" : "New Notice"),
-    dueText,
-    body,
-  };
+// renders forwarded label
+function renderForwardedLabel(color) {
+  return (
+    <View style={metaStyles.forwardedRow}>
+      <AppIcon name="arrow-redo-outline" size={12} color={color} />
+      <Text style={[metaStyles.forwardedText, { color }]}>Forwarded</Text>
+    </View>
+  );
 }
 
+// shows the source group of a forwarded announcement
+function AnnouncementOrigin({ origin, isAssignment, colors }) {
+  const captionColor = { color: colors.onSurfaceVariant };
+  const avatarColor = { backgroundColor: colors.secondaryContainer };
+
+  return (
+    <View style={announcementStyles.origin}>
+      <View style={announcementStyles.originRow}>
+        <View style={[announcementStyles.originAvatar, avatarColor]}>
+          <AppIcon
+            name="people"
+            size={15}
+            color={colors.onSecondaryContainer}
+          />
+        </View>
+        <Text style={[announcementStyles.originText, captionColor]}>
+          {origin.group}
+        </Text>
+      </View>
+      <View style={announcementStyles.originRow}>
+        <View style={[announcementStyles.originAvatar, avatarColor]}>
+          <Text
+            style={[
+              announcementStyles.originInitial,
+              { color: colors.onSecondaryContainer },
+            ]}
+          >
+            {Array.from(origin.author)[0]?.toUpperCase()}
+          </Text>
+          {!!origin.avatar && (
+            <ExpoImage
+              accessibilityLabel={`${origin.author}'s profile picture`}
+              source={{ uri: origin.avatar }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+            />
+          )}
+        </View>
+        <Text style={[announcementStyles.originText, captionColor]}>
+          {isAssignment ? "Assigned by " : "Posted by "}
+          {origin.author}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+// calculates media dimensions
 function computeMediaDimensions(aspectRatio) {
   const safeRatio =
     Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 4 / 3;
@@ -181,6 +200,7 @@ function computeMediaDimensions(aspectRatio) {
   };
 }
 
+// gets readable file name
 function getReadableFileName(rawName, rawUrl) {
   const trimmed = String(rawName || "").trim();
   if (trimmed && trimmed.toLowerCase() !== "attachment") {
@@ -199,136 +219,10 @@ function getReadableFileName(rawName, rawUrl) {
   return "Document";
 }
 
-function hashString(input) {
-  let hash = 0;
-  const str = String(input || "");
-  for (let i = 0; i < str.length; i += 1) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
-}
-
-function getSafeLocalVideoFileName(originalUrl, fileName) {
-  const cleanOriginal = unwrapMediaUrl(originalUrl).split("?")[0];
-  const urlLeaf = cleanOriginal.split("/").pop() || "";
-  const candidate = (urlLeaf || fileName || "video").replace(
-    /[^a-zA-Z0-9._-]/g,
-    "_",
-  );
-  const uniquePrefix = hashString(cleanOriginal || fileName);
-
-  if (/\.(mp4|mov|m4v|webm|mkv|3gp)$/i.test(candidate)) {
-    return `${uniquePrefix}_${candidate}`;
-  }
-  return `${uniquePrefix}_${candidate || "video"}.mp4`;
-}
-
-async function findCachedVideoOnDevice(originalUrl, fileName) {
-  if (Platform.OS === "web") return null;
-  const canonicalUrl = unwrapMediaUrl(originalUrl) || originalUrl;
-  if (localVideoCache.has(canonicalUrl)) {
-    return localVideoCache.get(canonicalUrl);
-  }
-
-  const safeName = getSafeLocalVideoFileName(canonicalUrl, fileName);
-
-  try {
-    if (FileSystem.File && FileSystem.Paths) {
-      const dir = new FileSystem.Directory(
-        FileSystem.Paths.cache,
-        "chat_videos",
-      );
-      const file = new FileSystem.File(dir, safeName);
-      if (file.exists && file.size > 0) {
-        localVideoCache.set(canonicalUrl, file.uri);
-        return file.uri;
-      }
-      return null;
-    }
-
-    const baseDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-    if (!baseDir) return null;
-
-    const fileUri = `${baseDir}chat_videos/${safeName}`;
-    const info = await FileSystem.getInfoAsync(fileUri);
-    if (info.exists && info.size > 0) {
-      localVideoCache.set(canonicalUrl, fileUri);
-      return fileUri;
-    }
-  } catch (err) {
-    console.warn("[VideoCache] Check failed:", err);
-  }
-
-  return null;
-}
-
-async function downloadVideoToDevice(
-  originalUrl,
-  downloadUrl,
-  fileName,
-  onProgress,
-) {
-  if (Platform.OS === "web") return downloadUrl;
-  const canonicalUrl = unwrapMediaUrl(originalUrl) || originalUrl;
-
-  const existing = await findCachedVideoOnDevice(canonicalUrl, fileName);
-  if (existing) return existing;
-
-  const safeName = getSafeLocalVideoFileName(canonicalUrl, fileName);
-
-  if (FileSystem.File && FileSystem.Paths) {
-    const dir = new FileSystem.Directory(FileSystem.Paths.cache, "chat_videos");
-    if (!dir.exists) {
-      dir.create({ intermediates: true });
-    }
-    const targetFile = new FileSystem.File(dir, safeName);
-    const downloaded = await FileSystem.File.downloadFileAsync(
-      downloadUrl,
-      targetFile,
-      { idempotent: true },
-    );
-    localVideoCache.set(canonicalUrl, downloaded.uri);
-    return downloaded.uri;
-  }
-
-  const baseDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-  const dirUri = `${baseDir}chat_videos/`;
-  await FileSystem.makeDirectoryAsync(dirUri, { intermediates: true }).catch(
-    () => {},
-  );
-  const fileUri = `${dirUri}${safeName}`;
-
-  const downloadResumable = FileSystem.createDownloadResumable(
-    downloadUrl,
-    fileUri,
-    {},
-    (progressEvent) => {
-      if (onProgress && progressEvent.totalBytesExpectedToWrite > 0) {
-        const pct = Math.round(
-          (progressEvent.totalBytesWritten /
-            progressEvent.totalBytesExpectedToWrite) *
-            100,
-        );
-        onProgress(pct);
-      }
-    },
-  );
-
-  const result = await downloadResumable.downloadAsync();
-  if (!result?.uri) {
-    throw new Error("Video download returned empty URI");
-  }
-
-  localVideoCache.set(canonicalUrl, result.uri);
-  return result.uri;
-}
-
 // shows image and video previews and handles opening them
 function MediaAttachmentView({
   url,
   isVideo,
-  isImage,
   fileName,
   initialWidth,
   initialHeight,
@@ -337,19 +231,25 @@ function MediaAttachmentView({
   onLongPress,
   overlay,
 }) {
-  const rawCanonical = unwrapMediaUrl(url) || url;
-  const canonicalUrl = isVideo
-    ? rawCanonical
-    : toDisplayableImageUrl(rawCanonical, fileName);
-  const thumbnailSourceUrl = isVideo
-    ? getVideoThumbnailUrl(canonicalUrl)
-    : canonicalUrl;
-
-  const displayUri = isImage
-    ? getProxyMediaUrl(canonicalUrl, fileName)
-    : isVideo
-      ? getProxyMediaUrl(thumbnailSourceUrl, fileName)
-      : canonicalUrl;
+  const canonicalUrl = unwrapMediaUrl(url) || url;
+  const fallbackUri =
+    isVideo && !/^https?:/i.test(canonicalUrl)
+      ? ""
+      : getProxyMediaUrl(
+          isVideo
+            ? getVideoThumbnailUrl(canonicalUrl)
+            : toDisplayableImageUrl(canonicalUrl, fileName),
+          fileName,
+        );
+  const previewUris = getChatMediaPreviewUrls(
+    canonicalUrl,
+    isVideo,
+    fallbackUri,
+  );
+  const [preview, setPreview] = useState(null);
+  const currentPreview = preview?.url === canonicalUrl ? preview : null;
+  const previewIndex = currentPreview?.index ?? 0;
+  const displayUri = previewUris[previewIndex];
 
   const cacheKey = String(canonicalUrl);
 
@@ -361,133 +261,32 @@ function MediaAttachmentView({
     if (hasKnownDimensions) {
       const r = Number(initialWidth) / Number(initialHeight);
       setCachedAspectRatio(cacheKey, r);
-      setCachedAspectRatio(rawCanonical, r);
       return r;
     }
-    const cachedRatio =
-      getCachedAspectRatio(cacheKey) ?? getCachedAspectRatio(rawCanonical);
+    const cachedRatio = getCachedAspectRatio(cacheKey);
     if (cachedRatio) {
       return cachedRatio;
     }
     return isVideo ? 9 / 16 : 4 / 3;
-  }, [
-    cacheKey,
-    rawCanonical,
-    hasKnownDimensions,
-    initialWidth,
-    initialHeight,
-    isVideo,
-  ]);
+  }, [cacheKey, hasKnownDimensions, initialWidth, initialHeight, isVideo]);
 
-  const [aspectRatio, setAspectRatio] = useState(initialRatio);
-  const [isLoaded, setIsLoaded] = useState(
-    Boolean(
-      hasKnownDimensions ||
-      getCachedAspectRatio(cacheKey) ||
-      getCachedAspectRatio(rawCanonical),
-    ),
-  );
-  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+  const aspectRatio = currentPreview?.ratio ?? initialRatio;
 
-  const remoteVideoUrl = isVideo
-    ? getProxyMediaUrl(canonicalUrl, fileName)
-    : null;
-  const [localVideoUri, setLocalVideoUri] = useState(() =>
-    isVideo && localVideoCache.has(canonicalUrl)
-      ? localVideoCache.get(canonicalUrl)
-      : Platform.OS === "web"
-        ? remoteVideoUrl
-        : null,
-  );
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState(null);
-  const isMountedRef = useRef(true);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!displayUri) return;
-
-    const cachedRatio =
-      getCachedAspectRatio(cacheKey) ?? getCachedAspectRatio(rawCanonical);
-    if (cachedRatio) {
-      setAspectRatio(cachedRatio);
-      setIsLoaded(true);
-      return;
+  const handleLoad = ({ source }) => {
+    let ratio;
+    if (!hasKnownDimensions && source?.width > 0 && source?.height > 0) {
+      ratio = source.width / source.height;
+      setCachedAspectRatio(cacheKey, ratio);
     }
+    setPreview({ url: canonicalUrl, index: previewIndex, loaded: true, ratio });
+  };
 
-    RNImage.getSize(
-      String(displayUri),
-      (w, h) => {
-        if (w && h && isMountedRef.current) {
-          const ratio = w / h;
-          setCachedAspectRatio(cacheKey, ratio);
-          setCachedAspectRatio(rawCanonical, ratio);
-          setAspectRatio(ratio);
-          setIsLoaded(true);
-        }
-      },
-      () => {
-        if (isMountedRef.current) {
-          setIsLoaded(true);
-        }
-      },
+  // the player consumes ranges from the proxy only while the viewer is open
+  const handleMediaPress = () => {
+    onOpenModal(
+      aspectRatio,
+      isVideo ? getProxyMediaUrl(canonicalUrl, fileName) : "",
     );
-  }, [displayUri, cacheKey, rawCanonical]);
-
-  useEffect(() => {
-    if (!isVideo || !canonicalUrl || localVideoUri) return;
-
-    findCachedVideoOnDevice(canonicalUrl, fileName).then((cachedUri) => {
-      if (cachedUri && isMountedRef.current) {
-        setLocalVideoUri(cachedUri);
-      }
-    });
-  }, [isVideo, canonicalUrl, fileName, localVideoUri]);
-
-  const handleMediaPress = async () => {
-    if (!isVideo) {
-      onOpenModal(aspectRatio, "");
-      return;
-    }
-
-    if (isDownloading || !remoteVideoUrl) return;
-
-    if (localVideoUri) {
-      onOpenModal(aspectRatio, localVideoUri);
-      return;
-    }
-
-    try {
-      setIsDownloading(true);
-      setDownloadProgress(0);
-      const savedUri = await downloadVideoToDevice(
-        canonicalUrl,
-        remoteVideoUrl,
-        fileName,
-        (pct) => {
-          if (isMountedRef.current) setDownloadProgress(pct);
-        },
-      );
-      if (isMountedRef.current) {
-        setLocalVideoUri(savedUri);
-        setIsDownloading(false);
-        setDownloadProgress(null);
-        onOpenModal(aspectRatio, savedUri);
-      }
-    } catch (err) {
-      console.error("[VideoDownload] Failed:", err);
-      if (isMountedRef.current) {
-        setIsDownloading(false);
-        setDownloadProgress(null);
-        onOpenModal(aspectRatio, remoteVideoUrl);
-      }
-    }
   };
 
   const dimensions = useMemo(
@@ -502,13 +301,7 @@ function MediaAttachmentView({
       <TouchableOpacity
         activeOpacity={0.85}
         accessibilityRole="button"
-        accessibilityLabel={
-          isVideo
-            ? localVideoUri
-              ? "Play video"
-              : "Download and play video"
-            : "View image"
-        }
+        accessibilityLabel={isVideo ? "Play video" : "View image"}
         onPress={handleMediaPress}
         onLongPress={onLongPress}
         delayLongPress={300}
@@ -517,46 +310,40 @@ function MediaAttachmentView({
           { width: dimensions.width, height: dimensions.height },
         ]}
       >
-        {!thumbnailFailed ? (
+        {displayUri ? (
           <ExpoImage
-            source={{ uri: String(displayUri) }}
-            style={[
-              styles.chatAttachmentImageDynamic,
-              !isLoaded && styles.imageLoading,
-            ]}
+            key={displayUri}
+            source={{ uri: displayUri }}
+            style={styles.chatAttachmentImageDynamic}
             contentFit="cover"
             cachePolicy="memory-disk"
-            transition={isLoaded ? 0 : 120}
-            onLoadEnd={() => setIsLoaded(true)}
-            onError={() => {
-              setThumbnailFailed(true);
-              setIsLoaded(true);
-            }}
+            loading="eager"
+            onLoad={handleLoad}
+            onError={() =>
+              setPreview({ url: canonicalUrl, index: previewIndex + 1 })
+            }
           />
+        ) : null}
+
+        {!isVideo && !currentPreview?.loaded ? (
+          <View style={styles.imageLoading} pointerEvents="none">
+            {displayUri ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <Text style={styles.imageUnavailable}>Preview unavailable</Text>
+            )}
+          </View>
         ) : null}
 
         {isVideo ? (
           <View style={styles.videoCenterOverlay}>
             <View style={styles.playIconCircleLarge}>
-              {isDownloading ? (
-                <View style={{ alignItems: "center" }}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  {downloadProgress !== null ? (
-                    <Text style={styles.downloadProgressText}>
-                      {downloadProgress}%
-                    </Text>
-                  ) : null}
-                </View>
-              ) : localVideoUri ? (
-                <AppIcon
-                  name="play"
-                  size={30}
-                  color="#FFFFFF"
-                  style={styles.playIconOffset}
-                />
-              ) : (
-                <AppIcon name="arrow-down" size={28} color="#FFFFFF" />
-              )}
+              <AppIcon
+                name="play"
+                size={30}
+                color="#FFFFFF"
+                style={styles.playIconOffset}
+              />
             </View>
 
             <View style={styles.videoTypeBadge}>
@@ -571,6 +358,7 @@ function MediaAttachmentView({
   );
 }
 
+// document attachment view component
 function DocumentAttachmentView({
   url,
   fileName,
@@ -661,6 +449,8 @@ function MessageBubble({
   onLongPress,
   onOpenMedia,
   onOpenAnnouncement,
+  onOpenMention,
+  onUnsentMessage,
 }) {
   const isMine =
     currentUserId != null &&
@@ -704,11 +494,38 @@ function MessageBubble({
     [isMine, theme.colors.primary],
   );
 
-  const triggerLongPress = () => onLongPress(message);
+  const actionAnchor = useRef(null);
+  const triggerLongPress = useCallback(() => {
+    if (message.local_status) {
+      onUnsentMessage?.(message);
+      return;
+    }
+    actionAnchor.current?.measureInWindow((x, y, width, height) => {
+      onLongPress(message, { x, y, width, height });
+    });
+  }, [message, onLongPress, onUnsentMessage]);
 
+  // renders receipt
   const renderReceipt = (color) =>
     isMine &&
-    !isDeleted && (
+    !isDeleted &&
+    (message.local_status ? (
+      <Text
+        accessibilityRole={
+          message.local_status === "failed" ? "button" : undefined
+        }
+        onPress={
+          message.local_status === "failed" ? triggerLongPress : undefined
+        }
+        style={[styles.messageTime, { color }]}
+      >
+        {message.local_status === "failed"
+          ? "Failed · Retry"
+          : message.local_status === "uploading"
+            ? "Uploading…"
+            : "Sending…"}
+      </Text>
+    ) : (
       <AppIcon
         name={messageStatus === "SEEN" ? "check-all" : "check"}
         size={15}
@@ -716,8 +533,9 @@ function MessageBubble({
         accessible
         accessibilityLabel={messageStatus === "SEEN" ? "Read" : "Sent"}
       />
-    );
+    ));
 
+  // renders the message time and delivery status
   const renderMetaFooter = (extraStyle, overMedia = false) => (
     <View style={[metaStyles.row, extraStyle]}>
       {!isDeleted && isStarred && (
@@ -755,6 +573,11 @@ function MessageBubble({
     </View>
   );
 
+  const announcement = useMemo(
+    () => parseAnnouncementMessage(messageType, message.content, isForwarded),
+    [messageType, message.content, isForwarded],
+  );
+
   if (isDeleted) {
     return (
       <View
@@ -765,6 +588,8 @@ function MessageBubble({
       >
         <Pressable onLongPress={triggerLongPress} delayLongPress={300}>
           <View
+            ref={actionAnchor}
+            collapsable={false}
             style={[
               styles.messageBubble,
               isMine ? styles.myBubble : styles.otherBubble,
@@ -794,13 +619,11 @@ function MessageBubble({
     );
   }
 
-  const announcement = useMemo(
-    () => parseAnnouncementMessage(messageType, message.content),
-    [messageType, message.content],
-  );
-
   if (announcement) {
     const isAssignment = announcement.kind === "ASSIGNMENT";
+    const canOpen = !isForwarded || !!announcement.sourceChatId;
+    const announcementAttachments =
+      isForwarded && isAssignment ? [] : attachments;
     const accentColor = isAssignment
       ? theme.colors.tertiary
       : theme.colors.primary;
@@ -812,9 +635,21 @@ function MessageBubble({
       : theme.colors.onPrimaryContainer;
 
     return (
-      <View style={announcementStyles.wrapper}>
+      <View
+        ref={actionAnchor}
+        collapsable={false}
+        style={announcementStyles.wrapper}
+      >
         <Pressable
-          onPress={() => onOpenAnnouncement?.(announcement.kind)}
+          onPress={
+            canOpen
+              ? () =>
+                  onOpenAnnouncement?.(
+                    announcement.kind,
+                    announcement.sourceChatId,
+                  )
+              : undefined
+          }
           onLongPress={triggerLongPress}
           delayLongPress={300}
           style={[
@@ -826,6 +661,7 @@ function MessageBubble({
             },
           ]}
         >
+          {isForwarded && renderForwardedLabel(theme.colors.onSurfaceVariant)}
           <View style={announcementStyles.topRow}>
             <View
               style={[announcementStyles.badge, { backgroundColor: badgeBg }]}
@@ -840,7 +676,7 @@ function MessageBubble({
               </Text>
             </View>
 
-            {!!message.sender_name && (
+            {!announcement.origin && !!message.sender_name && (
               <Text
                 numberOfLines={1}
                 style={[
@@ -861,6 +697,14 @@ function MessageBubble({
           >
             {announcement.title}
           </Text>
+
+          {!!announcement.origin && (
+            <AnnouncementOrigin
+              origin={announcement.origin}
+              isAssignment={isAssignment}
+              colors={theme.colors}
+            />
+          )}
 
           {!!announcement.dueText && (
             <View
@@ -892,19 +736,19 @@ function MessageBubble({
                 { color: theme.colors.onSurfaceVariant },
               ]}
             >
-              {renderLinkedText(
-                announcement.body,
-                {
+              <LinkedText
+                content={announcement.body}
+                linkStyle={{
                   color: theme.colors.primary,
                   textDecorationLine: "underline",
                   fontWeight: "600",
-                },
-                triggerLongPress,
-              )}
+                }}
+                onLongPress={triggerLongPress}
+              />
             </Text>
           )}
 
-          {attachments.map((attachment, index) => {
+          {announcementAttachments.map((attachment, index) => {
             if (!attachment || typeof attachment !== "object") return null;
 
             const rawUrl =
@@ -961,7 +805,6 @@ function MessageBubble({
                   }
                   url={url}
                   isVideo={isVideo}
-                  isImage={isImage}
                   fileName={fileName}
                   initialWidth={attachment.WIDTH ?? attachment.width ?? null}
                   initialHeight={attachment.HEIGHT ?? attachment.height ?? null}
@@ -1003,14 +846,20 @@ function MessageBubble({
               { borderTopColor: theme.colors.outlineVariant },
             ]}
           >
-            <View style={announcementStyles.ctaRow}>
-              <Text
-                style={[announcementStyles.ctaText, { color: accentColor }]}
-              >
-                {isAssignment ? "View & Submit Assignment" : "View All Notices"}
-              </Text>
-              <AppIcon name="chevron-forward" size={15} color={accentColor} />
-            </View>
+            {canOpen && (
+              <View style={announcementStyles.ctaRow}>
+                <Text
+                  style={[announcementStyles.ctaText, { color: accentColor }]}
+                >
+                  {announcement.sourceChatId
+                    ? "Open Group Assignments"
+                    : isAssignment
+                      ? "View & Submit Assignment"
+                      : "View All Notices"}
+                </Text>
+                <AppIcon name="chevron-forward" size={15} color={accentColor} />
+              </View>
+            )}
 
             <View style={metaStyles.announcementMetaRow}>
               {isStarred && (
@@ -1162,6 +1011,7 @@ function MessageBubble({
             fileName={fileName}
             isMine={isMine}
             theme={theme}
+            durationSeconds={attachment.DURATION_SECONDS}
             onLongPress={triggerLongPress}
           />
         );
@@ -1177,7 +1027,6 @@ function MessageBubble({
             }
             url={url}
             isVideo={isVideo}
-            isImage={isImage}
             fileName={fileName}
             initialWidth={initialWidth}
             initialHeight={initialHeight}
@@ -1227,20 +1076,15 @@ function MessageBubble({
     >
       <Pressable onLongPress={triggerLongPress} delayLongPress={300}>
         <View
+          ref={actionAnchor}
+          collapsable={false}
           style={[
             styles.messageBubble,
             isMine ? styles.myBubble : styles.otherBubble,
             showMediaTimestamp && styles.mediaMessageBubble,
           ]}
         >
-          {isForwarded && (
-            <View style={metaStyles.forwardedRow}>
-              <AppIcon name="arrow-redo-outline" size={12} color={metaColor} />
-              <Text style={[metaStyles.forwardedText, { color: metaColor }]}>
-                Forwarded
-              </Text>
-            </View>
-          )}
+          {isForwarded && renderForwardedLabel(metaColor)}
 
           {!isMine && (
             <Text style={styles.senderName}>
@@ -1289,7 +1133,7 @@ function MessageBubble({
               >
                 {isReplyDeleted
                   ? "This message was deleted"
-                  : replyPreview.content ||
+                  : getMessageDisplayContent(replyPreview) ||
                     (replyPreview.message_type === "IMAGE"
                       ? "Photo"
                       : replyPreview.message_type === "VIDEO"
@@ -1317,10 +1161,55 @@ function MessageBubble({
                   isMine ? styles.myMessageText : styles.otherMessageText,
                 ]}
               >
-                {renderLinkedText(
-                  message.content,
-                  bubbleLinkStyle,
-                  triggerLongPress,
+                {splitMentionText(
+                  String(message.content),
+                  message.mention_ranges,
+                ).map(({ text, mention, target }, index) =>
+                  mention ? (
+                    <Text
+                      key={index}
+                      style={bubbleLinkStyle}
+                      accessibilityRole={onOpenMention ? "button" : undefined}
+                      onLongPress={triggerLongPress}
+                      onPress={
+                        onOpenMention
+                          ? (event) => {
+                              event.stopPropagation();
+                              const { pageX, pageY } = event.nativeEvent;
+                              if (
+                                Number.isFinite(pageX) &&
+                                Number.isFinite(pageY) &&
+                                (pageX || pageY)
+                              ) {
+                                onOpenMention({
+                                  text,
+                                  target,
+                                  anchor: { x: pageX, y: pageY },
+                                });
+                              } else {
+                                actionAnchor.current?.measureInWindow(
+                                  (x, y, width, height) =>
+                                    onOpenMention({
+                                      text,
+                                      target,
+                                      anchor: { x, y, width, height },
+                                    }),
+                                );
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      {text}
+                    </Text>
+                  ) : (
+                    <LinkedText
+                      key={index}
+                      content={text}
+                      linkStyle={bubbleLinkStyle}
+                      onLongPress={triggerLongPress}
+                    />
+                  ),
                 )}
               </Text>
 
@@ -1436,6 +1325,32 @@ const announcementStyles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     flexShrink: 1,
+  },
+  origin: {
+    gap: 6,
+    marginTop: 8,
+  },
+  originRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  originAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  originText: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  originInitial: {
+    fontSize: 12,
+    fontWeight: "700",
   },
   title: {
     fontSize: 18,

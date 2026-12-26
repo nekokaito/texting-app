@@ -1,6 +1,8 @@
+// light and dark theme colors
 export const brandYellow = "#F5DF25";
 export const onBrandYellow = "#101110";
 
+// gets default wallpaper color
 export const getDefaultWallpaperColor = (dark) =>
   dark ? "#000000" : "#FFFFFF";
 

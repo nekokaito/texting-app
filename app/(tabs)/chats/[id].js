@@ -1,3 +1,8 @@
+import {
+  GroupAudienceDialog,
+  RoleDot,
+} from "../../../components/chat-info/GroupRolePicker";
+import AnchoredMenu from "../../../components/AnchoredMenu";
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import AppIcon from "../../../components/AppIcon";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -7,7 +12,14 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -21,7 +33,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Menu, Portal, useTheme } from "react-native-paper";
+import { Chip, Menu, Portal, Snackbar, useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ChatWallpaperModal from "../../../components/chat-info/ChatWallpaperModal";
@@ -29,6 +41,7 @@ import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
 import MediaViewerModal from "../../../components/chat/MediaViewerModal";
+import MentionActions from "../../../components/chat/MentionActions";
 import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
 import { API_URL } from "../../../constants/API";
@@ -37,7 +50,11 @@ import { useChatAttachments } from "../../../hooks/useChatAttachments";
 import { useChatMessages } from "../../../hooks/useChatMessages";
 import { useChatSession } from "../../../hooks/useChatSession";
 import { useSocket } from "../../../hooks/useSocket";
-import { getCachedChats } from "../../../services/chatCacheService";
+import {
+  getCachedChats,
+  patchCachedMessages,
+} from "../../../services/chatCacheService";
+import { fetchChats } from "../../../services/chatService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
@@ -47,19 +64,30 @@ import {
 import { createChatStyles } from "../../../styles/chatStyles";
 import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 
+import { confirmedMessageId } from "../../../utils/messageReconciliation.mjs";
 import { selectGroupPins } from "../../../utils/messageUtils";
 
-const keyExtractor = (item, index) => String(item.message_id ?? index);
+// uses the item id as the list key
+const keyExtractor = (item) =>
+  item.client_message_id
+    ? `client:${item.sender_id}:${item.client_message_id}`
+    : String(item.message_id);
 
+// opens the conversation identified by the route
 export default function ChatPage() {
   const { id } = useLocalSearchParams();
+  const chatId = Array.isArray(id) ? id[0] : id;
+  return <ChatConversation key={chatId} chatId={chatId} />;
+}
+
+// shows the message timeline and composer
+function ChatConversation({ chatId }) {
   const chatSocket = useSocket();
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const styles = useMemo(() => createChatStyles(theme), [theme]);
-  const chatId = Array.isArray(id) ? id[0] : id;
 
   const flatListRef = useRef(null);
   const scrollOffsetRef = useRef(0);
@@ -87,6 +115,7 @@ export default function ChatPage() {
   const [chatMenuVisible, setChatMenuVisible] = useState(false);
   const [muteStatusLoading, setMuteStatusLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
+  const [activeMention, setActiveMention] = useState(null);
 
   const cachedHeaderChat = useMemo(
     () =>
@@ -103,7 +132,13 @@ export default function ChatPage() {
       cachedHeaderChat?.OTHER_IS_ONLINE === true,
   );
   const [otherUserLastSeen, setOtherUserLastSeen] = useState(null);
+  const [audience, setAudience] = useState(null);
+  const selectedRole = audience?.chatId === chatId ? audience.role : null;
+  const roleId = selectedRole?.id ?? null;
+  const [audienceDialogChatId, setAudienceDialogChatId] = useState(null);
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
+  const [assignmentOpenError, setAssignmentOpenError] = useState("");
+  const checkingAssignmentGroup = useRef(false);
 
   const [pinnedItems, setPinnedItems] = useState([]);
   const pinnedRequestId = useRef(0);
@@ -137,8 +172,14 @@ export default function ChatPage() {
     setError,
     sendMessage,
     sendAttachment,
+    handleUnsentMessage,
     sending,
     uploading,
+    mediaBusy,
+    mediaError,
+    setMediaError,
+    canCancelUpload,
+    cancelUpload,
     replyMessage,
     setReplyMessage,
     editingMessage,
@@ -153,6 +194,7 @@ export default function ChatPage() {
     text,
     setText,
     fetchMessages,
+    messagesRef,
     addIncomingMessage,
   } = useChatMessages({
     chatId,
@@ -160,9 +202,11 @@ export default function ChatPage() {
     currentUserId,
   });
 
-  const { capturePhoto, recordVideo, pickMedia, pickDocument } =
+  const { capturePhoto, recordVideo, pickMedia, pickDocument, pickerOpen } =
     useChatAttachments({
+      attachment: selectedAttachment,
       onAttachmentSelected: setSelectedAttachment,
+      onError: setMediaError,
       onCloseMenu: () => setAttachmentMenuVisible(false),
     });
 
@@ -262,6 +306,16 @@ export default function ChatPage() {
       OTHER_PROFILE_PICTURE: otherMsg.sender_avatar || null,
     };
   }, [chatInfo, messages, currentUserId, chatId]);
+  const canChooseAudience =
+    !!token &&
+    !editingMessage &&
+    (resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup);
+  // opens the recipient picker for a group announcement
+  const openAudienceDialog = () => {
+    setAttachmentMenuVisible(false);
+    Keyboard.dismiss();
+    setAudienceDialogChatId(chatId);
+  };
 
   // restores the last saved position in the message list
   const applySavedScrollOffset = useCallback(() => {
@@ -288,19 +342,6 @@ export default function ChatPage() {
       animated,
     });
   }, []);
-
-  useEffect(() => {
-    scrollOffsetRef.current = 0;
-    isRestoringScrollRef.current = false;
-    userHasScrolledRef.current = false;
-    isUserDraggingRef.current = false;
-    previousMessagesLengthRef.current = 0;
-    isNearBottomRef.current = true;
-    pinnedRequestId.current += 1;
-    setPinnedItems([]);
-    setDismissedPinKeys([]);
-    setActionMessage(null);
-  }, [chatId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -349,22 +390,32 @@ export default function ChatPage() {
     ]),
   );
 
-  const latestMessageId = messages[messages.length - 1]?.message_id;
+  const latestMessageId = confirmedMessageId(
+    messages.findLast((message) => confirmedMessageId(message)),
+  );
 
   // only mark messages seen while this conversation is visible
   useFocusEffect(
     useCallback(() => {
       if (!chatSocket || !chatId || !latestMessageId || loading) return;
 
+      let timer;
       const markSeen = () => {
-        if (chatSocket.connected && AppState.currentState === "active") {
-          chatSocket.emit("chat_seen", { chatId, throughId: latestMessageId });
-        }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (chatSocket.connected && AppState.currentState === "active") {
+            chatSocket.emit("chat_seen", {
+              chatId,
+              throughId: latestMessageId,
+            });
+          }
+        }, 100);
       };
       markSeen();
       chatSocket.on("connect", markSeen);
       const subscription = AppState.addEventListener("change", markSeen);
       return () => {
+        clearTimeout(timer);
         chatSocket.off("connect", markSeen);
         subscription.remove();
       };
@@ -377,19 +428,31 @@ export default function ChatPage() {
     const socket = chatSocket;
     if (!socket) return;
 
-    const join = () => socket.emit("join_chat", { chatId });
-    const rejoin = () => {
-      join();
-      fetchMessages();
+    let subscribed = true;
+    const join = (reconnecting = false) => {
+      const afterId = confirmedMessageId(
+        messagesRef.current.findLast(
+          (message) =>
+            String(message.chat_id) === String(chatId) &&
+            confirmedMessageId(message),
+        ),
+      );
+      socket.timeout(3000).emit("join_chat", { chatId }, (error, result) => {
+        if (subscribed && socket.connected && (error || result?.joined)) {
+          if (reconnecting || afterId) fetchMessages({ afterId });
+        }
+      });
     };
     if (socket.connected) join();
+    const rejoin = () => join(true);
     socket.on("connect", rejoin);
 
     return () => {
+      subscribed = false;
       socket.off("connect", rejoin);
       if (socket.connected) socket.emit("leave_chat", { chatId });
     };
-  }, [chatId, token, chatSocket, fetchMessages]);
+  }, [chatId, token, chatSocket, fetchMessages, messagesRef]);
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -424,11 +487,22 @@ export default function ChatPage() {
         payload?.text;
 
       if (!targetId || updatedText === undefined) return;
+      const mentionRanges = payload?.mentionRanges ?? [];
+      patchCachedMessages(chatId, new Set([String(targetId)]), {
+        MESSAGE_TEXT: String(updatedText),
+        MENTION_RANGES: mentionRanges,
+        IS_EDITED: "Y",
+      });
 
       setMessages((prev) =>
         prev.map((m) =>
           String(m.message_id) === String(targetId)
-            ? { ...m, content: String(updatedText), is_edited: true }
+            ? {
+                ...m,
+                content: String(updatedText),
+                mention_ranges: mentionRanges,
+                is_edited: true,
+              }
             : m,
         ),
       );
@@ -468,11 +542,27 @@ export default function ChatPage() {
       }
     };
 
+    const handleGroupProfileUpdated = ({
+      chatId: updatedChatId,
+      GROUP_PROFILE_PICTURE,
+    }) => {
+      if (
+        String(updatedChatId) === String(chatId) &&
+        GROUP_PROFILE_PICTURE !== undefined
+      ) {
+        setChatInfo(
+          (current) => current && { ...current, GROUP_PROFILE_PICTURE },
+        );
+      }
+    };
+
+    // subscribes to live message and group updates
     socket.on("receive_message", handleReceiveMessage);
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("group_pinned_update", handlePinnedUpdate);
     socket.on("chat_wallpaper_updated", handleWallpaperUpdated);
+    socket.on("group_profile_updated", handleGroupProfileUpdated);
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
@@ -480,6 +570,7 @@ export default function ChatPage() {
       socket.off("message_deleted", handleMessageDeleted);
       socket.off("group_pinned_update", handlePinnedUpdate);
       socket.off("chat_wallpaper_updated", handleWallpaperUpdated);
+      socket.off("group_profile_updated", handleGroupProfileUpdated);
     };
   }, [
     chatId,
@@ -519,6 +610,17 @@ export default function ChatPage() {
         return;
       const ids = new Set((statusUpdate.messageIds ?? [messageId]).map(String));
       const nextStatus = String(status).toUpperCase();
+      if (
+        currentUserId == null ||
+        String(currentUserId) === String(statusUpdate.userId)
+      )
+        return;
+      patchCachedMessages(
+        chatId,
+        ids,
+        { MESSAGE_STATUS: nextStatus },
+        currentUserId,
+      );
 
       setMessages((previousMessages) =>
         previousMessages.map((message) => {
@@ -614,6 +716,16 @@ export default function ChatPage() {
         cancelled = true;
       };
     }, [chatId, token, cachedHeaderChat]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const onRemoved = ({ chatId: removedChatId }) => {
+        if (String(removedChatId) === String(chatId)) router.replace("/chats");
+      };
+      chatSocket?.on("group_member_removed", onRemoved);
+      return () => chatSocket?.off("group_member_removed", onRemoved);
+    }, [chatId, chatSocket, router]),
   );
 
   useEffect(() => {
@@ -716,6 +828,7 @@ export default function ChatPage() {
   }, [messages.length, loadingOlder, scrollToAbsoluteBottom]);
 
   useEffect(() => {
+    let scrollTimer;
     const handleKeyboardShow = () => {
       if (
         !isScreenFocusedRef.current ||
@@ -725,7 +838,8 @@ export default function ChatPage() {
         return;
       }
       if (isNearBottomRef.current || !userHasScrolledRef.current) {
-        setTimeout(() => {
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
           scrollToAbsoluteBottom(true);
         }, 60);
       }
@@ -742,14 +856,17 @@ export default function ChatPage() {
     }
 
     return () => {
+      clearTimeout(scrollTimer);
       subscriptions.forEach((sub) => sub.remove());
     };
   }, [scrollToAbsoluteBottom]);
 
+  // sends an outgoing text message
   const handleSendMessage = async () => {
     const wasEditing = Boolean(editingMessage);
-    const success = await sendMessage();
+    const success = await sendMessage(roleId);
     if (success && !wasEditing) {
+      setAudience(null);
       isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
       isNearBottomRef.current = true;
@@ -760,9 +877,11 @@ export default function ChatPage() {
     }
   };
 
+  // sends the selected attachment as a chat message
   const handleSendAttachment = async (attachmentOverride = null) => {
-    const success = await sendAttachment(attachmentOverride);
+    const success = await sendAttachment(attachmentOverride, roleId);
     if (success) {
+      setAudience(null);
       isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
       isNearBottomRef.current = true;
@@ -773,6 +892,7 @@ export default function ChatPage() {
     }
   };
 
+  // retries the outgoing message selected in the actions menu
   const handleRetry = () => {
     setError("");
     fetchMessages();
@@ -788,10 +908,12 @@ export default function ChatPage() {
     return map;
   }, [messages]);
 
-  const handleMessageLongPress = useCallback((message) => {
-    setActionMessage(message);
+  // opens the actions for a long-pressed message
+  const handleMessageLongPress = useCallback((message, anchor) => {
+    setActionMessage({ message, anchor });
   }, []);
 
+  // opens the full-screen attachment viewer
   const handleOpenMedia = useCallback((mediaPayload) => {
     setActiveMedia({
       url: mediaPayload.url || "",
@@ -803,19 +925,66 @@ export default function ChatPage() {
     setViewerVisible(true);
   }, []);
 
+  // opens the notice or assignment linked from a message
   const handleOpenAnnouncement = useCallback(
-    (kind) => {
+    async (kind, sourceChatId, itemId) => {
       if (!chatId) return;
-      prepareForNavigation();
-      if (kind === "ASSIGNMENT") {
-        router.push(`/chats/assignments/${chatId}`);
-      } else {
-        router.push(`/chats/notices/${chatId}`);
+      if (sourceChatId) {
+        if (!token || checkingAssignmentGroup.current) return;
+        checkingAssignmentGroup.current = true;
+        setAssignmentOpenError("");
+        try {
+          // check current membership before opening the source group's assignments
+          const { chats } = await fetchChats(token, {
+            chatId: sourceChatId,
+            category: "groups",
+          });
+          if (!isScreenFocusedRef.current) return;
+          if (
+            !chats.some(
+              (chat) =>
+                String(chat.CHAT_ID ?? chat.chatId) === String(sourceChatId),
+            )
+          ) {
+            setAssignmentOpenError("You are not in the original group.");
+            return;
+          }
+          prepareForNavigation();
+          router.push(`/chats/assignments/${sourceChatId}`);
+        } catch {
+          if (isScreenFocusedRef.current) {
+            setAssignmentOpenError(
+              "Could not check group membership. Try again.",
+            );
+          }
+        } finally {
+          checkingAssignmentGroup.current = false;
+        }
+        return;
       }
+      prepareForNavigation();
+      router.push({
+        pathname:
+          kind === "ASSIGNMENT"
+            ? "/chats/assignments/[id]"
+            : "/chats/notices/[id]",
+        params: itemId ? { id: chatId, itemId } : { id: chatId },
+      });
     },
-    [chatId, router, prepareForNavigation],
+    [chatId, token, router, prepareForNavigation],
   );
 
+  const unsentAction = useRef(handleUnsentMessage);
+  useLayoutEffect(() => {
+    unsentAction.current = handleUnsentMessage;
+  }, [handleUnsentMessage]);
+  // opens the available actions for an unsent message
+  const onUnsentMessage = useCallback(
+    (message) => unsentAction.current(message),
+    [],
+  );
+
+  // renders a message in the conversation timeline
   const renderMessageItem = useCallback(
     ({ item }) => {
       if (item.message_type === "WALLPAPER_CHANGE") {
@@ -838,8 +1007,10 @@ export default function ChatPage() {
           theme={theme}
           styles={styles}
           onLongPress={handleMessageLongPress}
+          onUnsentMessage={onUnsentMessage}
           onOpenMedia={handleOpenMedia}
           onOpenAnnouncement={handleOpenAnnouncement}
+          onOpenMention={setActiveMention}
         />
       );
     },
@@ -849,8 +1020,122 @@ export default function ChatPage() {
       theme,
       styles,
       handleMessageLongPress,
+      onUnsentMessage,
       handleOpenMedia,
       handleOpenAnnouncement,
+    ],
+  );
+
+  // keep the virtualized list independent of composer keystrokes
+  const messageList = useMemo(
+    () => (
+      <FlatList
+        ref={flatListRef}
+        data={invertedMessages}
+        inverted={invertedMessages.length > 0}
+        keyExtractor={keyExtractor}
+        renderItem={renderMessageItem}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={11}
+        contentContainerStyle={[
+          styles.messageList,
+          { paddingTop: 18, paddingBottom: 18 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        scrollsToTop={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+        removeClippedSubviews={false}
+        onLayout={() => {
+          if (isRestoringScrollRef.current) {
+            applySavedScrollOffset();
+          }
+        }}
+        onContentSizeChange={() => {
+          if (isRestoringScrollRef.current) {
+            applySavedScrollOffset();
+          }
+        }}
+        onScrollBeginDrag={() => {
+          isRestoringScrollRef.current = false;
+          isUserDraggingRef.current = true;
+          userHasScrolledRef.current = true;
+        }}
+        onScrollEndDrag={() => {
+          isUserDraggingRef.current = false;
+        }}
+        onMomentumScrollEnd={() => {
+          isUserDraggingRef.current = false;
+        }}
+        onScroll={({ nativeEvent }) => {
+          const distanceFromBottom = nativeEvent.contentOffset.y;
+
+          if (isRestoringScrollRef.current) {
+            if (
+              scrollOffsetRef.current > 0 &&
+              Math.abs(distanceFromBottom - scrollOffsetRef.current) > 2
+            ) {
+              applySavedScrollOffset();
+            }
+            return;
+          }
+
+          if (!isScreenFocusedRef.current) {
+            return;
+          }
+
+          scrollOffsetRef.current = distanceFromBottom;
+
+          const distanceFromTop =
+            nativeEvent.contentSize.height -
+            nativeEvent.layoutMeasurement.height -
+            nativeEvent.contentOffset.y;
+
+          if (distanceFromBottom > 8) {
+            userHasScrolledRef.current = true;
+            isNearBottomRef.current = distanceFromBottom <= 24;
+          } else {
+            userHasScrolledRef.current = false;
+            isNearBottomRef.current = true;
+          }
+
+          if (
+            userHasScrolledRef.current &&
+            hasMore &&
+            !loadingOlder &&
+            distanceFromTop < 140
+          ) {
+            loadOlderMessages();
+          }
+        }}
+        scrollEventThrottle={16}
+        ListHeaderComponent={<View style={{ height: 14 }} />}
+        ListFooterComponent={
+          loadingOlder ? (
+            <View style={{ paddingVertical: 12, alignItems: "center" }}>
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+          </View>
+        }
+      />
+    ),
+    [
+      invertedMessages,
+      renderMessageItem,
+      styles,
+      applySavedScrollOffset,
+      hasMore,
+      loadingOlder,
+      loadOlderMessages,
+      theme.colors.primary,
     ],
   );
 
@@ -871,10 +1156,8 @@ export default function ChatPage() {
           />
         ),
         headerRight: () => (
-          <Menu
+          <AnchoredMenu
             visible={chatMenuVisible}
-            anchorPosition="bottom"
-            style={{ marginTop: 8 }}
             onDismiss={() => setChatMenuVisible(false)}
             anchor={
               <Pressable
@@ -935,7 +1218,7 @@ export default function ChatPage() {
                 router.push(`/chats/info/${chatId}`);
               }}
             />
-          </Menu>
+          </AnchoredMenu>
         ),
       }}
     />
@@ -1033,7 +1316,13 @@ export default function ChatPage() {
               >
                 <Pressable
                   style={pinnedStyles.bannerMain}
-                  onPress={() => handleOpenAnnouncement(activePinnedItem.kind)}
+                  onPress={() =>
+                    handleOpenAnnouncement(
+                      activePinnedItem.kind,
+                      null,
+                      activePinnedItem.id,
+                    )
+                  }
                 >
                   <View
                     style={[
@@ -1131,11 +1420,14 @@ export default function ChatPage() {
               </View>
             ))}
 
-          {attachmentMenuVisible && (
+          {attachmentMenuVisible && !mediaBusy && !pickerOpen && (
             <AttachmentMenu
               styles={styles}
               onMediaPress={pickMedia}
               onDocumentPress={pickDocument}
+              onCustomSendPress={
+                canChooseAudience ? openAudienceDialog : undefined
+              }
             />
           )}
 
@@ -1147,114 +1439,50 @@ export default function ChatPage() {
             </Pressable>
           ) : null}
 
-          <FlatList
-            ref={flatListRef}
-            data={invertedMessages}
-            inverted={invertedMessages.length > 0}
-            keyExtractor={keyExtractor}
-            renderItem={renderMessageItem}
-            initialNumToRender={25}
-            maxToRenderPerBatch={25}
-            windowSize={11}
-            contentContainerStyle={[
-              styles.messageList,
-              { paddingTop: 18, paddingBottom: 18 },
-            ]}
-            showsVerticalScrollIndicator={false}
-            scrollsToTop={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentInsetAdjustmentBehavior="never"
-            automaticallyAdjustContentInsets={false}
-            removeClippedSubviews={false}
-            onLayout={() => {
-              if (isRestoringScrollRef.current) {
-                applySavedScrollOffset();
-              }
-            }}
-            onContentSizeChange={() => {
-              if (isRestoringScrollRef.current) {
-                applySavedScrollOffset();
-              }
-            }}
-            onScrollBeginDrag={() => {
-              isRestoringScrollRef.current = false;
-              isUserDraggingRef.current = true;
-              userHasScrolledRef.current = true;
-            }}
-            onScrollEndDrag={() => {
-              isUserDraggingRef.current = false;
-            }}
-            onMomentumScrollEnd={() => {
-              isUserDraggingRef.current = false;
-            }}
-            onScroll={({ nativeEvent }) => {
-              const distanceFromBottom = nativeEvent.contentOffset.y;
+          {messageList}
 
-              if (isRestoringScrollRef.current) {
-                if (
-                  scrollOffsetRef.current > 0 &&
-                  Math.abs(distanceFromBottom - scrollOffsetRef.current) > 2
-                ) {
-                  applySavedScrollOffset();
-                }
-                return;
-              }
-
-              if (!isScreenFocusedRef.current) {
-                return;
-              }
-
-              scrollOffsetRef.current = distanceFromBottom;
-
-              const distanceFromTop =
-                nativeEvent.contentSize.height -
-                nativeEvent.layoutMeasurement.height -
-                nativeEvent.contentOffset.y;
-
-              if (distanceFromBottom > 8) {
-                userHasScrolledRef.current = true;
-                isNearBottomRef.current = distanceFromBottom <= 24;
-              } else {
-                userHasScrolledRef.current = false;
-                isNearBottomRef.current = true;
-              }
-
-              if (
-                userHasScrolledRef.current &&
-                hasMore &&
-                !loadingOlder &&
-                distanceFromTop < 140
-              ) {
-                loadOlderMessages();
-              }
-            }}
-            scrollEventThrottle={16}
-            ListHeaderComponent={<View style={{ height: 14 }} />}
-            ListFooterComponent={
-              loadingOlder ? (
-                <View style={{ paddingVertical: 12, alignItems: "center" }}>
-                  <ActivityIndicator
-                    size="small"
-                    color={theme.colors.primary}
-                  />
-                </View>
-              ) : null
-            }
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>
-                  No messages yet. Say hello!
-                </Text>
-              </View>
-            }
-          />
-
+          {canChooseAudience && selectedRole && (
+            <Chip
+              compact
+              style={{
+                alignSelf: "flex-start",
+                marginHorizontal: 12,
+                marginBottom: 4,
+              }}
+              icon={() => <RoleDot color={selectedRole.color} />}
+              onPress={openAudienceDialog}
+              onClose={() => setAudience(null)}
+              closeIconAccessibilityLabel="Clear custom audience"
+            >
+              Send to {selectedRole.name}
+            </Chip>
+          )}
+          {canChooseAudience && audienceDialogChatId === chatId && (
+            <GroupAudienceDialog
+              chatId={chatId}
+              token={token}
+              selectedRole={selectedRole}
+              reply={!!replyMessage}
+              onClose={() => setAudienceDialogChatId(null)}
+              onSelect={(role) => {
+                setAudience(role ? { chatId, role } : null);
+                setAudienceDialogChatId(null);
+              }}
+            />
+          )}
           <ChatComposer
             styles={styles}
             theme={theme}
             text={text}
             setText={setText}
+            mentionChatId={
+              (resolvedChatInfo?.CHAT_TYPE === "GROUP" ||
+                resolvedChatInfo?.isGroup) &&
+              !editingMessage?.is_forwarded
+                ? chatId
+                : null
+            }
+            token={token}
             replyMessage={replyMessage}
             currentUserId={currentUserId}
             onClearReply={() => setReplyMessage(null)}
@@ -1269,7 +1497,7 @@ export default function ChatPage() {
             onTakePhoto={capturePhoto}
             onRecordVideo={recordVideo}
             onSend={
-              selectedAttachment && !editingMessage
+              selectedAttachment && !editingMessage && !uploading
                 ? () => handleSendAttachment()
                 : handleSendMessage
             }
@@ -1278,6 +1506,11 @@ export default function ChatPage() {
             }
             sending={sending}
             uploading={uploading}
+            mediaDisabled={mediaBusy || pickerOpen || uploading}
+            mediaError={mediaError}
+            onClearMediaError={() => setMediaError("")}
+            canCancelUpload={canCancelUpload}
+            onCancelUpload={cancelUpload}
           />
         </KeyboardAvoidingView>
       </View>
@@ -1304,24 +1537,48 @@ export default function ChatPage() {
         onClose={() => setViewerVisible(false)}
       />
 
-      <MessageActionsModal
-        visible={Boolean(actionMessage)}
-        message={actionMessage}
-        currentUserId={currentUserId}
-        token={token}
-        theme={theme}
-        onClose={() => setActionMessage(null)}
-        onReply={(msg) => {
-          cancelEditingMessage();
-          setReplyMessage(msg);
-        }}
-        onEdit={(msg) => startEditingMessage(msg)}
-        onToggleStar={(msg) => toggleStarMessage(msg)}
-        onForwardToChats={(msg, targetChatIds) =>
-          forwardMessage(msg, targetChatIds)
-        }
-        onDelete={(msg, mode) => deleteMessage(msg, mode)}
-      />
+      {actionMessage && (
+        <MessageActionsModal
+          visible
+          message={actionMessage?.message}
+          anchor={actionMessage?.anchor}
+          currentUserId={currentUserId}
+          token={token}
+          theme={theme}
+          onClose={() => setActionMessage(null)}
+          onReply={(msg) => {
+            cancelEditingMessage();
+            setReplyMessage(msg);
+          }}
+          onEdit={(msg) => startEditingMessage(msg)}
+          onToggleStar={(msg) => toggleStarMessage(msg)}
+          onForwardToChats={(msg, targetChatIds) =>
+            forwardMessage(
+              msg,
+              targetChatIds,
+              chatInfo?.TITLE || chatInfo?.CHAT_NAME || chatInfo?.DISPLAY_NAME,
+            )
+          }
+          onDelete={(msg, mode) => deleteMessage(msg, mode)}
+        />
+      )}
+      {activeMention && (
+        <MentionActions
+          mention={activeMention}
+          chatId={chatId}
+          token={token}
+          currentUserId={currentUserId}
+          onClose={() => setActiveMention(null)}
+        />
+      )}
+      <Portal>
+        <Snackbar
+          visible={!!assignmentOpenError}
+          onDismiss={() => setAssignmentOpenError("")}
+        >
+          {assignmentOpenError}
+        </Snackbar>
+      </Portal>
     </View>
   );
 }

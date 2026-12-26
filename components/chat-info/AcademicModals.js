@@ -1,3 +1,4 @@
+import GroupRolePicker from "./GroupRolePicker";
 import AppIcon from "../AppIcon";
 import { useState } from "react";
 import {
@@ -19,13 +20,17 @@ import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
 } from "../../services/attachmentService";
-import { uploadAttachmentToCloudinary } from "../../services/mediaService";
+import {
+  uploadAttachmentToCloudinary,
+  useMediaUploadBusy,
+} from "../../services/mediaService";
 import { openDocumentInApp } from "../../utils/mediaUtils";
 import { getItem } from "../../utils/storage";
 
 // shows group forms for notices, assignments, and submissions
 export default function AcademicModals({
   chatId,
+  roleToken,
   noticeModalVisible,
   onCloseNoticeModal,
   onNoticeCreated,
@@ -45,8 +50,11 @@ export default function AcademicModals({
   const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
 
   // Create Notice State
+  const [noticeRoleId, setNoticeRoleId] = useState(null);
+  const [assignmentRoleId, setAssignmentRoleId] = useState(null);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeContent, setNoticeContent] = useState("");
+  const mediaBusy = useMediaUploadBusy();
   const [noticeAttachments, setNoticeAttachments] = useState([]);
   const [postingNotice, setPostingNotice] = useState(false);
 
@@ -87,6 +95,7 @@ export default function AcademicModals({
     await openDocumentInApp(fileUrl, fileName);
   };
 
+  // creates notice
   async function handleCreateNotice() {
     if (!noticeTitle.trim() || !noticeContent.trim()) {
       Alert.alert("Error", "Title and content are required.");
@@ -112,6 +121,7 @@ export default function AcademicModals({
         },
         body: JSON.stringify({
           title: noticeTitle.trim(),
+          roleId: noticeRoleId,
           content: noticeContent.trim(),
           attachments: uploadedAttachments,
         }),
@@ -120,6 +130,7 @@ export default function AcademicModals({
       if (res.ok) {
         onCloseNoticeModal();
         setNoticeTitle("");
+        setNoticeRoleId(null);
         setNoticeContent("");
         setNoticeAttachments([]);
         onNoticeCreated?.(token);
@@ -134,6 +145,7 @@ export default function AcademicModals({
     }
   }
 
+  // creates assignment
   async function handleCreateAssignment() {
     if (!assignmentTitle.trim()) {
       Alert.alert("Error", "Assignment title is required.");
@@ -159,6 +171,7 @@ export default function AcademicModals({
         },
         body: JSON.stringify({
           title: assignmentTitle.trim(),
+          roleId: assignmentRoleId,
           description: assignmentDesc.trim(),
           dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
           attachments: uploadedAttachments,
@@ -168,6 +181,7 @@ export default function AcademicModals({
       if (res.ok) {
         onCloseAssignmentModal();
         setAssignmentTitle("");
+        setAssignmentRoleId(null);
         setAssignmentDesc("");
         setAssignmentAttachments([]);
         onAssignmentCreated?.(token);
@@ -264,6 +278,13 @@ export default function AcademicModals({
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Notice & Announcement
               </Text>
+              <GroupRolePicker
+                chatId={chatId}
+                token={roleToken}
+                enabled={noticeModalVisible}
+                value={noticeRoleId}
+                onChange={setNoticeRoleId}
+              />
               <TextInput
                 placeholder="Announcement Title"
                 placeholderTextColor={colors.onSurfaceVariant}
@@ -296,6 +317,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingNotice}
                   onPress={() => pickFileToList(setNoticeAttachments)}
                 >
                   Attach File
@@ -304,6 +326,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingNotice}
                   onPress={() => pickMediaToList(setNoticeAttachments)}
                 >
                   Photo / Video
@@ -400,6 +423,13 @@ export default function AcademicModals({
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Assignment
               </Text>
+              <GroupRolePicker
+                chatId={chatId}
+                token={roleToken}
+                enabled={assignmentModalVisible}
+                value={assignmentRoleId}
+                onChange={setAssignmentRoleId}
+              />
               <TextInput
                 placeholder="Assignment Title"
                 placeholderTextColor={colors.onSurfaceVariant}
@@ -432,6 +462,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingAssignment}
                   onPress={() => pickFileToList(setAssignmentAttachments)}
                 >
                   Attach PDF / File
@@ -440,6 +471,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || postingAssignment}
                   onPress={() => pickMediaToList(setAssignmentAttachments)}
                 >
                   Photo / Video
@@ -554,6 +586,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="upload"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={async () => {
                     const picked = await pickDocumentFromDevice();
                     if (picked) setSubmissionFile(picked);
@@ -565,6 +598,7 @@ export default function AcademicModals({
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={async () => {
                     const picked = await pickMediaFromGallery();
                     if (picked) setSubmissionFile(picked);

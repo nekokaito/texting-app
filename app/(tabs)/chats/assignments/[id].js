@@ -1,7 +1,13 @@
+import GroupRolePicker from "../../../../components/chat-info/GroupRolePicker";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -27,22 +33,33 @@ import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
 } from "../../../../services/attachmentService";
-import { uploadAttachmentToCloudinary } from "../../../../services/mediaService";
+import {
+  uploadAttachmentToCloudinary,
+  useMediaUploadBusy,
+} from "../../../../services/mediaService";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
+// assignments screen
 export default function AssignmentsPage() {
-  const { id } = useLocalSearchParams();
+  const mediaBusy = useMediaUploadBusy();
+  const { id, itemId } = useLocalSearchParams();
+  const router = useRouter();
   const theme = useTheme();
   const { colors } = theme;
 
   const [assignments, setAssignments] = useState([]);
+  const visibleAssignments = itemId
+    ? assignments.filter((item) => String(item.assignmentId) === itemId)
+    : assignments;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   // Create Assignment Modal
   const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [roleToken, setRoleToken] = useState(null);
+  const [roleId, setRoleId] = useState(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [questionAttachments, setQuestionAttachments] = useState([]);
@@ -60,12 +77,14 @@ export default function AssignmentsPage() {
   const [submissions, setSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
 
+  // loads assignments and the member’s group role
   const loadAssignmentsAndRole = useCallback(async () => {
     if (!id) return;
     try {
       const storedSession = await getItem("user_session");
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
+      setRoleToken(token);
       const currentUserId = session.userId || session.user?.userId;
       if (!token) return;
 
@@ -98,10 +117,13 @@ export default function AssignmentsPage() {
     }
   }, [id]);
 
-  useEffect(() => {
-    loadAssignmentsAndRole();
-  }, [loadAssignmentsAndRole]);
+  useFocusEffect(
+    useCallback(() => {
+      loadAssignmentsAndRole();
+    }, [loadAssignmentsAndRole]),
+  );
 
+  // picks question document
   const handlePickQuestionDocument = async () => {
     try {
       const picked = await pickDocumentFromDevice();
@@ -113,6 +135,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // picks question media
   const handlePickQuestionMedia = async () => {
     try {
       const picked = await pickMediaFromGallery();
@@ -128,6 +151,7 @@ export default function AssignmentsPage() {
     setQuestionAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  // picks submission file
   const handlePickSubmissionFile = async () => {
     try {
       const picked = await pickDocumentFromDevice();
@@ -139,6 +163,7 @@ export default function AssignmentsPage() {
     }
   };
 
+  // picks submission media
   const handlePickSubmissionMedia = async () => {
     try {
       const picked = await pickMediaFromGallery();
@@ -176,6 +201,7 @@ export default function AssignmentsPage() {
         },
         body: JSON.stringify({
           title: title.trim(),
+          roleId,
           description: description.trim(),
           dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
           attachments: uploadedAttachments,
@@ -189,6 +215,7 @@ export default function AssignmentsPage() {
 
       setCreateModalVisible(false);
       setTitle("");
+      setRoleId(null);
       setDescription("");
       setQuestionAttachments([]);
       loadAssignmentsAndRole();
@@ -328,7 +355,16 @@ export default function AssignmentsPage() {
             />
           }
         >
-          {assignments.length === 0 ? (
+          {itemId && (
+            <Button onPress={() => router.setParams({ itemId: "" })}>
+              View all assignments
+            </Button>
+          )}
+          {itemId && visibleAssignments.length === 0 ? (
+            <Text style={{ color: colors.onSurface }}>
+              This assignment is unavailable.
+            </Text>
+          ) : visibleAssignments.length === 0 ? (
             <View style={styles.emptyBox}>
               <AppIcon
                 name="document-text-outline"
@@ -355,7 +391,7 @@ export default function AssignmentsPage() {
               )}
             </View>
           ) : (
-            assignments.map((item, idx) => (
+            visibleAssignments.map((item, idx) => (
               <Surface
                 key={item.assignmentId || idx}
                 elevation={2}
@@ -535,6 +571,13 @@ export default function AssignmentsPage() {
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 Create Assignment
               </Text>
+              <GroupRolePicker
+                chatId={id}
+                token={roleToken}
+                enabled={createModalVisible}
+                value={roleId}
+                onChange={setRoleId}
+              />
               <TextInput
                 placeholder="Assignment Title"
                 placeholderTextColor={colors.onSurfaceVariant}
@@ -567,6 +610,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="file-document-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || creating}
                   onPress={handlePickQuestionDocument}
                 >
                   Attach PDF / File
@@ -575,6 +619,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || creating}
                   onPress={handlePickQuestionMedia}
                 >
                   Photo / Video
@@ -677,6 +722,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="upload"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={handlePickSubmissionFile}
                 >
                   Select File
@@ -685,6 +731,7 @@ export default function AssignmentsPage() {
                   mode="outlined"
                   icon="image-outline"
                   style={{ flex: 1 }}
+                  disabled={mediaBusy || submitting}
                   onPress={handlePickSubmissionMedia}
                 >
                   Photo / Video

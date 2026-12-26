@@ -1,10 +1,6 @@
 import AppIcon from "../AppIcon";
-import {
-  setAudioModeAsync,
-  useAudioPlayer,
-  useAudioPlayerStatus,
-} from "expo-audio";
-import { useEffect, useId } from "react";
+import { setAudioModeAsync, createAudioPlayer } from "expo-audio";
+import { useEffect, useId, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -17,64 +13,36 @@ import {
 import { formatAudioDuration } from "../../hooks/useVoiceRecorder";
 import { getProxyMediaUrl } from "../../utils/mediaUtils";
 
-const playbackStoppers = new Map();
-let activePlaybackId = null;
+import { createVoicePlayback } from "../../utils/voicePlayback.mjs";
 
-export function registerPlaybackStopper(id, stopFn) {
-  if (!id || typeof stopFn !== "function") return () => {};
-  playbackStoppers.set(id, stopFn);
-  return () => {
-    playbackStoppers.delete(id);
-    if (activePlaybackId === id) {
-      activePlaybackId = null;
-    }
-  };
+const playback = createVoicePlayback(createAudioPlayer, () =>
+  setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }),
+);
+
+// stops all media playback
+export function stopAllMediaPlayback() {
+  playback.stop();
 }
 
-// stops other media before starting a new player
-export function stopAllMediaPlayback(exceptId = null) {
-  for (const [id, stopFn] of playbackStoppers.entries()) {
-    if (id !== exceptId) {
-      try {
-        stopFn();
-      } catch {}
-    }
-  }
-  if (!exceptId) {
-    activePlaybackId = null;
-  }
-}
-
+// voice message player component
 export default function VoiceMessagePlayer({
   url,
   fileName,
   isMine,
   theme,
+  durationSeconds,
   onLongPress,
 }) {
   const playerId = useId();
   const playbackUri = getProxyMediaUrl(url, fileName);
-  const player = useAudioPlayer(playbackUri ? { uri: playbackUri } : null);
-  const status = useAudioPlayerStatus(player);
+  const [status, setStatus] = useState({});
 
-  useEffect(() => {
-    return registerPlaybackStopper(playerId, () => {
-      try {
-        player.pause();
-      } catch {}
-    });
-  }, [playerId, player]);
+  useEffect(
+    () => () => playback.stop(playerId, false),
+    [playerId, playbackUri],
+  );
 
-  useEffect(() => {
-    if (status.didJustFinish) {
-      if (activePlaybackId === playerId) {
-        activePlaybackId = null;
-      }
-      player.seekTo(0);
-    }
-  }, [status.didJustFinish, player, playerId]);
-
-  const duration = Number(status.duration) || 0;
+  const duration = Number(status.duration) || Number(durationSeconds) || 0;
   const currentTime = Number(status.currentTime) || 0;
   const progress =
     duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
@@ -91,45 +59,26 @@ export default function VoiceMessagePlayer({
     ? theme.colors.onPrimaryContainer
     : theme.colors.onSurfaceVariant;
 
-  const handleTogglePlay = async () => {
+  // pauses or resumes the voice message
+  const handleTogglePlay = () => {
     if (!playbackUri) return;
-
-    if (status.playing) {
-      player.pause();
-      if (activePlaybackId === playerId) {
-        activePlaybackId = null;
-      }
-      return;
-    }
-
-    stopAllMediaPlayback(playerId);
-    activePlaybackId = playerId;
-
-    try {
-      await setAudioModeAsync({
-        allowsRecording: false,
-        playsInSilentMode: true,
-      });
-    } catch {}
-
-    try {
-      player.muted = false;
-      player.volume = 1;
-    } catch {}
-
-    if (duration > 0 && currentTime >= duration - 0.05) {
-      await player.seekTo(0);
-    }
-
-    player.play();
+    void playback
+      .toggle(playerId, playbackUri, status, (update) =>
+        setStatus((previous) => ({ ...previous, ...update })),
+      )
+      .catch((error) => console.warn("Voice playback failed:", error.message));
   };
 
   const handleSeek = (event) => {
-    if (!duration || duration <= 0) return;
+    if (!duration) return;
     const { locationX } = event.nativeEvent;
-    const barWidth = 148;
-    const ratio = Math.min(1, Math.max(0, locationX / barWidth));
-    player.seekTo(ratio * duration);
+    const ratio = Math.min(1, Math.max(0, locationX / 148));
+    const seconds = ratio * duration;
+    Promise.resolve(playback.seek(playerId, seconds))
+      .then(() => {
+        setStatus((previous) => ({ ...previous, currentTime: seconds }));
+      })
+      .catch((error) => console.warn("Voice seek failed:", error.message));
   };
 
   const displayedTime =

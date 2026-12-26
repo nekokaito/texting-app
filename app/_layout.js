@@ -4,10 +4,10 @@ import {
   ThemeProvider,
 } from "@react-navigation/native";
 import * as Notifications from "expo-notifications";
-import { Stack, usePathname, useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo } from "react";
-import { Platform, useColorScheme } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Platform, useColorScheme } from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 import { paperIconSettings } from "../components/AppIcon";
 
@@ -15,7 +15,6 @@ import InAppNotificationBanner from "../components/InAppNotificationBanner";
 import DevelopmentServerGate from "../components/DevelopmentServerGate";
 import DatabaseIssueDialog from "../components/DatabaseIssueDialog";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
-import { preloadTopChatsAndMedia } from "../services/chatCacheService";
 import {
   handleNotificationResponse,
   registerForPushNotificationsAsync,
@@ -24,18 +23,16 @@ import {
 import {
   clearStoredSession,
   isJwtTokenExpired,
-  onSessionExpired,
+  onSessionChanged,
+  SignedInContext,
 } from "../utils/authSession";
 import { getItem } from "../utils/storage";
-
-const PROTECTED_PREFIXES = [
-  "/chats",
-  "/contacts",
-  "/calls",
-  "/settings",
-  "/profile",
-  "/(tabs)",
-];
+import { isDarkTheme, settingDefaults } from "../utils/appSettings.mjs";
+import {
+  loadAppSettings,
+  SettingsContext,
+  updateAppSettings,
+} from "../utils/appSettingsContext";
 
 const lightTheme = {
   ...MD3LightTheme,
@@ -47,14 +44,7 @@ const darkTheme = {
   colors: { ...MD3DarkTheme.colors, ...darkYellowColors },
 };
 
-// identifies routes that require a signed-in session
-function isProtectedPath(pathname) {
-  if (!pathname) return false;
-  return PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
-
+// root navigation layout
 export default function RootLayout() {
   return (
     <DevelopmentServerGate>
@@ -63,12 +53,30 @@ export default function RootLayout() {
   );
 }
 
+// app navigation screen
 function AppNavigation() {
   const colorScheme = useColorScheme();
   const router = useRouter();
-  const pathname = usePathname();
+  const [signedIn, setSignedIn] = useState(null);
 
-  const isDark = colorScheme === "dark";
+  const [settings, setSettings] = useState(null);
+  useEffect(() => {
+    loadAppSettings()
+      .then(setSettings)
+      .catch((error) => {
+        console.warn("Could not load settings:", error.message);
+        setSettings(settingDefaults);
+      });
+  }, []);
+  const settingsContext = useMemo(
+    () => ({
+      settings: settings ?? settingDefaults,
+      update: (key, value) => updateAppSettings(key, value, setSettings),
+    }),
+    [settings],
+  );
+
+  const isDark = isDarkTheme(settingsContext.settings.theme, colorScheme);
   const theme = isDark ? darkTheme : lightTheme;
 
   const navigationTheme = useMemo(() => {
@@ -88,14 +96,39 @@ function AppNavigation() {
     };
   }, [isDark, theme]);
 
+  // discard the startup read if a newer login or logout has already arrived
   useEffect(() => {
-    return onSessionExpired(() => {
-      router.replace("/welcome");
+    let current = true;
+    const unsubscribe = onSessionChanged((value) => {
+      current = false;
+      setSignedIn(value);
     });
-  }, [router]);
+
+    getItem("user_session")
+      .then(async (raw) => {
+        if (!current) return;
+        let token;
+        try {
+          token = JSON.parse(raw)?.token;
+        } catch {
+          token = null;
+        }
+        const valid = Boolean(token && !isJwtTokenExpired(token));
+        if (raw && !valid) await clearStoredSession();
+        if (current) setSignedIn(valid);
+      })
+      .catch(() => {
+        if (current) setSignedIn(false);
+      });
+
+    return () => {
+      current = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
-    if (Platform.OS === "web") return;
+    if (!signedIn || Platform.OS === "web") return;
 
     setupNotificationCategories().catch(() => {});
 
@@ -116,65 +149,63 @@ function AppNavigation() {
     return () => {
       subscription.remove();
     };
-  }, [router]);
+  }, [router, signedIn]);
 
   useEffect(() => {
-    let active = true;
-
-    const verifySessionAndPreload = async () => {
-      const rawSession = await getItem("user_session").catch(() => null);
-      let token = null;
-      try {
-        token = rawSession ? JSON.parse(rawSession)?.token : null;
-      } catch {
-        token = null;
-      }
-
-      if (!token || isJwtTokenExpired(token)) {
-        if (rawSession) {
-          await clearStoredSession();
-        }
-        if (active && isProtectedPath(pathname)) {
-          router.replace("/welcome");
-        }
-        return;
-      }
-
-      preloadTopChatsAndMedia();
-
-      if (Platform.OS !== "web") {
-        registerForPushNotificationsAsync().catch(() => {});
-      }
-    };
-
-    verifySessionAndPreload();
-
-    return () => {
-      active = false;
-    };
-  }, [pathname, router]);
+    if (!signedIn || Platform.OS === "web") return;
+    const registration = setTimeout(() => {
+      registerForPushNotificationsAsync().catch((error) =>
+        console.warn("Push registration failed:", error.message),
+      );
+    }, 500);
+    return () => clearTimeout(registration);
+  }, [signedIn]);
 
   return (
-    <PaperProvider theme={theme} settings={paperIconSettings}>
-      <ThemeProvider value={navigationTheme}>
-        <StatusBar
-          style={isDark ? "light" : "dark"}
-          backgroundColor={theme.colors.background}
-          translucent={false}
-        />
+    <SettingsContext.Provider value={settingsContext}>
+      <PaperProvider theme={theme} settings={paperIconSettings}>
+        <ThemeProvider value={navigationTheme}>
+          <StatusBar
+            style={isDark ? "light" : "dark"}
+            backgroundColor={theme.colors.background}
+            translucent={false}
+          />
 
-        <InAppNotificationBanner />
-        <DatabaseIssueDialog />
+          {signedIn && settingsContext.settings.inAppNotifications && (
+            <InAppNotificationBanner />
+          )}
+          <DatabaseIssueDialog />
 
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: {
-              backgroundColor: theme.colors.background,
-            },
-          }}
-        />
-      </ThemeProvider>
-    </PaperProvider>
+          {signedIn === null || !settings ? (
+            <ActivityIndicator size="large" style={{ flex: 1 }} />
+          ) : (
+            <SignedInContext.Provider value={signedIn}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: {
+                    backgroundColor: theme.colors.background,
+                  },
+                }}
+              >
+                {/* removing a protected group also removes its entries from back history */}
+                <Stack.Screen name="index" />
+                <Stack.Protected guard={signedIn === false} redirectTo="/chats">
+                  <Stack.Screen name="(welcome)/welcome" />
+                  <Stack.Screen name="(auth)" />
+                </Stack.Protected>
+                <Stack.Protected
+                  guard={signedIn === true}
+                  redirectTo="/welcome"
+                >
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="(group)/create" />
+                </Stack.Protected>
+              </Stack>
+            </SignedInContext.Provider>
+          )}
+        </ThemeProvider>
+      </PaperProvider>
+    </SettingsContext.Provider>
   );
 }

@@ -1,3 +1,4 @@
+// expo app and build settings
 const { existsSync } = require("node:fs");
 const { join } = require("node:path");
 const { AndroidConfig, withAndroidManifest } = require("expo/config-plugins");

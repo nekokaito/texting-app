@@ -4,11 +4,17 @@ import {
   useLinkBuilder,
   useLocale,
 } from "expo-router/react-navigation";
-import { MessageCircle, Settings, UserRound, Users } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import {
+  Megaphone,
+  MessageCircle,
+  Settings,
+  UserRound,
+  Users,
+} from "lucide-react-native";
+import { useCallback, useEffect, useState } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useTheme } from "react-native-paper";
+import { Badge, useTheme } from "react-native-paper";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -17,9 +23,12 @@ import Animated, {
 } from "react-native-reanimated";
 import { useEditableProfile } from "../../utils/profileSettings";
 import { playNavigationHaptic } from "../../utils/navigationHaptics";
+import { fetchUnreadCounts } from "../../services/notificationInbox";
+import { useNotificationRefresh } from "../../hooks/useNotificationRefresh";
 
 const TAB_ICONS = {
   chats: MessageCircle,
+  announcements: Megaphone,
   contacts: Users,
   settings: Settings,
   profile: UserRound,
@@ -37,6 +46,7 @@ function BottomNavbar({
   navigateToTab,
   insets,
   profilePicture,
+  unread,
 }) {
   const { colors, dark } = useTheme();
   const { buildHref } = useLinkBuilder();
@@ -103,6 +113,7 @@ function BottomNavbar({
             const Icon = TAB_ICONS[route.name];
             const focused = routeIndex === index;
             const isProfile = route.name === "profile";
+            const unreadCount = unread[route.name] || 0;
             const showPhoto =
               isProfile && profilePicture && profilePicture !== failedPicture;
             const icon = (
@@ -122,7 +133,11 @@ function BottomNavbar({
                 href={buildHref(route.name, route.params)}
                 role="tab"
                 aria-selected={focused}
-                accessibilityLabel={options.title}
+                accessibilityLabel={
+                  unreadCount
+                    ? `${options.title}, ${unreadCount} unread`
+                    : options.title
+                }
                 style={styles.tab}
                 onPress={() => {
                   const event = emitter.emit({
@@ -157,7 +172,14 @@ function BottomNavbar({
                     {icon}
                   </View>
                 ) : (
-                  icon
+                  <View>
+                    {icon}
+                    {unreadCount > 0 && (
+                      <Badge style={styles.badge} size={16}>
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </Badge>
+                    )}
+                  </View>
                 )}
               </PlatformPressable>
             );
@@ -168,18 +190,37 @@ function BottomNavbar({
   );
 }
 
+// tabs navigation layout
 export default function TabsLayout() {
   const { colors } = useTheme();
   const pathname = usePathname();
   const { profile } = useEditableProfile({ watchPhoto: true });
   const hideTabBar = pathname.startsWith("/chats/");
+  const [unread, setUnread] = useState({});
+  // refreshes unread badges from the server
+  const loadUnread = useCallback(async (signal) => {
+    try {
+      const { unreadChats, unreadAnnouncements } =
+        await fetchUnreadCounts(signal);
+      if (!signal.aborted)
+        setUnread({ chats: unreadChats, announcements: unreadAnnouncements });
+    } catch (error) {
+      if (!signal.aborted)
+        console.warn("Unable to refresh unread counts:", error.message);
+    }
+  }, []);
+  useNotificationRefresh(loadUnread, { includeChats: true });
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Tabs
         tabBar={(props) =>
           hideTabBar ? null : (
-            <BottomNavbar {...props} profilePicture={profile?.profilePicture} />
+            <BottomNavbar
+              {...props}
+              profilePicture={profile?.profilePicture}
+              unread={unread}
+            />
           )
         }
         screenOptions={{
@@ -192,6 +233,10 @@ export default function TabsLayout() {
         }}
       >
         <Tabs.Screen name="chats" options={{ title: "Chats" }} />
+        <Tabs.Screen
+          name="announcements"
+          options={{ title: "Announcements", headerShown: true }}
+        />
         <Tabs.Screen name="contacts" options={{ title: "Contacts" }} />
         <Tabs.Screen name="settings" options={{ title: "Settings" }} />
         <Tabs.Screen name="profile" options={{ title: "Profile" }} />
@@ -221,6 +266,7 @@ const styles = StyleSheet.create({
   },
   tabAvatar: { width: 28, height: 28, borderRadius: 14 },
   avatarFallback: { alignItems: "center", justifyContent: "center" },
+  badge: { position: "absolute", top: -6, end: -12, fontWeight: "700" },
   bubble: {
     position: "absolute",
     start: 0,

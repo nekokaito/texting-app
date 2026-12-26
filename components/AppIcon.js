@@ -171,6 +171,7 @@ const icons = {
   whatsapp: MessageCircle,
 };
 
+// app icon component
 export default function AppIcon({
   name,
   size,

@@ -43,6 +43,7 @@ const GROUP_TYPES = [
   },
 ];
 
+// prepares alternate phone formats for contact matching
 function getPhoneVariants(phone) {
   if (!phone) return [];
 
@@ -72,6 +73,7 @@ function getPhoneVariants(phone) {
   return Array.from(variants);
 }
 
+// reads device contacts
 async function readDeviceContacts() {
   const {
     Contact,
@@ -100,6 +102,7 @@ async function readDeviceContacts() {
   return [];
 }
 
+// create group screen
 export default function CreateGroupPage() {
   const theme = useTheme();
   const { colors } = theme;

@@ -1,14 +1,9 @@
+import GroupRoleSettings from "../../../../components/chat-info/GroupRoleSettings";
 import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import {
   ActivityIndicator,
   Button,
@@ -80,6 +75,7 @@ export default function ChatInfoPage() {
   const [submissionModalVisible, setSubmissionModalVisible] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
   const [savingPhoto, setSavingPhoto] = useState(false);
+  const [roleRevision, setRoleRevision] = useState(0);
   const [photoError, setPhotoError] = useState("");
 
   if (loading) {
@@ -258,10 +254,21 @@ export default function ChatInfoPage() {
           />
         )}
 
+        {canEditGroup && (
+          <GroupRoleSettings
+            key={`group-roles:${id}`}
+            chatId={id}
+            token={groupSession.token}
+            onRolesChanged={() => setRoleRevision((revision) => revision + 1)}
+          />
+        )}
+
         {/* GROUP MEMBERS */}
         {isGroup && groupSession && (
           <GroupMembersSection
+            key={`group-members:${id}`}
             chatId={id}
+            roleRevision={roleRevision}
             members={members}
             userRole={userRole}
             {...groupSession}
@@ -533,6 +540,7 @@ export default function ChatInfoPage() {
 
         <AcademicModals
           chatId={id}
+          roleToken={groupSession?.token}
           noticeModalVisible={noticeModalVisible}
           onCloseNoticeModal={() => setNoticeModalVisible(false)}
           onNoticeCreated={fetchNotices}

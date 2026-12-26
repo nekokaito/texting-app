@@ -6,6 +6,7 @@ export default function AttachmentMenu({
   styles,
   onMediaPress,
   onDocumentPress,
+  onCustomSendPress,
 }) {
   return (
     <View style={styles.attachmentMenu}>
@@ -22,6 +23,14 @@ export default function AttachmentMenu({
         </View>
         <Text style={styles.attachmentOptionText}>Document</Text>
       </Pressable>
+      {onCustomSendPress && (
+        <Pressable style={styles.attachmentOption} onPress={onCustomSendPress}>
+          <View style={styles.documentIconContainer}>
+            <AppIcon name="people-outline" size={23} color="#FFFFFF" />
+          </View>
+          <Text style={styles.attachmentOptionText}>Custom send</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

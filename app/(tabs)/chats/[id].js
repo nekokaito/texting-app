@@ -1,3 +1,7 @@
+import {
+  GroupAudienceDialog,
+  RoleDot,
+} from "../../../components/chat-info/GroupRolePicker";
 import AnchoredMenu from "../../../components/AnchoredMenu";
 import { fetchWithDatabaseRetry } from "../../../utils/databaseRetry";
 import AppIcon from "../../../components/AppIcon";
@@ -29,7 +33,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Menu, Portal, Snackbar, useTheme } from "react-native-paper";
+import { Chip, Menu, Portal, Snackbar, useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ChatWallpaperModal from "../../../components/chat-info/ChatWallpaperModal";
@@ -125,6 +129,10 @@ function ChatConversation({ chatId }) {
       cachedHeaderChat?.OTHER_IS_ONLINE === true,
   );
   const [otherUserLastSeen, setOtherUserLastSeen] = useState(null);
+  const [audience, setAudience] = useState(null);
+  const selectedRole = audience?.chatId === chatId ? audience.role : null;
+  const roleId = selectedRole?.id ?? null;
+  const [audienceDialogChatId, setAudienceDialogChatId] = useState(null);
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
   const [assignmentOpenError, setAssignmentOpenError] = useState("");
   const checkingAssignmentGroup = useRef(false);
@@ -295,6 +303,15 @@ function ChatConversation({ chatId }) {
       OTHER_PROFILE_PICTURE: otherMsg.sender_avatar || null,
     };
   }, [chatInfo, messages, currentUserId, chatId]);
+  const canChooseAudience =
+    !!token &&
+    !editingMessage &&
+    (resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup);
+  const openAudienceDialog = () => {
+    setAttachmentMenuVisible(false);
+    Keyboard.dismiss();
+    setAudienceDialogChatId(chatId);
+  };
 
   // restores the last saved position in the message list
   const applySavedScrollOffset = useCallback(() => {
@@ -841,8 +858,9 @@ function ChatConversation({ chatId }) {
 
   const handleSendMessage = async () => {
     const wasEditing = Boolean(editingMessage);
-    const success = await sendMessage();
+    const success = await sendMessage(roleId);
     if (success && !wasEditing) {
+      setAudience(null);
       isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
       isNearBottomRef.current = true;
@@ -854,8 +872,9 @@ function ChatConversation({ chatId }) {
   };
 
   const handleSendAttachment = async (attachmentOverride = null) => {
-    const success = await sendAttachment(attachmentOverride);
+    const success = await sendAttachment(attachmentOverride, roleId);
     if (success) {
+      setAudience(null);
       isRestoringScrollRef.current = false;
       userHasScrolledRef.current = false;
       isNearBottomRef.current = true;
@@ -1393,6 +1412,9 @@ function ChatConversation({ chatId }) {
               styles={styles}
               onMediaPress={pickMedia}
               onDocumentPress={pickDocument}
+              onCustomSendPress={
+                canChooseAudience ? openAudienceDialog : undefined
+              }
             />
           )}
 
@@ -1406,6 +1428,35 @@ function ChatConversation({ chatId }) {
 
           {messageList}
 
+          {canChooseAudience && selectedRole && (
+            <Chip
+              compact
+              style={{
+                alignSelf: "flex-start",
+                marginHorizontal: 12,
+                marginBottom: 4,
+              }}
+              icon={() => <RoleDot color={selectedRole.color} />}
+              onPress={openAudienceDialog}
+              onClose={() => setAudience(null)}
+              closeIconAccessibilityLabel="Clear custom audience"
+            >
+              Send to {selectedRole.name}
+            </Chip>
+          )}
+          {canChooseAudience && audienceDialogChatId === chatId && (
+            <GroupAudienceDialog
+              chatId={chatId}
+              token={token}
+              selectedRole={selectedRole}
+              reply={!!replyMessage}
+              onClose={() => setAudienceDialogChatId(null)}
+              onSelect={(role) => {
+                setAudience(role ? { chatId, role } : null);
+                setAudienceDialogChatId(null);
+              }}
+            />
+          )}
           <ChatComposer
             styles={styles}
             theme={theme}

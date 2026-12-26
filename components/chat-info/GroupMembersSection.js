@@ -1,5 +1,5 @@
 import AppIcon from "../AppIcon";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { FlatList, StyleSheet, View, useWindowDimensions } from "react-native";
 import {
   ActivityIndicator,
@@ -13,13 +13,15 @@ import {
   Text,
   useTheme,
 } from "react-native-paper";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSocket } from "../../hooks/useSocket";
 import {
   fetchUserProfile,
   openDirectChat,
+  requestGroupRoles,
   updateGroupMember,
 } from "../../services/chatService";
+import { RoleDot, RoleOptions } from "./GroupRolePicker";
 import {
   getGroupMemberActions,
   GROUP_MEMBER_PREVIEW_LIMIT,
@@ -33,6 +35,7 @@ export default function GroupMembersSection({
   token,
   userRole,
   setMembers,
+  roleRevision,
 }) {
   const router = useRouter();
   const { colors } = useTheme();
@@ -44,11 +47,33 @@ export default function GroupMembersSection({
   const [selectedId, setSelectedId] = useState(null);
   const [profile, setProfile] = useState(null);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const [roleData, setRoleData] = useState(null);
+  const [roleLoadError, setRoleLoadError] = useState("");
+  const [draftRoleId, setDraftRoleId] = useState(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const member = members.find(({ userId }) => userId === selectedId);
   const actions =
     member && getGroupMemberActions(userRole, currentUserId, member);
+
+  // refresh badges after role definitions change or the member list regains focus
+  useFocusEffect(
+    useCallback(() => {
+      let canceled = false;
+      setRoleLoadError("");
+      requestGroupRoles(chatId, token).then(
+        (data) => {
+          if (!canceled) setRoleData(data);
+        },
+        (err) => {
+          if (!canceled) setRoleLoadError(err.message);
+        },
+      );
+      return () => {
+        canceled = true;
+      };
+    }, [chatId, token, roleRevision]),
+  );
 
   useEffect(() => {
     if (!socket) return;
@@ -83,7 +108,9 @@ export default function GroupMembersSection({
 
   const dismiss = () => {
     if (busy) return;
-    if (profile || confirmRemoval) {
+    if (draftRoleId !== undefined) {
+      setDraftRoleId(undefined);
+    } else if (profile || confirmRemoval) {
       setProfile(null);
       setConfirmRemoval(false);
     } else if (member) {
@@ -138,18 +165,65 @@ export default function GroupMembersSection({
     }
   };
 
+  const saveCustomRole = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await requestGroupRoles(
+        chatId,
+        token,
+        `/members/${member.userId}`,
+        "PATCH",
+        { roleId: draftRoleId },
+      );
+      setRoleData((current) => ({
+        ...current,
+        assignments: { ...current.assignments, [member.userId]: draftRoleId },
+      }));
+      setDraftRoleId(undefined);
+    } catch (err) {
+      setError(err.message || "Unable to set the custom role.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const renderMember = ({ item }) => {
     const isOnline = presence[item.userId] ?? item.isOnline === true;
     const status = isOnline ? "Online" : "Offline";
+    const details = item.username ? `@${item.username} · ${status}` : status;
+    const customRole = roleData?.roles.find(
+      (role) => role.id === roleData.assignments[item.userId],
+    );
+    const openMember = () => setSelectedId(item.userId);
     return (
       <List.Item
         title={memberName(item)}
-        description={item.username ? `@${item.username} · ${status}` : status}
-        onPress={() => setSelectedId(item.userId)}
+        description={details}
+        onPress={openMember}
+        onLongPress={openMember}
         left={() => <MemberAvatar member={item} size={38} />}
         right={
-          item.role !== "MEMBER"
-            ? () => <Text style={{ color: colors.primary }}>{item.role}</Text>
+          item.role !== "MEMBER" || customRole
+            ? () => (
+                <View style={styles.memberRoles}>
+                  {item.role !== "MEMBER" && (
+                    <Text style={{ color: colors.primary }}>{item.role}</Text>
+                  )}
+                  {customRole && (
+                    <View style={styles.customRole}>
+                      <RoleDot color={customRole.color} />
+                      <Text
+                        variant="labelMedium"
+                        numberOfLines={1}
+                        style={{ flexShrink: 1 }}
+                      >
+                        {customRole.name}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )
             : undefined
         }
         style={styles.memberRow}
@@ -159,7 +233,8 @@ export default function GroupMembersSection({
 
   const searchResults =
     showAll && !member ? searchGroupMembers(members, query) : [];
-  const showActions = member && !profile && !confirmRemoval;
+  const choosingRole = member && draftRoleId !== undefined;
+  const showActions = member && !profile && !confirmRemoval && !choosingRole;
 
   return (
     <>
@@ -242,6 +317,19 @@ export default function GroupMembersSection({
                     onPress={() => runAction("promote")}
                   />
                 )}
+                {actions.assignRole && (
+                  <GroupListAction
+                    title="Set custom role"
+                    icon="person-add-outline"
+                    disabled={busy || (!roleData && !roleLoadError)}
+                    onPress={() => {
+                      setError("");
+                      setDraftRoleId(
+                        roleData?.assignments[member.userId] ?? null,
+                      );
+                    }}
+                  />
+                )}
                 {actions.remove && (
                   <GroupListAction
                     title="Remove member"
@@ -251,6 +339,25 @@ export default function GroupMembersSection({
                       setError("");
                       setConfirmRemoval(true);
                     }}
+                  />
+                )}
+              </Dialog.Content>
+            )}
+            {choosingRole && (
+              <Dialog.Content>
+                {roleLoadError ? (
+                  <Text accessibilityRole="alert">{roleLoadError}</Text>
+                ) : !roleData ? (
+                  <ActivityIndicator />
+                ) : roleData.roles.length === 0 ? (
+                  <Text>Create a role in Manage group roles first.</Text>
+                ) : (
+                  <RoleOptions
+                    roles={roleData.roles}
+                    value={draftRoleId}
+                    emptyLabel="No custom role"
+                    disabled={busy}
+                    onChange={setDraftRoleId}
                   />
                 )}
               </Dialog.Content>
@@ -278,12 +385,24 @@ export default function GroupMembersSection({
             )}
             <Dialog.Actions>
               <Button onPress={dismiss} disabled={busy}>
-                {confirmRemoval
+                {confirmRemoval || choosingRole
                   ? "Cancel"
                   : profile || (showAll && member)
                     ? "Back"
                     : "Close"}
               </Button>
+              {choosingRole && roleData?.roles.length > 0 && !roleLoadError && (
+                <Button
+                  onPress={saveCustomRole}
+                  disabled={
+                    busy ||
+                    draftRoleId ===
+                      (roleData.assignments[member.userId] ?? null)
+                  }
+                >
+                  Save role
+                </Button>
+              )}
               {confirmRemoval && (
                 <Button
                   onPress={() => runAction("remove")}
@@ -343,6 +462,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   dialog: { width: "90%", maxWidth: 460, alignSelf: "center" },
+  memberRoles: {
+    maxWidth: "38%",
+    alignItems: "flex-end",
+    justifyContent: "center",
+    gap: 4,
+  },
+  customRole: { flexDirection: "row", alignItems: "center", gap: 6 },
   memberRow: { paddingHorizontal: 4, minHeight: 48 },
   empty: { paddingVertical: 16, textAlign: "center" },
   profile: { gap: 8, alignItems: "center" },

@@ -1,3 +1,4 @@
+import GroupRolePicker from "../../../../components/chat-info/GroupRolePicker";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import {
@@ -56,6 +57,8 @@ export default function NoticesPage() {
 
   // Create Notice Modal
   const [modalVisible, setModalVisible] = useState(false);
+  const [roleToken, setRoleToken] = useState(null);
+  const [roleId, setRoleId] = useState(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [attachments, setAttachments] = useState([]);
@@ -67,6 +70,7 @@ export default function NoticesPage() {
       const storedSession = await getItem("user_session");
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
+      setRoleToken(token);
       const currentUserId = session.userId || session.user?.userId;
       if (!token) return;
 
@@ -157,6 +161,7 @@ export default function NoticesPage() {
         },
         body: JSON.stringify({
           title: title.trim(),
+          roleId,
           content: content.trim(),
           attachments: uploadedAttachments,
         }),
@@ -169,6 +174,7 @@ export default function NoticesPage() {
 
       setModalVisible(false);
       setTitle("");
+      setRoleId(null);
       setContent("");
       setAttachments([]);
       loadNoticesAndRole();
@@ -386,6 +392,13 @@ export default function NoticesPage() {
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Notice & Announcement
               </Text>
+              <GroupRolePicker
+                chatId={id}
+                token={roleToken}
+                enabled={modalVisible}
+                value={roleId}
+                onChange={setRoleId}
+              />
               <TextInput
                 placeholder="Title"
                 placeholderTextColor={colors.onSurfaceVariant}

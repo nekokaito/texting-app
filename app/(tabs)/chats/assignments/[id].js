@@ -1,3 +1,4 @@
+import GroupRolePicker from "../../../../components/chat-info/GroupRolePicker";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import {
@@ -56,6 +57,8 @@ export default function AssignmentsPage() {
 
   // Create Assignment Modal
   const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [roleToken, setRoleToken] = useState(null);
+  const [roleId, setRoleId] = useState(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [questionAttachments, setQuestionAttachments] = useState([]);
@@ -79,6 +82,7 @@ export default function AssignmentsPage() {
       const storedSession = await getItem("user_session");
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
+      setRoleToken(token);
       const currentUserId = session.userId || session.user?.userId;
       if (!token) return;
 
@@ -191,6 +195,7 @@ export default function AssignmentsPage() {
         },
         body: JSON.stringify({
           title: title.trim(),
+          roleId,
           description: description.trim(),
           dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
           attachments: uploadedAttachments,
@@ -204,6 +209,7 @@ export default function AssignmentsPage() {
 
       setCreateModalVisible(false);
       setTitle("");
+      setRoleId(null);
       setDescription("");
       setQuestionAttachments([]);
       loadAssignmentsAndRole();
@@ -559,6 +565,13 @@ export default function AssignmentsPage() {
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 Create Assignment
               </Text>
+              <GroupRolePicker
+                chatId={id}
+                token={roleToken}
+                enabled={createModalVisible}
+                value={roleId}
+                onChange={setRoleId}
+              />
               <TextInput
                 placeholder="Assignment Title"
                 placeholderTextColor={colors.onSurfaceVariant}

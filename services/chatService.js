@@ -99,6 +99,20 @@ export async function updateGroupMember(chatId, userId, token, action) {
   );
 }
 
+export function requestGroupRoles(
+  chatId,
+  token,
+  path = "",
+  method = "GET",
+  body,
+) {
+  return sendChatRequest(
+    `/api/chats/${encodeURIComponent(chatId)}/roles${path}`,
+    token,
+    { method, body },
+  );
+}
+
 async function sendChatRequest(path, token, { method, body, signal }) {
   const response = await fetch(`${API_URL}${path}`, {
     method,
@@ -180,6 +194,7 @@ export async function createMessage({
   attachments,
   isForwarded = false,
   clientMessageId,
+  roleId,
   signal,
 }) {
   const response = await fetch(`${API_URL}/api/messages`, {
@@ -196,6 +211,7 @@ export async function createMessage({
       messageType,
       replyTo,
       isForwarded,
+      ...(roleId == null ? {} : { roleId }),
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(attachments ? { attachments } : {}),
     }),

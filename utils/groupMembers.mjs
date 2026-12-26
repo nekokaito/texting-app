@@ -15,6 +15,7 @@ export function getGroupMemberActions(viewerRole, viewerId, member) {
   const isAdmin = viewerRole === "ADMIN" || viewerRole === "OWNER";
   return {
     chat: !isSelf,
+    assignRole: isAdmin,
     promote: !isSelf && isAdmin && member.role === "MEMBER",
     remove:
       !isSelf &&

@@ -1,3 +1,4 @@
+import GroupRolePicker from "./GroupRolePicker";
 import AppIcon from "../AppIcon";
 import { useState } from "react";
 import {
@@ -29,6 +30,7 @@ import { getItem } from "../../utils/storage";
 // shows group forms for notices, assignments, and submissions
 export default function AcademicModals({
   chatId,
+  roleToken,
   noticeModalVisible,
   onCloseNoticeModal,
   onNoticeCreated,
@@ -48,6 +50,8 @@ export default function AcademicModals({
   const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
 
   // Create Notice State
+  const [noticeRoleId, setNoticeRoleId] = useState(null);
+  const [assignmentRoleId, setAssignmentRoleId] = useState(null);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeContent, setNoticeContent] = useState("");
   const mediaBusy = useMediaUploadBusy();
@@ -116,6 +120,7 @@ export default function AcademicModals({
         },
         body: JSON.stringify({
           title: noticeTitle.trim(),
+          roleId: noticeRoleId,
           content: noticeContent.trim(),
           attachments: uploadedAttachments,
         }),
@@ -124,6 +129,7 @@ export default function AcademicModals({
       if (res.ok) {
         onCloseNoticeModal();
         setNoticeTitle("");
+        setNoticeRoleId(null);
         setNoticeContent("");
         setNoticeAttachments([]);
         onNoticeCreated?.(token);
@@ -163,6 +169,7 @@ export default function AcademicModals({
         },
         body: JSON.stringify({
           title: assignmentTitle.trim(),
+          roleId: assignmentRoleId,
           description: assignmentDesc.trim(),
           dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
           attachments: uploadedAttachments,
@@ -172,6 +179,7 @@ export default function AcademicModals({
       if (res.ok) {
         onCloseAssignmentModal();
         setAssignmentTitle("");
+        setAssignmentRoleId(null);
         setAssignmentDesc("");
         setAssignmentAttachments([]);
         onAssignmentCreated?.(token);
@@ -268,6 +276,13 @@ export default function AcademicModals({
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Notice & Announcement
               </Text>
+              <GroupRolePicker
+                chatId={chatId}
+                token={roleToken}
+                enabled={noticeModalVisible}
+                value={noticeRoleId}
+                onChange={setNoticeRoleId}
+              />
               <TextInput
                 placeholder="Announcement Title"
                 placeholderTextColor={colors.onSurfaceVariant}
@@ -406,6 +421,13 @@ export default function AcademicModals({
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Assignment
               </Text>
+              <GroupRolePicker
+                chatId={chatId}
+                token={roleToken}
+                enabled={assignmentModalVisible}
+                value={assignmentRoleId}
+                onChange={setAssignmentRoleId}
+              />
               <TextInput
                 placeholder="Assignment Title"
                 placeholderTextColor={colors.onSurfaceVariant}

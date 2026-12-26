@@ -695,6 +695,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
         messageType: draft.type,
         replyTo: draft.replyTo,
         clientMessageId: draft.id,
+        roleId: draft.roleId,
         attachments: draft.uploaded
           ? [
               {
@@ -744,7 +745,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     }
   };
 
-  const queueDraft = (caption, attachment = null) => {
+  const queueDraft = (caption, attachment = null, roleId = null) => {
     if (
       !chatId ||
       !token ||
@@ -780,6 +781,7 @@ export function useChatMessages({ chatId, token, currentUserId }) {
       type,
       caption,
       replyTo,
+      roleId,
       attachment,
       release: attachment && retainAttachment(attachment),
     };
@@ -815,19 +817,23 @@ export function useChatMessages({ chatId, token, currentUserId }) {
     return true;
   };
 
-  const sendMessage = () => {
+  const sendMessage = (roleId = null) => {
     if (editingMessage) return saveEditedMessage();
-    if (!text.trim() || !queueDraft(text.trim())) return false;
+    if (!text.trim() || !queueDraft(text.trim(), null, roleId)) return false;
     setText("");
     return true;
   };
 
-  const sendAttachment = (attachmentOverride = null) => {
+  const sendAttachment = (attachmentOverride = null, roleId = null) => {
     const attachment = attachmentOverride || selectedAttachment;
     if (!attachment || sending || mediaUploadGate.isActive()) return false;
     setMediaError("");
     if (
-      !queueDraft(attachmentOverride ? null : text.trim() || null, attachment)
+      !queueDraft(
+        attachmentOverride ? null : text.trim() || null,
+        attachment,
+        roleId,
+      )
     )
       return false;
     if (!attachmentOverride) {

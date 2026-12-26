@@ -145,7 +145,7 @@ function AppNavigation() {
           translucent={false}
         />
 
-        <InAppNotificationBanner />
+        {signedIn && <InAppNotificationBanner />}
         <DatabaseIssueDialog />
 
         {signedIn === null ? (

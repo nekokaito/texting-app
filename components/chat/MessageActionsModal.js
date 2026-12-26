@@ -565,9 +565,9 @@ export default function MessageActionsModal({
                       );
                       const title = getChatTitle(item);
                       const isGroup = item.CHAT_TYPE === "GROUP";
-                      const avatarUri = !isGroup
-                        ? item.OTHER_PROFILE_PICTURE
-                        : null;
+                      const avatarUri = isGroup
+                        ? item.GROUP_PROFILE_PICTURE
+                        : item.OTHER_PROFILE_PICTURE;
 
                       return (
                         <Pressable

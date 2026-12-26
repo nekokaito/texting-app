@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   Button,
   Portal,
+  Snackbar,
   Surface,
   useTheme,
 } from "react-native-paper";
@@ -21,8 +22,14 @@ import AcademicModals from "../../../../components/chat-info/AcademicModals";
 import ChatInfoHeader from "../../../../components/chat-info/ChatInfoHeader";
 import ChatWallpaperModal from "../../../../components/chat-info/ChatWallpaperModal";
 import GroupAcademicSection from "../../../../components/chat-info/GroupAcademicSection";
+import GroupDetailsDialog from "../../../../components/chat-info/GroupDetailsDialog";
 import GroupMembersSection from "../../../../components/chat-info/GroupMembersSection";
 import { useChatInfo } from "../../../../hooks/useChatInfo";
+import { updateGroupProfile } from "../../../../services/chatService";
+import {
+  pickProfilePicture,
+  uploadProfilePicture,
+} from "../../../../utils/profilePicture";
 
 // brings together chat settings and group details
 export default function ChatInfoPage() {
@@ -39,6 +46,9 @@ export default function ChatInfoPage() {
     isOnline,
     members,
     userRole,
+    groupSession,
+    setChat,
+    setMembers,
     error,
     isChatMuted,
     exitingGroup,
@@ -68,6 +78,9 @@ export default function ChatInfoPage() {
   const [assignmentModalVisible, setAssignmentModalVisible] = useState(false);
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [submissionModalVisible, setSubmissionModalVisible] = useState(false);
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [savingPhoto, setSavingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState("");
 
   if (loading) {
     return (
@@ -148,6 +161,31 @@ export default function ChatInfoPage() {
   const isWorkOrStudyGroup =
     isGroup && (rawGroupType === "WORK" || rawGroupType === "STUDY");
   const isAdmin = userRole === "ADMIN" || userRole === "OWNER";
+  const canEditGroup = isGroup && isAdmin && !!groupSession;
+
+  const applyGroupUpdate = (fields) =>
+    setChat((current) => ({ ...current, ...fields }));
+
+  // open the picker directly from the camera button, as on the profile screen
+  const changeGroupPhoto = async () => {
+    setPhotoError("");
+    setSavingPhoto(true);
+    try {
+      const photo = await pickProfilePicture();
+      if (!photo) return;
+      const profilePicture = await uploadProfilePicture(photo);
+      const fields = await updateGroupProfile(
+        chat.CHAT_ID,
+        groupSession.token,
+        { profilePicture },
+      );
+      applyGroupUpdate(fields);
+    } catch (err) {
+      setPhotoError(err.message || "Unable to update the group photo.");
+    } finally {
+      setSavingPhoto(false);
+    }
+  };
 
   const displayName = isGroup
     ? chat.TITLE || "Group Chat"
@@ -196,6 +234,11 @@ export default function ChatInfoPage() {
           username={username}
           phoneNumber={phoneNumber}
           isOnline={isOnline}
+          onEditPhoto={canEditGroup ? changeGroupPhoto : undefined}
+          savingPhoto={savingPhoto}
+          onEditDescription={
+            canEditGroup ? () => setEditingDescription(true) : undefined
+          }
         />
 
         {/* NOTICES & ASSIGNMENTS (WORK & STUDY GROUPS ONLY) */}
@@ -216,7 +259,15 @@ export default function ChatInfoPage() {
         )}
 
         {/* GROUP MEMBERS */}
-        {isGroup && <GroupMembersSection chatId={id} members={members} />}
+        {isGroup && groupSession && (
+          <GroupMembersSection
+            chatId={id}
+            members={members}
+            userRole={userRole}
+            {...groupSession}
+            setMembers={setMembers}
+          />
+        )}
 
         {/* MEDIA, LINKS AND DOCS */}
         <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
@@ -458,7 +509,18 @@ export default function ChatInfoPage() {
       </ScrollView>
 
       {/* PORTAL OVERLAYS */}
+      {canEditGroup && editingDescription && (
+        <GroupDetailsDialog
+          chat={chat}
+          token={groupSession.token}
+          onSave={applyGroupUpdate}
+          onClose={() => setEditingDescription(false)}
+        />
+      )}
       <Portal>
+        <Snackbar visible={!!photoError} onDismiss={() => setPhotoError("")}>
+          {photoError}
+        </Snackbar>
         <ChatWallpaperModal
           visible={wallpaperModalVisible}
           wallpaper={wallpaper}

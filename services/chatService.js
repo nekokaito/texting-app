@@ -57,6 +57,61 @@ export async function fetchChatMembers(chatId, token, signal) {
   return members;
 }
 
+export async function fetchUserProfile(userId, token, signal) {
+  const response = await fetchWithDatabaseRetry(
+    `${API_URL}/api/user/${encodeURIComponent(userId)}`,
+    { headers: { Authorization: `Bearer ${token}` }, signal },
+  );
+  const { user } = await parseResponse(response);
+  if (!user) throw new Error("Profile unavailable.");
+  return user;
+}
+
+export async function openDirectChat(userId, token, signal) {
+  const { chatId, CHAT_ID } = await sendChatRequest("/api/chats", token, {
+    method: "POST",
+    body: { recipientId: Number(userId) },
+    signal,
+  });
+  const id = chatId ?? CHAT_ID;
+  if (!id) throw new Error("Unable to open chat.");
+  return id;
+}
+
+export async function updateGroupProfile(chatId, token, changes) {
+  return sendChatRequest(
+    `/api/chats/${encodeURIComponent(chatId)}/group`,
+    token,
+    {
+      method: "PATCH",
+      body: changes,
+    },
+  );
+}
+
+export async function updateGroupMember(chatId, userId, token, action) {
+  return sendChatRequest(
+    `/api/chats/${encodeURIComponent(chatId)}/members/${encodeURIComponent(userId)}`,
+    token,
+    action === "remove"
+      ? { method: "DELETE" }
+      : { method: "PATCH", body: { role: "ADMIN" } },
+  );
+}
+
+async function sendChatRequest(path, token, { method, body, signal }) {
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+  return parseResponse(response);
+}
+
 const messageRequests = new Map();
 export const MESSAGE_PAGE_SIZE = 25;
 

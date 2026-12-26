@@ -1,6 +1,6 @@
 import AppIcon from "../AppIcon";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { Surface, useTheme } from "react-native-paper";
+import { IconButton, Surface, useTheme } from "react-native-paper";
 
 export default function ChatInfoHeader({
   chat,
@@ -13,14 +13,17 @@ export default function ChatInfoHeader({
   username,
   phoneNumber,
   isOnline,
+  onEditPhoto,
+  savingPhoto,
+  onEditDescription,
 }) {
   const { colors } = useTheme();
 
   const profileImage = (() => {
-    if (isGroup) return null;
-    if (user?.profilePicture) return { uri: user.profilePicture };
-    if (chat?.OTHER_PROFILE_PICTURE) return { uri: chat.OTHER_PROFILE_PICTURE };
-    return null;
+    const uri = isGroup
+      ? chat.GROUP_PROFILE_PICTURE
+      : user?.profilePicture || chat?.OTHER_PROFILE_PICTURE;
+    return uri ? { uri } : null;
   })();
 
   return (
@@ -59,6 +62,20 @@ export default function ChatInfoHeader({
             ]}
           />
         )}
+        {onEditPhoto && (
+          <IconButton
+            icon={({ color, size }) => (
+              <AppIcon name="camera-outline" color={color} size={size} />
+            )}
+            size={20}
+            mode="contained"
+            accessibilityLabel="Change group photo"
+            onPress={onEditPhoto}
+            disabled={savingPhoto}
+            loading={savingPhoto}
+            style={[styles.cameraButton, { borderColor: colors.background }]}
+          />
+        )}
       </View>
 
       <Text style={[styles.name, { color: colors.onBackground }]}>
@@ -83,6 +100,39 @@ export default function ChatInfoHeader({
         <Text style={[styles.username, { color: colors.onSurfaceVariant }]}>
           @{username}
         </Text>
+      )}
+
+      {isGroup && (chat.GROUP_DESCRIPTION || onEditDescription) && (
+        <View
+          style={[styles.descriptionCard, { backgroundColor: colors.surface }]}
+        >
+          <View style={styles.descriptionHeader}>
+            <Text
+              style={[styles.descriptionLabel, { color: colors.onSurface }]}
+            >
+              Group description
+            </Text>
+            {onEditDescription && (
+              <IconButton
+                icon={({ color, size }) => (
+                  <AppIcon name="pencil-outline" color={color} size={size} />
+                )}
+                size={19}
+                iconColor={colors.primary}
+                accessibilityLabel="Edit group description"
+                onPress={onEditDescription}
+                style={styles.pencilButton}
+              />
+            )}
+          </View>
+          {!!chat.GROUP_DESCRIPTION && (
+            <Text
+              style={[styles.description, { color: colors.onSurfaceVariant }]}
+            >
+              {chat.GROUP_DESCRIPTION}
+            </Text>
+          )}
+        </View>
       )}
 
       {phoneNumber && (
@@ -129,6 +179,28 @@ const styles = StyleSheet.create({
     marginTop: 3,
     textAlign: "center",
   },
+  cameraButton: {
+    position: "absolute",
+    right: -8,
+    bottom: -4,
+    margin: 0,
+    borderWidth: 2,
+  },
+  descriptionCard: {
+    alignSelf: "stretch",
+    marginTop: 16,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  descriptionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 40,
+  },
+  descriptionLabel: { flex: 1, fontSize: 15, fontWeight: "600" },
+  pencilButton: { margin: 0, marginRight: -6 },
+  description: { fontSize: 15, paddingBottom: 10 },
   phone: {
     fontSize: 15,
     marginTop: 5,

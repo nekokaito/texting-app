@@ -2,8 +2,11 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Avatar, Divider, Menu, Text, useTheme } from "react-native-paper";
-import { API_URL } from "../../constants/API";
-import { fetchChatMembers } from "../../services/chatService";
+import {
+  fetchChatMembers,
+  fetchUserProfile,
+  openDirectChat,
+} from "../../services/chatService";
 import { resolveMentionMembers } from "../../utils/groupMentions.mjs";
 import AnchoredMenu from "../AnchoredMenu";
 
@@ -61,32 +64,20 @@ export default function MentionActions({
 
     try {
       if (!token) throw new Error("Please sign in again.");
-      const headers = { Authorization: `Bearer ${token}` };
-      const response =
-        action === "profile"
-          ? await fetch(
-              `${API_URL}/api/user/${encodeURIComponent(member.userId)}`,
-              {
-                headers,
-                signal: controller.signal,
-              },
-            )
-          : await fetch(`${API_URL}/api/chats`, {
-              method: "POST",
-              headers: { ...headers, "Content-Type": "application/json" },
-              body: JSON.stringify({ recipientId: Number(member.userId) }),
-              signal: controller.signal,
-            });
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok)
-        throw new Error(data.error || "Unable to complete the action.");
       if (action === "profile") {
-        if (!data.user) throw new Error("Profile unavailable.");
-        setProfile(data.user);
+        const user = await fetchUserProfile(
+          member.userId,
+          token,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) setProfile(user);
       } else {
-        const directChatId = data.chatId ?? data.CHAT_ID;
-        if (!directChatId) throw new Error("Unable to open chat.");
+        const directChatId = await openDirectChat(
+          member.userId,
+          token,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
         onClose();
         router.push(`/chats/${directChatId}`);
       }

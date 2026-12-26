@@ -13,7 +13,9 @@ import { useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { connectSocket, getSocket } from "../services/socket";
+import { openNotification } from "../services/notificationInbox";
 import { playIncomingMessageHaptic } from "../utils/navigationHaptics";
+import { isAnnouncement } from "../utils/notificationTarget.mjs";
 
 export default function InAppNotificationBanner() {
   const router = useRouter();
@@ -22,10 +24,12 @@ export default function InAppNotificationBanner() {
   const insets = useSafeAreaInsets();
 
   const [banner, setBanner] = useState(null);
-  const translateY = useRef(new Animated.Value(-140)).current;
+  const [translateY] = useState(() => new Animated.Value(-140));
   const hideTimerRef = useRef(null);
   const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   const dismissBanner = useCallback(() => {
     if (hideTimerRef.current) {
@@ -37,8 +41,8 @@ export default function InAppNotificationBanner() {
       toValue: -140,
       duration: 200,
       useNativeDriver: true,
-    }).start(() => {
-      setBanner(null);
+    }).start(({ finished }) => {
+      if (finished) setBanner(null);
     });
   }, [translateY]);
 
@@ -46,11 +50,11 @@ export default function InAppNotificationBanner() {
   const showBanner = useCallback(
     (payload) => {
       if (AppState.currentState !== "active") return;
-      if (!payload?.chatId) return;
+      if (!payload?.chatId || payload.silent) return;
 
-      // Do not show banner if user is already inside this chat
+      // announcements still surface while the recipient is reading the chat
       const activeChatPath = `/chats/${payload.chatId}`;
-      if (pathnameRef.current === activeChatPath) {
+      if (pathnameRef.current === activeChatPath && !isAnnouncement(payload)) {
         return;
       }
 
@@ -81,7 +85,11 @@ export default function InAppNotificationBanner() {
 
     const handleIncomingNotif = (payload) => {
       if (!active) return;
-      if (AppState.currentState === "active" && payload?.type === "MESSAGE") {
+      if (
+        AppState.currentState === "active" &&
+        payload?.type === "MESSAGE" &&
+        !payload.silent
+      ) {
         playIncomingMessageHaptic();
       }
       showBanner(payload);
@@ -118,7 +126,7 @@ export default function InAppNotificationBanner() {
 
   const isReminder =
     banner.type === "ASSIGNMENT_REMINDER" || banner.type === "ASSIGNMENT";
-  const isNotice = banner.type === "NOTICE";
+  const isNotice = isAnnouncement(banner) && !isReminder;
 
   const bannerIcon =
     banner.type === "ASSIGNMENT_REMINDER"
@@ -142,15 +150,8 @@ export default function InAppNotificationBanner() {
       : theme.colors.onPrimaryContainer;
 
   const handlePress = () => {
-    const targetChatId = banner.chatId;
-    const targetAssignmentId = banner.assignmentId;
     dismissBanner();
-
-    if (targetAssignmentId) {
-      router.push(`/chats/assignments/${targetChatId}`);
-    } else {
-      router.push(`/chats/${targetChatId}`);
-    }
+    openNotification(router, banner);
   };
 
   return (
@@ -164,6 +165,7 @@ export default function InAppNotificationBanner() {
       ]}
     >
       <Pressable
+        accessibilityRole="button"
         onPress={handlePress}
         style={[
           styles.card,
@@ -193,7 +195,16 @@ export default function InAppNotificationBanner() {
           </Text>
         </View>
 
-        <Pressable hitSlop={10} onPress={dismissBanner} style={styles.closeBtn}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss notification"
+          hitSlop={10}
+          onPress={(event) => {
+            event.stopPropagation();
+            dismissBanner();
+          }}
+          style={styles.closeBtn}
+        >
           <AppIcon
             name="close"
             size={18}

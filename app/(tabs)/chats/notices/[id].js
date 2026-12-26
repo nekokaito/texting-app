@@ -1,7 +1,12 @@
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -36,11 +41,15 @@ import { getItem } from "../../../../utils/storage";
 
 export default function NoticesPage() {
   const mediaBusy = useMediaUploadBusy();
-  const { id } = useLocalSearchParams();
+  const { id, itemId } = useLocalSearchParams();
+  const router = useRouter();
   const theme = useTheme();
   const { colors } = theme;
 
   const [notices, setNotices] = useState([]);
+  const visibleNotices = itemId
+    ? notices.filter((item) => String(item.noticeId) === itemId)
+    : notices;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -90,9 +99,11 @@ export default function NoticesPage() {
     }
   }, [id]);
 
-  useEffect(() => {
-    loadNoticesAndRole();
-  }, [loadNoticesAndRole]);
+  useFocusEffect(
+    useCallback(() => {
+      loadNoticesAndRole();
+    }, [loadNoticesAndRole]),
+  );
 
   const handlePickDocument = async () => {
     try {
@@ -215,7 +226,16 @@ export default function NoticesPage() {
             />
           }
         >
-          {notices.length === 0 ? (
+          {itemId && (
+            <Button onPress={() => router.setParams({ itemId: "" })}>
+              View all notices
+            </Button>
+          )}
+          {itemId && visibleNotices.length === 0 ? (
+            <Text style={{ color: colors.onSurface }}>
+              This notice is unavailable.
+            </Text>
+          ) : visibleNotices.length === 0 ? (
             <View style={styles.emptyBox}>
               <AppIcon
                 name="megaphone-outline"
@@ -242,7 +262,7 @@ export default function NoticesPage() {
               )}
             </View>
           ) : (
-            notices.map((item, idx) => (
+            visibleNotices.map((item, idx) => (
               <Surface
                 key={item.noticeId || idx}
                 elevation={2}

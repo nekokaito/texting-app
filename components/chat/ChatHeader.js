@@ -19,8 +19,10 @@ export default function ChatHeader({
     chat?.TITLE ||
     "Chat";
 
-  const picture = chat?.OTHER_PROFILE_PICTURE;
   const isGroup = chat?.CHAT_TYPE === "GROUP" || chat?.isGroup;
+  const picture = isGroup
+    ? chat?.GROUP_PROFILE_PICTURE
+    : chat?.OTHER_PROFILE_PICTURE;
   const memberCount = chat?.MEMBER_COUNT;
   const status = isGroup
     ? memberCount == null

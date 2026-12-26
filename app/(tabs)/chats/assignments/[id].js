@@ -1,7 +1,12 @@
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import {
+  Stack,
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
+import { useCallback, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -36,11 +41,15 @@ import { getItem } from "../../../../utils/storage";
 
 export default function AssignmentsPage() {
   const mediaBusy = useMediaUploadBusy();
-  const { id } = useLocalSearchParams();
+  const { id, itemId } = useLocalSearchParams();
+  const router = useRouter();
   const theme = useTheme();
   const { colors } = theme;
 
   const [assignments, setAssignments] = useState([]);
+  const visibleAssignments = itemId
+    ? assignments.filter((item) => String(item.assignmentId) === itemId)
+    : assignments;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -102,9 +111,11 @@ export default function AssignmentsPage() {
     }
   }, [id]);
 
-  useEffect(() => {
-    loadAssignmentsAndRole();
-  }, [loadAssignmentsAndRole]);
+  useFocusEffect(
+    useCallback(() => {
+      loadAssignmentsAndRole();
+    }, [loadAssignmentsAndRole]),
+  );
 
   const handlePickQuestionDocument = async () => {
     try {
@@ -332,7 +343,16 @@ export default function AssignmentsPage() {
             />
           }
         >
-          {assignments.length === 0 ? (
+          {itemId && (
+            <Button onPress={() => router.setParams({ itemId: "" })}>
+              View all assignments
+            </Button>
+          )}
+          {itemId && visibleAssignments.length === 0 ? (
+            <Text style={{ color: colors.onSurface }}>
+              This assignment is unavailable.
+            </Text>
+          ) : visibleAssignments.length === 0 ? (
             <View style={styles.emptyBox}>
               <AppIcon
                 name="document-text-outline"
@@ -359,7 +379,7 @@ export default function AssignmentsPage() {
               )}
             </View>
           ) : (
-            assignments.map((item, idx) => (
+            visibleAssignments.map((item, idx) => (
               <Surface
                 key={item.assignmentId || idx}
                 elevation={2}

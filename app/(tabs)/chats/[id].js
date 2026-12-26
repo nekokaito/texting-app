@@ -521,11 +521,26 @@ function ChatConversation({ chatId }) {
       }
     };
 
+    const handleGroupProfileUpdated = ({
+      chatId: updatedChatId,
+      GROUP_PROFILE_PICTURE,
+    }) => {
+      if (
+        String(updatedChatId) === String(chatId) &&
+        GROUP_PROFILE_PICTURE !== undefined
+      ) {
+        setChatInfo(
+          (current) => current && { ...current, GROUP_PROFILE_PICTURE },
+        );
+      }
+    };
+
     socket.on("receive_message", handleReceiveMessage);
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("group_pinned_update", handlePinnedUpdate);
     socket.on("chat_wallpaper_updated", handleWallpaperUpdated);
+    socket.on("group_profile_updated", handleGroupProfileUpdated);
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
@@ -533,6 +548,7 @@ function ChatConversation({ chatId }) {
       socket.off("message_deleted", handleMessageDeleted);
       socket.off("group_pinned_update", handlePinnedUpdate);
       socket.off("chat_wallpaper_updated", handleWallpaperUpdated);
+      socket.off("group_profile_updated", handleGroupProfileUpdated);
     };
   }, [
     chatId,
@@ -678,6 +694,16 @@ function ChatConversation({ chatId }) {
         cancelled = true;
       };
     }, [chatId, token, cachedHeaderChat]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const onRemoved = ({ chatId: removedChatId }) => {
+        if (String(removedChatId) === String(chatId)) router.replace("/chats");
+      };
+      chatSocket?.on("group_member_removed", onRemoved);
+      return () => chatSocket?.off("group_member_removed", onRemoved);
+    }, [chatId, chatSocket, router]),
   );
 
   useEffect(() => {
@@ -871,7 +897,7 @@ function ChatConversation({ chatId }) {
   }, []);
 
   const handleOpenAnnouncement = useCallback(
-    async (kind, sourceChatId) => {
+    async (kind, sourceChatId, itemId) => {
       if (!chatId) return;
       if (sourceChatId) {
         if (!token || checkingAssignmentGroup.current) return;
@@ -907,11 +933,13 @@ function ChatConversation({ chatId }) {
         return;
       }
       prepareForNavigation();
-      if (kind === "ASSIGNMENT") {
-        router.push(`/chats/assignments/${chatId}`);
-      } else {
-        router.push(`/chats/notices/${chatId}`);
-      }
+      router.push({
+        pathname:
+          kind === "ASSIGNMENT"
+            ? "/chats/assignments/[id]"
+            : "/chats/notices/[id]",
+        params: itemId ? { id: chatId, itemId } : { id: chatId },
+      });
     },
     [chatId, token, router, prepareForNavigation],
   );
@@ -1256,7 +1284,13 @@ function ChatConversation({ chatId }) {
               >
                 <Pressable
                   style={pinnedStyles.bannerMain}
-                  onPress={() => handleOpenAnnouncement(activePinnedItem.kind)}
+                  onPress={() =>
+                    handleOpenAnnouncement(
+                      activePinnedItem.kind,
+                      null,
+                      activePinnedItem.id,
+                    )
+                  }
                 >
                   <View
                     style={[

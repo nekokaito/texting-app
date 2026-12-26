@@ -63,6 +63,7 @@ function ChatRow({ chat, currentUserId, online }) {
     (chat.CHAT_TYPE === "GROUP" || chat.isGroup ? "Group Chat" : "Unknown");
 
   const profileImage =
+    chat.GROUP_PROFILE_PICTURE ??
     chat.OTHER_PROFILE_PICTURE ??
     chat.otherUser?.profilePicture ??
     chat.profile_image ??

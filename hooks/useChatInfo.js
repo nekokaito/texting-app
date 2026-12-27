@@ -13,6 +13,7 @@ import { getItem } from "../utils/storage";
 import { syncChatWallpaperFromServer } from "../services/wallpaperService";
 import { subscribeToChatPresence } from "../services/chatPresence";
 import { getSocket } from "../services/socket";
+import { blockUser, unblockUser } from "../services/userService";
 import { useChatActions } from "./useChatActions";
 
 // loads chat details and manages group actions
@@ -28,6 +29,7 @@ export function useChatInfo(id) {
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
   const [exitingGroup, setExitingGroup] = useState(false);
+  const [blockingUser, setBlockingUser] = useState(false);
 
   const {
     isChatMuted,
@@ -248,8 +250,47 @@ export function useChatInfo(id) {
       const onRemoved = ({ chatId }) => {
         if (String(chatId) === String(id)) router.replace("/chats");
       };
+      const onBlockUpdated = ({ blockerId, blockedUserId, blocked }) => {
+        setChat((current) => {
+          if (!current || current.CHAT_TYPE === "GROUP") return current;
+          const peerId = String(current.OTHER_USER_ID);
+          if (peerId === String(blockedUserId)) {
+            setUser((u) =>
+              u && String(u.userId) === peerId
+                ? { ...u, blockedByMe: blocked }
+                : u,
+            );
+            return {
+              ...current,
+              BLOCKED_BY_ME: blocked,
+              blockedByMe: blocked,
+              IS_BLOCKED: blocked || Boolean(current.BLOCKED_BY_OTHER),
+              isBlocked: blocked || Boolean(current.BLOCKED_BY_OTHER),
+            };
+          }
+          if (peerId === String(blockerId)) {
+            setUser((u) =>
+              u && String(u.userId) === peerId
+                ? { ...u, blockedByOther: blocked }
+                : u,
+            );
+            return {
+              ...current,
+              BLOCKED_BY_OTHER: blocked,
+              blockedByOther: blocked,
+              IS_BLOCKED: blocked || Boolean(current.BLOCKED_BY_ME),
+              isBlocked: blocked || Boolean(current.BLOCKED_BY_ME),
+            };
+          }
+          return current;
+        });
+      };
       socket?.on("group_member_removed", onRemoved);
-      return () => socket?.off("group_member_removed", onRemoved);
+      socket?.on("user_block_updated", onBlockUpdated);
+      return () => {
+        socket?.off("group_member_removed", onRemoved);
+        socket?.off("user_block_updated", onBlockUpdated);
+      };
     }, [id, loadChatInfo, router]),
   );
 
@@ -334,6 +375,60 @@ export function useChatInfo(id) {
     ]);
   };
 
+  // blocks or unblocks the peer in a direct chat
+  const toggleBlockUser = async (targetUserId, shouldBlock) => {
+    if (!targetUserId || blockingUser) return;
+    try {
+      setBlockingUser(true);
+      const storedSession = await getItem("user_session");
+      if (!storedSession) {
+        await handleSessionExpired(router);
+        return;
+      }
+      const session = JSON.parse(storedSession);
+      const token = session?.token || session?.accessToken || session?.jwt;
+      if (!token) {
+        await handleSessionExpired(router);
+        return;
+      }
+      const result = shouldBlock
+        ? await blockUser(targetUserId, token)
+        : await unblockUser(targetUserId, token);
+      const nextBlocked = Boolean(result.blocked);
+      setChat((current) =>
+        current
+          ? {
+              ...current,
+              BLOCKED_BY_ME: nextBlocked,
+              blockedByMe: nextBlocked,
+              IS_BLOCKED: nextBlocked || Boolean(current.BLOCKED_BY_OTHER),
+              isBlocked: nextBlocked || Boolean(current.BLOCKED_BY_OTHER),
+            }
+          : current,
+      );
+      setUser((current) =>
+        current ? { ...current, blockedByMe: nextBlocked } : current,
+      );
+    } catch (err) {
+      if (isTokenExpiredError(err.status, err.message)) {
+        await handleSessionExpired(router);
+        return;
+      }
+      const message =
+        err.message ||
+        (shouldBlock
+          ? "Unable to block this contact."
+          : "Unable to unblock this contact.");
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.alert(message);
+      } else {
+        Alert.alert("Error", message);
+      }
+    } finally {
+      setBlockingUser(false);
+    }
+  };
+
   const handleViewSubmissions = async (assignmentId) => {
     try {
       setLoadingSubmissions(true);
@@ -379,6 +474,9 @@ export function useChatInfo(id) {
     error,
     isChatMuted,
     exitingGroup,
+    blockingUser,
+    blockedByMe: Boolean(chat?.BLOCKED_BY_ME || user?.blockedByMe),
+    blockedByOther: Boolean(chat?.BLOCKED_BY_OTHER || user?.blockedByOther),
     wallpaper,
     wallpaperModalVisible,
     setWallpaperModalVisible,
@@ -397,6 +495,7 @@ export function useChatInfo(id) {
     handleResetWallpaper,
     handleMuteOptions,
     handleExitGroup,
+    toggleBlockUser,
     handleViewSubmissions,
   };
 }

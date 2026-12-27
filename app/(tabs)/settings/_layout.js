@@ -1,21 +1,45 @@
-import { Stack } from "expo-router";
+import { Stack as WebStack, useRouter } from "expo-router";
+import { Stack as JSStack } from "expo-router/js-stack";
+import { HeaderBackButton, useLocale } from "expo-router/react-navigation";
+import { Platform } from "react-native";
 import { useTheme } from "react-native-paper";
+import AppIcon from "../../../components/AppIcon";
+
+const isWeb = Platform.OS === "web";
+const Stack = isWeb ? WebStack : JSStack;
 
 // settings navigation layout
 export default function SettingsLayout() {
   const { colors } = useTheme();
+  const { direction } = useLocale();
+  const router = useRouter();
 
   return (
     <Stack
+      {...(!isWeb ? { detachInactiveScreens: false } : {})}
       screenOptions={{
-        headerStyle: {
-          backgroundColor: colors.background,
-        },
+        headerStyle: { backgroundColor: colors.background },
         headerTintColor: colors.onSurface,
         headerShadowVisible: false,
-        contentStyle: {
-          backgroundColor: colors.background,
-        },
+        headerBackTitleVisible: false,
+        ...(isWeb
+          ? { contentStyle: { backgroundColor: colors.background } }
+          : { cardStyle: { backgroundColor: colors.background } }),
+        headerLeft: ({ canGoBack, ...props }) =>
+          canGoBack ? (
+            <HeaderBackButton
+              {...props}
+              onPress={props.onPress ?? router.back}
+              backImage={({ tintColor }) => (
+                <AppIcon
+                  name="arrow-back"
+                  size={24}
+                  color={tintColor}
+                  direction={direction}
+                />
+              )}
+            />
+          ) : null,
       }}
     >
       <Stack.Screen
@@ -23,12 +47,6 @@ export default function SettingsLayout() {
         options={{
           title: "Settings",
           headerLargeTitle: true,
-          headerSearchBarOptions: {
-            placeholder: "Search",
-            barTintColor: colors.surface,
-            tintColor: colors.primary,
-            textColor: colors.onSurface,
-          },
         }}
       />
       <Stack.Screen name="profile" options={{ title: "Edit profile" }} />

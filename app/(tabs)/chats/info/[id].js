@@ -2,7 +2,7 @@ import GroupRoleSettings from "../../../../components/chat-info/GroupRoleSetting
 import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import {
   ActivityIndicator,
@@ -47,6 +47,8 @@ export default function ChatInfoPage() {
     error,
     isChatMuted,
     exitingGroup,
+    blockingUser,
+    blockedByMe,
     wallpaper,
     wallpaperModalVisible,
     setWallpaperModalVisible,
@@ -65,6 +67,7 @@ export default function ChatInfoPage() {
     handleResetWallpaper,
     handleMuteOptions,
     handleExitGroup,
+    toggleBlockUser,
     handleViewSubmissions,
   } = useChatInfo(id);
 
@@ -464,25 +467,62 @@ export default function ChatInfoPage() {
           ) : (
             <>
               <Pressable
+                disabled={blockingUser || !(chat.OTHER_USER_ID || user?.userId)}
                 style={styles.actionRow}
-                onPress={() =>
-                  Alert.alert(
-                    `Block ${displayName}?`,
-                    "This will later create a BLOCKED_USER record.",
-                    [
-                      { text: "Cancel", style: "cancel" },
-                      {
-                        text: "Block",
-                        style: "destructive",
-                        onPress: () => {},
-                      },
-                    ],
-                  )
-                }
+                onPress={() => {
+                  const targetId = chat.OTHER_USER_ID || user?.userId;
+                  const title = blockedByMe
+                    ? `Unblock ${displayName}?`
+                    : `Block ${displayName}?`;
+                  const message = blockedByMe
+                    ? "This contact will be able to text you again."
+                    : "This contact will not be able to text you anymore.";
+                  const actionLabel = blockedByMe ? "Unblock" : "Block";
+                  const confirmAction = () =>
+                    toggleBlockUser(targetId, !blockedByMe);
+
+                  if (Platform.OS === "web" && typeof window !== "undefined") {
+                    if (window.confirm(`${title}\n\n${message}`)) {
+                      confirmAction();
+                    }
+                    return;
+                  }
+
+                  Alert.alert(title, message, [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: actionLabel,
+                      style: blockedByMe ? "default" : "destructive",
+                      onPress: confirmAction,
+                    },
+                  ]);
+                }}
               >
-                <AppIcon name="ban-outline" size={24} color="#D9534F" />
-                <Text style={[styles.actionText, styles.dangerText]}>
-                  Block {displayName}
+                {blockingUser ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={blockedByMe ? colors.primary : "#D9534F"}
+                  />
+                ) : (
+                  <AppIcon
+                    name={blockedByMe ? "checkmark-circle-outline" : "ban-outline"}
+                    size={24}
+                    color={blockedByMe ? colors.primary : "#D9534F"}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.actionText,
+                    blockedByMe ? { color: colors.primary } : styles.dangerText,
+                  ]}
+                >
+                  {blockingUser
+                    ? blockedByMe
+                      ? "Unblocking..."
+                      : "Blocking..."
+                    : blockedByMe
+                      ? `Unblock ${displayName}`
+                      : `Block ${displayName}`}
                 </Text>
               </Pressable>
 

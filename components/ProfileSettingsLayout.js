@@ -1,3 +1,5 @@
+import { HeaderHeightContext } from "@react-navigation/elements";
+import { useContext } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -5,17 +7,30 @@ import {
   StyleSheet,
 } from "react-native";
 import { ActivityIndicator, Button, Text, useTheme } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // profile settings layout component
 export function ProfileSettingsLayout({ children, centered = false }) {
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
+  const insets = useSafeAreaInsets();
+  // headerHeight already includes the top safe area inset on iOS
+  const keyboardVerticalOffset =
+    Platform.OS === "ios" ? headerHeight || insets.top : 0;
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={keyboardVerticalOffset}
     >
       <ScrollView
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.content, centered && styles.centered]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 24 + insets.bottom },
+          centered && styles.centered,
+        ]}
       >
         {children}
       </ScrollView>

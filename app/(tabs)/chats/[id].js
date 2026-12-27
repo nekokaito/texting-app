@@ -55,6 +55,7 @@ import {
   patchCachedMessages,
 } from "../../../services/chatCacheService";
 import { fetchChats } from "../../../services/chatService";
+import { unblockUser } from "../../../services/userService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
 import {
@@ -138,6 +139,7 @@ function ChatConversation({ chatId }) {
   const [audienceDialogChatId, setAudienceDialogChatId] = useState(null);
   const [attachmentMenuVisible, setAttachmentMenuVisible] = useState(false);
   const [assignmentOpenError, setAssignmentOpenError] = useState("");
+  const [unblockingPeer, setUnblockingPeer] = useState(false);
   const checkingAssignmentGroup = useRef(false);
 
   const [pinnedItems, setPinnedItems] = useState([]);
@@ -310,6 +312,43 @@ function ChatConversation({ chatId }) {
     !!token &&
     !editingMessage &&
     (resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup);
+  const isGroupChat =
+    resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup;
+  const blockedByMe =
+    !isGroupChat &&
+    Boolean(resolvedChatInfo?.BLOCKED_BY_ME || resolvedChatInfo?.blockedByMe);
+  const blockedByOther =
+    !isGroupChat &&
+    Boolean(
+      resolvedChatInfo?.BLOCKED_BY_OTHER || resolvedChatInfo?.blockedByOther,
+    );
+  const isChatBlocked = blockedByMe || blockedByOther;
+
+  // unblocks the direct chat peer from the conversation banner
+  const handleUnblockPeer = async () => {
+    const peerId = resolvedChatInfo?.OTHER_USER_ID;
+    if (!peerId || !token || unblockingPeer) return;
+    setUnblockingPeer(true);
+    setAssignmentOpenError("");
+    try {
+      await unblockUser(peerId, token);
+      setChatInfo((current) =>
+        current
+          ? {
+              ...current,
+              BLOCKED_BY_ME: false,
+              blockedByMe: false,
+              IS_BLOCKED: Boolean(current.BLOCKED_BY_OTHER),
+              isBlocked: Boolean(current.BLOCKED_BY_OTHER),
+            }
+          : current,
+      );
+    } catch (err) {
+      setAssignmentOpenError(err.message || "Unable to unblock this contact.");
+    } finally {
+      setUnblockingPeer(false);
+    }
+  };
   // opens the recipient picker for a group announcement
   const openAudienceDialog = () => {
     setAttachmentMenuVisible(false);
@@ -557,12 +596,41 @@ function ChatConversation({ chatId }) {
     };
 
     // subscribes to live message and group updates
+    const handleBlockUpdated = ({ blockerId, blockedUserId, blocked }) => {
+      setChatInfo((current) => {
+        if (!current || current.CHAT_TYPE === "GROUP" || current.isGroup) {
+          return current;
+        }
+        const peerId = String(current.OTHER_USER_ID);
+        if (peerId === String(blockedUserId)) {
+          return {
+            ...current,
+            BLOCKED_BY_ME: blocked,
+            blockedByMe: blocked,
+            IS_BLOCKED: blocked || Boolean(current.BLOCKED_BY_OTHER),
+            isBlocked: blocked || Boolean(current.BLOCKED_BY_OTHER),
+          };
+        }
+        if (peerId === String(blockerId)) {
+          return {
+            ...current,
+            BLOCKED_BY_OTHER: blocked,
+            blockedByOther: blocked,
+            IS_BLOCKED: blocked || Boolean(current.BLOCKED_BY_ME),
+            isBlocked: blocked || Boolean(current.BLOCKED_BY_ME),
+          };
+        }
+        return current;
+      });
+    };
+
     socket.on("receive_message", handleReceiveMessage);
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("group_pinned_update", handlePinnedUpdate);
     socket.on("chat_wallpaper_updated", handleWallpaperUpdated);
     socket.on("group_profile_updated", handleGroupProfileUpdated);
+    socket.on("user_block_updated", handleBlockUpdated);
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
@@ -571,6 +639,7 @@ function ChatConversation({ chatId }) {
       socket.off("group_pinned_update", handlePinnedUpdate);
       socket.off("chat_wallpaper_updated", handleWallpaperUpdated);
       socket.off("group_profile_updated", handleGroupProfileUpdated);
+      socket.off("user_block_updated", handleBlockUpdated);
     };
   }, [
     chatId,
@@ -1200,6 +1269,7 @@ function ChatConversation({ chatId }) {
                 !token || loading || (displayError && messages.length === 0)
               }
               onPress={() => {
+                Keyboard.dismiss();
                 setChatMenuVisible(false);
                 setWallpaperModalVisible(true);
               }}
@@ -1420,7 +1490,7 @@ function ChatConversation({ chatId }) {
               </View>
             ))}
 
-          {attachmentMenuVisible && !mediaBusy && !pickerOpen && (
+          {!isChatBlocked && attachmentMenuVisible && !mediaBusy && !pickerOpen && (
             <AttachmentMenu
               styles={styles}
               onMediaPress={pickMedia}
@@ -1470,48 +1540,92 @@ function ChatConversation({ chatId }) {
               }}
             />
           )}
-          <ChatComposer
-            styles={styles}
-            theme={theme}
-            text={text}
-            setText={setText}
-            mentionChatId={
-              (resolvedChatInfo?.CHAT_TYPE === "GROUP" ||
-                resolvedChatInfo?.isGroup) &&
-              !editingMessage?.is_forwarded
-                ? chatId
-                : null
-            }
-            token={token}
-            replyMessage={replyMessage}
-            currentUserId={currentUserId}
-            onClearReply={() => setReplyMessage(null)}
-            editingMessage={editingMessage}
-            onCancelEdit={cancelEditingMessage}
-            selectedAttachment={selectedAttachment}
-            onRemoveAttachment={() => setSelectedAttachment(null)}
-            attachmentMenuVisible={attachmentMenuVisible}
-            onToggleAttachmentMenu={() =>
-              setAttachmentMenuVisible((previous) => !previous)
-            }
-            onTakePhoto={capturePhoto}
-            onRecordVideo={recordVideo}
-            onSend={
-              selectedAttachment && !editingMessage && !uploading
-                ? () => handleSendAttachment()
-                : handleSendMessage
-            }
-            onSendVoiceMessage={(audioAttachment) =>
-              handleSendAttachment(audioAttachment)
-            }
-            sending={sending}
-            uploading={uploading}
-            mediaDisabled={mediaBusy || pickerOpen || uploading}
-            mediaError={mediaError}
-            onClearMediaError={() => setMediaError("")}
-            canCancelUpload={canCancelUpload}
-            onCancelUpload={cancelUpload}
-          />
+          {isChatBlocked ? (
+            <View
+              style={[
+                blockedStyles.banner,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderTopColor: theme.colors.outlineVariant,
+                },
+              ]}
+            >
+              <AppIcon
+                name="ban-outline"
+                size={18}
+                color={theme.colors.onSurfaceVariant}
+              />
+              <Text
+                style={[
+                  blockedStyles.text,
+                  { color: theme.colors.onSurfaceVariant },
+                ]}
+              >
+                {blockedByMe
+                  ? "You blocked this contact."
+                  : "You can't send messages to this contact."}
+              </Text>
+              {blockedByMe ? (
+                <Pressable
+                  disabled={unblockingPeer}
+                  onPress={handleUnblockPeer}
+                  style={blockedStyles.unblockBtn}
+                >
+                  <Text
+                    style={[
+                      blockedStyles.unblockText,
+                      { color: theme.colors.primary },
+                    ]}
+                  >
+                    {unblockingPeer ? "Unblocking..." : "Unblock"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : (
+            <ChatComposer
+              styles={styles}
+              theme={theme}
+              text={text}
+              setText={setText}
+              mentionChatId={
+                (resolvedChatInfo?.CHAT_TYPE === "GROUP" ||
+                  resolvedChatInfo?.isGroup) &&
+                !editingMessage?.is_forwarded
+                  ? chatId
+                  : null
+              }
+              token={token}
+              replyMessage={replyMessage}
+              currentUserId={currentUserId}
+              onClearReply={() => setReplyMessage(null)}
+              editingMessage={editingMessage}
+              onCancelEdit={cancelEditingMessage}
+              selectedAttachment={selectedAttachment}
+              onRemoveAttachment={() => setSelectedAttachment(null)}
+              attachmentMenuVisible={attachmentMenuVisible}
+              onToggleAttachmentMenu={() =>
+                setAttachmentMenuVisible((previous) => !previous)
+              }
+              onTakePhoto={capturePhoto}
+              onRecordVideo={recordVideo}
+              onSend={
+                selectedAttachment && !editingMessage && !uploading
+                  ? () => handleSendAttachment()
+                  : handleSendMessage
+              }
+              onSendVoiceMessage={(audioAttachment) =>
+                handleSendAttachment(audioAttachment)
+              }
+              sending={sending}
+              uploading={uploading}
+              mediaDisabled={mediaBusy || pickerOpen || uploading}
+              mediaError={mediaError}
+              onClearMediaError={() => setMediaError("")}
+              canCancelUpload={canCancelUpload}
+              onCancelUpload={cancelUpload}
+            />
+          )}
         </KeyboardAvoidingView>
       </View>
 
@@ -1582,6 +1696,30 @@ function ChatConversation({ chatId }) {
     </View>
   );
 }
+
+const blockedStyles = StyleSheet.create({
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  text: {
+    fontSize: 14,
+    flexShrink: 1,
+  },
+  unblockBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  unblockText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+});
 
 const pinnedStyles = StyleSheet.create({
   banner: {

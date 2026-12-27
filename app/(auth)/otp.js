@@ -147,7 +147,11 @@ export default function OTP() {
     setLoading(true);
 
     try {
-      await requestOtp(cleanPhoneNumber, otpPurpose);
+      await requestOtp(
+        cleanPhoneNumber,
+        otpPurpose,
+        otpPurpose === "LOGIN" ? password : undefined,
+      );
 
       setCode("");
 

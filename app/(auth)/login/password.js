@@ -38,7 +38,7 @@ const PasswordScreen = () => {
     setLoading(true);
 
     try {
-      await requestOtp(phone, "LOGIN");
+      await requestOtp(phone, "LOGIN", password);
 
       rememberOtpPassword(phone, "LOGIN", password);
       router.push({
@@ -138,7 +138,7 @@ const PasswordScreen = () => {
               if (password.length > 0) setPasswordTouched(true);
             }}
             onSubmitEditing={handleNext}
-            error={Boolean(passwordError)}
+            error={Boolean(passwordError || error)}
           />
 
           {passwordError || error ? (

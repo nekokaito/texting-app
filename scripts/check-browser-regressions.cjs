@@ -186,7 +186,32 @@ const { once } = require("node:events");
     if (path === "/api/auth/check-phone") json = { exists: loginMode };
     if (path === "/api/auth/check-username") json = { available: true };
     if (path === "/api/auth/send-otp") {
-      otp.push(request.postDataJSON());
+      const body = request.postDataJSON();
+      otp.push(body);
+      if (body.purpose === "LOGIN") {
+        if (!body.password) {
+          await route.fulfill({
+            status: 400,
+            json: { error: "Password is required" },
+            headers: {
+              "Access-Control-Allow-Origin": "*",
+              "Access-Control-Allow-Headers": "*",
+            },
+          });
+          return;
+        }
+        if (body.password !== "StrongPass8") {
+          await route.fulfill({
+            status: 401,
+            json: { error: "Invalid credentials" },
+            headers: {
+              "Access-Control-Allow-Origin": "*",
+              "Access-Control-Allow-Headers": "*",
+            },
+          });
+          return;
+        }
+      }
       json = { exists: loginMode || undefined, message: "OTP sent" };
     }
     if (path === "/api/auth/register" || path === "/api/auth/login") {

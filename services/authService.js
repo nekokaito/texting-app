@@ -1,11 +1,15 @@
 import { API_URL } from "../constants/API";
 
-// otp requests only depend on the phone number and purpose
-export async function requestOtp(phoneNumber, purpose) {
+// include password only for login so credentials are verified before sending otp
+export async function requestOtp(phoneNumber, purpose, password) {
+  const payload = { phoneNumber, purpose };
+  if (purpose === "LOGIN") {
+    payload.password = password;
+  }
   const response = await fetch(`${API_URL}/api/auth/send-otp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phoneNumber, purpose }),
+    body: JSON.stringify(payload),
   });
   const data = await response.json();
   if (!response.ok) {

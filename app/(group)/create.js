@@ -16,6 +16,8 @@ import {
 import {
   ActivityIndicator,
   Button,
+  Checkbox,
+  Chip,
   Surface,
   Text,
   TextInput,
@@ -42,6 +44,48 @@ const GROUP_TYPES = [
     icon: "school-outline",
   },
 ];
+
+const ROLE_COLOR_SWATCHES = [
+  "#6750A4",
+  "#2563EB",
+  "#0D9488",
+  "#16A34A",
+  "#D97706",
+  "#DC2626",
+  "#DB2777",
+  "#475569",
+];
+
+const ROLE_PERMISSION_FIELDS = [
+  { key: "canSendMessages", label: "Send messages", defaultValue: true },
+  {
+    key: "canViewSubmissions",
+    label: "View submissions",
+    defaultValue: false,
+  },
+  {
+    key: "canManageTasks",
+    label: "Manage tasks & assignments",
+    defaultValue: false,
+  },
+  { key: "canManageRoles", label: "Manage roles", defaultValue: false },
+  { key: "canManageMembers", label: "Manage members", defaultValue: false },
+];
+
+const DEFAULT_ROLE_PERMISSIONS = Object.fromEntries(
+  ROLE_PERMISSION_FIELDS.map(({ key, defaultValue }) => [key, defaultValue]),
+);
+
+function summarizeRolePermissions(role) {
+  const perms = role?.permissions || {};
+  const enabled = ROLE_PERMISSION_FIELDS.filter(({ key }) =>
+    Boolean(perms[key]),
+  ).map(({ label }) => label);
+  if (role?.allowRestrictedSend) {
+    enabled.push("Send when restricted");
+  }
+  return enabled.length ? enabled.join(" · ") : "No permissions";
+}
 
 // prepares alternate phone formats for contact matching
 function getPhoneVariants(phone) {
@@ -111,8 +155,22 @@ export default function CreateGroupPage() {
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [creatorTitle, setCreatorTitle] = useState("");
   const [groupType, setGroupType] = useState("WORK");
   const [loading, setLoading] = useState(false);
+
+  // Draft custom roles state
+  const [draftRoles, setDraftRoles] = useState([]);
+  const [roleFormOpen, setRoleFormOpen] = useState(false);
+  const [editingRoleKey, setEditingRoleKey] = useState(null);
+  const [roleName, setRoleName] = useState("");
+  const [roleColor, setRoleColor] = useState(ROLE_COLOR_SWATCHES[0]);
+  const [rolePermissions, setRolePermissions] = useState({
+    ...DEFAULT_ROLE_PERMISSIONS,
+  });
+  const [roleAllowRestrictedSend, setRoleAllowRestrictedSend] = useState(false);
+  const [roleFormError, setRoleFormError] = useState("");
+  const [memberRoleAssignments, setMemberRoleAssignments] = useState({});
 
   // Contacts selection state
   const [contacts, setContacts] = useState([]);
@@ -283,17 +341,110 @@ export default function CreateGroupPage() {
   }, [contacts, contactSearch]);
 
   const toggleMember = (memberId) => {
-    setSelectedMemberIds((prev) =>
-      prev.includes(memberId)
-        ? prev.filter((id) => id !== memberId)
-        : [...prev, memberId],
-    );
+    setSelectedMemberIds((prev) => {
+      const removing = prev.includes(memberId);
+      if (removing) {
+        setMemberRoleAssignments((assignments) => {
+          if (!(memberId in assignments)) return assignments;
+          const next = { ...assignments };
+          delete next[memberId];
+          return next;
+        });
+        return prev.filter((id) => id !== memberId);
+      }
+      return [...prev, memberId];
+    });
   };
 
-  // submits the group details and selected members
+  const resetRoleForm = () => {
+    setRoleFormOpen(false);
+    setEditingRoleKey(null);
+    setRoleName("");
+    setRoleColor(ROLE_COLOR_SWATCHES[0]);
+    setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS });
+    setRoleAllowRestrictedSend(false);
+    setRoleFormError("");
+  };
+
+  const openEditDraftRole = (role) => {
+    setEditingRoleKey(role.tempKey);
+    setRoleName(role.name);
+    setRoleColor(role.color);
+    setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...role.permissions });
+    setRoleAllowRestrictedSend(Boolean(role.allowRestrictedSend));
+    setRoleFormError("");
+    setRoleFormOpen(true);
+  };
+
+  const saveDraftRole = () => {
+    const trimmed = roleName.trim();
+    if (!trimmed) {
+      setRoleFormError("Enter a role name.");
+      return;
+    }
+    const duplicate = draftRoles.some(
+      (r) =>
+        r.tempKey !== editingRoleKey &&
+        r.name.toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (duplicate) {
+      setRoleFormError("A role with that name already exists.");
+      return;
+    }
+    const nextRole = {
+      tempKey:
+        editingRoleKey ||
+        `role_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      name: trimmed,
+      color: roleColor,
+      permissions: { ...rolePermissions },
+      allowRestrictedSend: roleAllowRestrictedSend,
+    };
+    setDraftRoles((prev) =>
+      editingRoleKey
+        ? prev.map((r) => (r.tempKey === editingRoleKey ? nextRole : r))
+        : [...prev, nextRole],
+    );
+    resetRoleForm();
+  };
+
+  const removeDraftRole = (tempKey) => {
+    setDraftRoles((prev) => prev.filter((r) => r.tempKey !== tempKey));
+    setMemberRoleAssignments((prev) => {
+      const next = {};
+      for (const [uid, keys] of Object.entries(prev)) {
+        const filtered = keys.filter((k) => k !== tempKey);
+        if (filtered.length > 0) next[uid] = filtered;
+      }
+      return next;
+    });
+    if (editingRoleKey === tempKey) resetRoleForm();
+  };
+
+  const toggleMemberRole = (memberId, tempKey) => {
+    setMemberRoleAssignments((prev) => {
+      const existing = prev[memberId] || [];
+      const nextKeys = existing.includes(tempKey)
+        ? existing.filter((k) => k !== tempKey)
+        : [...existing, tempKey];
+      const next = { ...prev };
+      if (nextKeys.length > 0) next[memberId] = nextKeys;
+      else delete next[memberId];
+      return next;
+    });
+  };
+
+  // submits the group details, optional creator title, roles, and member assignments
   const handleCreateGroup = async () => {
     if (!title.trim()) {
       Alert.alert("Validation Error", "Group title is required.");
+      return;
+    }
+    if (Array.from(creatorTitle.trim()).length > 40) {
+      Alert.alert(
+        "Validation Error",
+        "Your display title must be 40 characters or fewer.",
+      );
       return;
     }
 
@@ -307,6 +458,14 @@ export default function CreateGroupPage() {
         return;
       }
 
+      const selectedSet = new Set(selectedMemberIds);
+      const validAssignments = {};
+      for (const [uid, keys] of Object.entries(memberRoleAssignments)) {
+        if (selectedSet.has(uid) && keys.length > 0) {
+          validAssignments[uid] = keys;
+        }
+      }
+
       const response = await fetch(`${API_URL}/api/groups`, {
         method: "POST",
         headers: {
@@ -316,8 +475,13 @@ export default function CreateGroupPage() {
         body: JSON.stringify({
           title: title.trim(),
           description: description.trim() || undefined,
+          creatorTitle: creatorTitle.trim() || undefined,
           groupType,
           memberIds: selectedMemberIds,
+          ...(draftRoles.length > 0 ? { roles: draftRoles } : {}),
+          ...(Object.keys(validAssignments).length > 0
+            ? { memberRoleAssignments: validAssignments }
+            : {}),
         }),
       });
 
@@ -403,6 +567,16 @@ export default function CreateGroupPage() {
           style={styles.input}
         />
 
+        <TextInput
+          label="Your Display Title (Optional)"
+          value={creatorTitle}
+          onChangeText={setCreatorTitle}
+          mode="outlined"
+          maxLength={40}
+          placeholder="e.g. HOD, Team Lead"
+          style={styles.input}
+        />
+
         <Text
           variant="titleMedium"
           style={[styles.sectionTitle, { color: colors.onBackground }]}
@@ -469,6 +643,178 @@ export default function CreateGroupPage() {
               </Pressable>
             );
           })}
+        </View>
+
+        {/* Custom Roles Section */}
+        <View style={styles.rolesSection}>
+          <View style={styles.contactsHeaderRow}>
+            <Text
+              variant="titleMedium"
+              style={[styles.contactsTitle, { color: colors.onBackground }]}
+            >
+              Custom Roles (Optional)
+            </Text>
+            {!roleFormOpen && (
+              <Button
+                mode="contained-tonal"
+                compact
+                icon="plus"
+                onPress={() => {
+                  resetRoleForm();
+                  setRoleFormOpen(true);
+                }}
+              >
+                Add role
+              </Button>
+            )}
+          </View>
+
+          {draftRoles.length > 0 && (
+            <View style={styles.draftRoleList}>
+              {draftRoles.map((role) => (
+                <Surface
+                  key={role.tempKey}
+                  elevation={1}
+                  style={[
+                    styles.draftRoleCard,
+                    { backgroundColor: colors.surface },
+                  ]}
+                >
+                  <View style={styles.draftRoleInfo}>
+                    <View style={styles.draftRoleNameRow}>
+                      <View
+                        style={[
+                          styles.roleColorDot,
+                          { backgroundColor: role.color },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.contactName,
+                          { color: colors.onSurface },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {role.name}
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
+                        marginTop: 2,
+                      }}
+                      numberOfLines={2}
+                    >
+                      {summarizeRolePermissions(role)}
+                    </Text>
+                  </View>
+                  <View style={styles.draftRoleActions}>
+                    <Pressable
+                      hitSlop={8}
+                      accessibilityLabel={`Edit ${role.name}`}
+                      onPress={() => openEditDraftRole(role)}
+                    >
+                      <AppIcon
+                        name="create-outline"
+                        size={20}
+                        color={colors.primary}
+                      />
+                    </Pressable>
+                    <Pressable
+                      hitSlop={8}
+                      accessibilityLabel={`Remove ${role.name}`}
+                      onPress={() => removeDraftRole(role.tempKey)}
+                    >
+                      <AppIcon
+                        name="trash-outline"
+                        size={20}
+                        color={colors.error}
+                      />
+                    </Pressable>
+                  </View>
+                </Surface>
+              ))}
+            </View>
+          )}
+
+          {roleFormOpen && (
+            <Surface
+              elevation={1}
+              style={[styles.roleFormCard, { backgroundColor: colors.surface }]}
+            >
+              <TextInput
+                label="Role name"
+                mode="outlined"
+                dense
+                value={roleName}
+                maxLength={40}
+                onChangeText={(val) => {
+                  setRoleFormError("");
+                  setRoleName(val);
+                }}
+                placeholder="e.g. Moderator, CR"
+              />
+              <View style={styles.swatchRow}>
+                {ROLE_COLOR_SWATCHES.map((swatch) => {
+                  const selected = roleColor === swatch;
+                  return (
+                    <Pressable
+                      key={swatch}
+                      onPress={() => setRoleColor(swatch)}
+                      accessibilityLabel={`Select color ${swatch}`}
+                      style={[
+                        styles.swatch,
+                        { backgroundColor: swatch },
+                        selected && {
+                          borderWidth: 2.5,
+                          borderColor: colors.onSurface,
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+              <View>
+                {ROLE_PERMISSION_FIELDS.map(({ key, label }) => (
+                  <Checkbox.Item
+                    key={key}
+                    label={label}
+                    status={rolePermissions[key] ? "checked" : "unchecked"}
+                    onPress={() =>
+                      setRolePermissions((prev) => ({
+                        ...prev,
+                        [key]: !prev[key],
+                      }))
+                    }
+                    style={styles.roleCheckbox}
+                  />
+                ))}
+                <Checkbox.Item
+                  label="Allow sending when restricted"
+                  status={roleAllowRestrictedSend ? "checked" : "unchecked"}
+                  onPress={() => setRoleAllowRestrictedSend((prev) => !prev)}
+                  style={styles.roleCheckbox}
+                />
+              </View>
+              {!!roleFormError && (
+                <Text
+                  accessibilityRole="alert"
+                  style={{ color: colors.error, fontSize: 13 }}
+                >
+                  {roleFormError}
+                </Text>
+              )}
+              <View style={styles.roleFormButtons}>
+                <Button mode="text" compact onPress={resetRoleForm}>
+                  Cancel
+                </Button>
+                <Button mode="contained" compact onPress={saveDraftRole}>
+                  {editingRoleKey ? "Update role" : "Save role"}
+                </Button>
+              </View>
+            </Surface>
+          )}
         </View>
 
         <Button
@@ -656,6 +1002,54 @@ export default function CreateGroupPage() {
                         color={isSelected ? colors.primary : colors.outline}
                       />
                     </Pressable>
+                    {isSelected && draftRoles.length > 0 && (
+                      <View
+                        style={[
+                          styles.memberRoleChips,
+                          {
+                            backgroundColor: colors.secondaryContainer + "25",
+                          },
+                        ]}
+                      >
+                        {(memberRoleAssignments[contact.id] || []).length ===
+                          0 && (
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: colors.onSurfaceVariant,
+                              marginRight: 4,
+                            }}
+                          >
+                            Member
+                          </Text>
+                        )}
+                        {draftRoles.map((role) => {
+                          const assigned = (
+                            memberRoleAssignments[contact.id] || []
+                          ).includes(role.tempKey);
+                          return (
+                            <Chip
+                              key={role.tempKey}
+                              compact
+                              selected={assigned}
+                              onPress={() =>
+                                toggleMemberRole(contact.id, role.tempKey)
+                              }
+                              icon={() => (
+                                <View
+                                  style={[
+                                    styles.roleColorDot,
+                                    { backgroundColor: role.color },
+                                  ]}
+                                />
+                              )}
+                            >
+                              {role.name}
+                            </Chip>
+                          );
+                        })}
+                      </View>
+                    )}
                   </View>
                 );
               })
@@ -805,5 +1199,72 @@ const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 70,
+  },
+  rolesSection: {
+    marginTop: 20,
+    gap: 10,
+  },
+  draftRoleList: {
+    gap: 8,
+  },
+  draftRoleCard: {
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  draftRoleInfo: {
+    flex: 1,
+  },
+  draftRoleNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  roleColorDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  draftRoleActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  roleFormCard: {
+    borderRadius: 12,
+    padding: 14,
+    gap: 10,
+  },
+  swatchRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    paddingVertical: 4,
+  },
+  swatch: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+  },
+  roleCheckbox: {
+    paddingHorizontal: 0,
+    minHeight: 38,
+  },
+  roleFormButtons: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  memberRoleChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingBottom: 10,
   },
 });

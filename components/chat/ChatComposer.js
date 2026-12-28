@@ -4,6 +4,7 @@ import {
   Check,
   CircleX,
   FileText,
+  Lock,
   Mic,
   Pencil,
   Plus,
@@ -12,7 +13,7 @@ import {
   Video,
   X,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -60,6 +61,7 @@ export default function ChatComposer({
   onClearMediaError,
   canCancelUpload,
   onCancelUpload,
+  readOnlyMessage = null,
 }) {
   const [cameraOptionsVisible, setCameraOptionsVisible] = useState(false);
   const inputRef = useRef(null);
@@ -76,6 +78,48 @@ export default function ChatComposer({
     cancelRecording,
     stopAndGetRecording,
   } = useVoiceRecorder();
+
+  useEffect(() => {
+    if (!readOnlyMessage) return;
+    setCameraOptionsVisible(false);
+    if (isRecording) {
+      void cancelRecording();
+    }
+  }, [readOnlyMessage, isRecording, cancelRecording]);
+
+  if (readOnlyMessage) {
+    return (
+      <View
+        accessibilityRole="text"
+        style={[
+          styles.composerContainer,
+          {
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            borderTopWidth: 0.5,
+            borderTopColor: theme.colors.outlineVariant,
+            backgroundColor: theme.colors.surface,
+          },
+        ]}
+      >
+        <Lock size={16} color={theme.colors.onSurfaceVariant} />
+        <Text
+          style={{
+            fontSize: 14,
+            color: theme.colors.onSurfaceVariant,
+            flexShrink: 1,
+            textAlign: "center",
+          }}
+        >
+          {readOnlyMessage}
+        </Text>
+      </View>
+    );
+  }
 
   const busy = sending || mediaDisabled;
   const mentionQuery =

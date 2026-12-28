@@ -39,9 +39,7 @@ export function getMentionSuggestions(members, query, currentUserId) {
       label: fullName || username,
     }));
 
-  const hasAdmins = peers.some(
-    ({ role }) => role === "OWNER" || role === "ADMIN",
-  );
+  const hasAdmins = peers.some(({ role }) => role === "ADMIN");
   if (hasAdmins && ADMIN_MENTION.startsWith(query)) {
     suggestions.unshift({ id: "admins", value: ADMIN_MENTION });
   }
@@ -101,7 +99,7 @@ export function resolveMentionMembers(members, text, target) {
     alias === ADMIN_MENTION ||
     alias === "the admin"
   ) {
-    return members.filter(({ role }) => role === "OWNER" || role === "ADMIN");
+    return members.filter(({ role }) => role === "ADMIN");
   }
   const username = members.find(
     (member) => member.username?.toLowerCase() === alias,

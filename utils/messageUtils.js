@@ -64,7 +64,7 @@ export function formatChatPreview(chat, currentUserId) {
   // announcement previews show the title even when a socket preview cuts off the attribution
   const isAnnouncement =
     type === "ANNOUNCEMENT" ||
-    /^(?:📢\s*NOTICE|📝\s*ASSIGNMENT):/i.test(text?.trimStart() ?? "");
+    /^(?:📢\s*NOTICE|📝\s*(?:ASSIGNMENT|TASK)):/i.test(text?.trimStart() ?? "");
   const body =
     (isAnnouncement ? text?.trimStart().split(/\r?\n/, 1)[0] : text) ||
     label ||

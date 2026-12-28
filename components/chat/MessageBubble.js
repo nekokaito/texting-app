@@ -672,7 +672,9 @@ function MessageBubble({
                 color={badgeFg}
               />
               <Text style={[announcementStyles.badgeText, { color: badgeFg }]}>
-                {isAssignment ? "ASSIGNMENT" : "NOTICE & ANNOUNCEMENT"}
+                {isAssignment
+                  ? announcement.termLabel || "ASSIGNMENT"
+                  : "NOTICE & ANNOUNCEMENT"}
               </Text>
             </View>
 

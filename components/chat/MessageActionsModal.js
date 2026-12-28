@@ -141,7 +141,7 @@ export default function MessageActionsModal({
   const isAnnouncement =
     String(message.message_type || "").toUpperCase() === "ANNOUNCEMENT" ||
     /^📢\s*NOTICE:/i.test(String(message.content || "")) ||
-    /^📝\s*ASSIGNMENT:/i.test(String(message.content || ""));
+    /^📝\s*(?:ASSIGNMENT|TASK):/i.test(String(message.content || ""));
 
   const canEdit = isMine && !isAnnouncement && !isDeleted;
   const canDeleteForEveryone = isMine && !isDeleted;

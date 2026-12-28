@@ -5,21 +5,24 @@ import {
   ActivityIndicator,
   Avatar,
   Button,
+  Checkbox,
   Dialog,
   List,
   Portal,
   Searchbar,
   Surface,
   Text,
+  TextInput,
   useTheme,
 } from "react-native-paper";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSocket } from "../../hooks/useSocket";
 import {
   fetchUserProfile,
   openDirectChat,
   requestGroupRoles,
   updateGroupMember,
+  updateMemberRoles,
 } from "../../services/chatService";
 import { RoleDot, RoleOptions } from "./GroupRolePicker";
 import {
@@ -27,6 +30,18 @@ import {
   GROUP_MEMBER_PREVIEW_LIMIT,
   searchGroupMembers,
 } from "../../utils/groupMembers.mjs";
+
+function arraysEqual(a, b) {
+  if (a.length !== b.length) return false;
+  const sortedA = [...a].sort((x, y) => x - y);
+  const sortedB = [...b].sort((x, y) => x - y);
+  return sortedA.every((value, idx) => value === sortedB[idx]);
+}
+
+function getAssignedRoleIds(roleData, userId) {
+  const raw = roleData?.assignments?.[userId];
+  return Array.isArray(raw) ? raw : [];
+}
 
 // group members section component
 export default function GroupMembersSection({
@@ -50,30 +65,52 @@ export default function GroupMembersSection({
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [roleData, setRoleData] = useState(null);
   const [roleLoadError, setRoleLoadError] = useState("");
-  const [draftRoleId, setDraftRoleId] = useState(undefined);
+  const [draftRoleIds, setDraftRoleIds] = useState(null);
+  const [silentRoleChange, setSilentRoleChange] = useState(false);
+  const [draftAdminTitle, setDraftAdminTitle] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const viewerPermissions = useMemo(() => {
+    if (userRole === "ADMIN") {
+      return { canManageRoles: true, canManageMembers: true };
+    }
+    const ids = getAssignedRoleIds(roleData, currentUserId);
+    const merged = { canManageRoles: false, canManageMembers: false };
+    for (const role of roleData?.roles || []) {
+      if (!ids.includes(role.id)) continue;
+      if (role.permissions?.canManageRoles) merged.canManageRoles = true;
+      if (role.permissions?.canManageMembers) merged.canManageMembers = true;
+    }
+    return merged;
+  }, [userRole, roleData, currentUserId]);
+
   const member = members.find(({ userId }) => userId === selectedId);
   const actions =
-    member && getGroupMemberActions(userRole, currentUserId, member);
+    member &&
+    getGroupMemberActions(userRole, currentUserId, member, viewerPermissions);
+
+  const loadRoles = useCallback(() => {
+    let canceled = false;
+    setRoleLoadError("");
+    requestGroupRoles(chatId, token).then(
+      (data) => {
+        if (!canceled) setRoleData(data);
+      },
+      (err) => {
+        if (!canceled) setRoleLoadError(err.message);
+      },
+    );
+    return () => {
+      canceled = true;
+    };
+  }, [chatId, token]);
 
   // refresh badges after role definitions change or the member list regains focus
   useFocusEffect(
     useCallback(() => {
-      let canceled = false;
-      setRoleLoadError("");
-      requestGroupRoles(chatId, token).then(
-        (data) => {
-          if (!canceled) setRoleData(data);
-        },
-        (err) => {
-          if (!canceled) setRoleLoadError(err.message);
-        },
-      );
-      return () => {
-        canceled = true;
-      };
-    }, [chatId, token, roleRevision]),
+      return loadRoles();
+    }, [loadRoles, roleRevision]),
   );
 
   useEffect(() => {
@@ -86,19 +123,24 @@ export default function GroupMembersSection({
         }));
       }
     };
+    const handleRolesUpdated = ({ chatId: updatedChatId }) => {
+      if (String(updatedChatId) === String(chatId)) loadRoles();
+    };
     const refreshPresence = () => {
       for (const { userId } of members) {
         socket.emit("get_user_status", { userId });
       }
     };
     socket.on("user_status", handleStatus);
+    socket.on("group_roles_updated", handleRolesUpdated);
     socket.on("connect", refreshPresence);
     if (socket.connected) refreshPresence();
     return () => {
       socket.off("user_status", handleStatus);
+      socket.off("group_roles_updated", handleRolesUpdated);
       socket.off("connect", refreshPresence);
     };
-  }, [socket, members]);
+  }, [socket, members, chatId, loadRoles]);
 
   // adds members
   const handleAddMembers = () => {
@@ -110,8 +152,11 @@ export default function GroupMembersSection({
 
   const dismiss = () => {
     if (busy) return;
-    if (draftRoleId !== undefined) {
-      setDraftRoleId(undefined);
+    if (draftRoleIds !== null) {
+      setDraftRoleIds(null);
+      setSilentRoleChange(false);
+    } else if (draftAdminTitle !== null) {
+      setDraftAdminTitle(null);
     } else if (profile || confirmRemoval) {
       setProfile(null);
       setConfirmRemoval(false);
@@ -125,7 +170,7 @@ export default function GroupMembersSection({
   };
 
   // keep the search open after viewing a profile or managing a member
-  const runAction = async (action) => {
+  const runAction = async (action, payload) => {
     setBusy(true);
     setError("");
     try {
@@ -143,6 +188,7 @@ export default function GroupMembersSection({
           member.userId,
           token,
           action,
+          payload,
         );
         if (result.removed) {
           setMembers((current) =>
@@ -154,10 +200,18 @@ export default function GroupMembersSection({
           setMembers((current) =>
             current.map((entry) =>
               entry.userId === member.userId
-                ? { ...entry, role: result.role }
+                ? {
+                    ...entry,
+                    role: result.role ?? entry.role,
+                    adminTitle:
+                      result.adminTitle !== undefined
+                        ? result.adminTitle
+                        : entry.adminTitle,
+                  }
                 : entry,
             ),
           );
+          if (action === "title") setDraftAdminTitle(null);
         }
       }
     } catch (err) {
@@ -167,25 +221,29 @@ export default function GroupMembersSection({
     }
   };
 
-  // saves custom role
-  const saveCustomRole = async () => {
+  // saves multi-role assignment for the selected member
+  const saveMemberRoles = async () => {
     setBusy(true);
     setError("");
     try {
-      await requestGroupRoles(
+      await updateMemberRoles(
         chatId,
+        member.userId,
         token,
-        `/members/${member.userId}`,
-        "PATCH",
-        { roleId: draftRoleId },
+        draftRoleIds,
+        silentRoleChange,
       );
       setRoleData((current) => ({
         ...current,
-        assignments: { ...current.assignments, [member.userId]: draftRoleId },
+        assignments: {
+          ...current.assignments,
+          [member.userId]: draftRoleIds,
+        },
       }));
-      setDraftRoleId(undefined);
+      setDraftRoleIds(null);
+      setSilentRoleChange(false);
     } catch (err) {
-      setError(err.message || "Unable to set the custom role.");
+      setError(err.message || "Unable to update roles.");
     } finally {
       setBusy(false);
     }
@@ -196,8 +254,9 @@ export default function GroupMembersSection({
     const isOnline = presence[item.userId] ?? item.isOnline === true;
     const status = isOnline ? "Online" : "Offline";
     const details = item.username ? `@${item.username} · ${status}` : status;
-    const customRole = roleData?.roles.find(
-      (role) => role.id === roleData.assignments[item.userId],
+    const assignedIds = getAssignedRoleIds(roleData, item.userId);
+    const customRoles = (roleData?.roles || []).filter((role) =>
+      assignedIds.includes(role.id),
     );
     const openMember = () => setSelectedId(item.userId);
     return (
@@ -208,24 +267,26 @@ export default function GroupMembersSection({
         onLongPress={openMember}
         left={() => <MemberAvatar member={item} size={38} />}
         right={
-          item.role !== "MEMBER" || customRole
+          item.role === "ADMIN" || customRoles.length > 0
             ? () => (
                 <View style={styles.memberRoles}>
-                  {item.role !== "MEMBER" && (
-                    <Text style={{ color: colors.primary }}>{item.role}</Text>
+                  {item.role === "ADMIN" && (
+                    <Text style={{ color: colors.primary, fontWeight: "600" }}>
+                      {item.adminTitle ? `ADMIN · ${item.adminTitle}` : "ADMIN"}
+                    </Text>
                   )}
-                  {customRole && (
-                    <View style={styles.customRole}>
-                      <RoleDot color={customRole.color} />
+                  {customRoles.map((role) => (
+                    <View key={role.id} style={styles.customRole}>
+                      <RoleDot color={role.color} />
                       <Text
                         variant="labelMedium"
                         numberOfLines={1}
                         style={{ flexShrink: 1 }}
                       >
-                        {customRole.name}
+                        {role.name}
                       </Text>
                     </View>
-                  )}
+                  ))}
                 </View>
               )
             : undefined
@@ -237,8 +298,13 @@ export default function GroupMembersSection({
 
   const searchResults =
     showAll && !member ? searchGroupMembers(members, query) : [];
-  const choosingRole = member && draftRoleId !== undefined;
-  const showActions = member && !profile && !confirmRemoval && !choosingRole;
+  const choosingRole = member && draftRoleIds !== null;
+  const editingTitle = member && draftAdminTitle !== null;
+  const showActions =
+    member && !profile && !confirmRemoval && !choosingRole && !editingTitle;
+  const currentMemberRoleIds = member
+    ? getAssignedRoleIds(roleData, member.userId)
+    : [];
 
   return (
     <>
@@ -316,21 +382,39 @@ export default function GroupMembersSection({
                 {actions.promote && (
                   <GroupListAction
                     title="Make admin"
-                    icon="person-add-outline"
+                    icon="shield-checkmark-outline"
                     disabled={busy}
                     onPress={() => runAction("promote")}
                   />
                 )}
+                {actions.demote && (
+                  <GroupListAction
+                    title="Dismiss as admin"
+                    icon="shield-outline"
+                    disabled={busy}
+                    onPress={() => runAction("demote")}
+                  />
+                )}
+                {actions.editTitle && (
+                  <GroupListAction
+                    title="Set admin title"
+                    icon="pricetag-outline"
+                    disabled={busy}
+                    onPress={() => {
+                      setError("");
+                      setDraftAdminTitle(member.adminTitle || "");
+                    }}
+                  />
+                )}
                 {actions.assignRole && (
                   <GroupListAction
-                    title="Set custom role"
-                    icon="person-add-outline"
+                    title="Manage custom roles"
+                    icon="people-circle-outline"
                     disabled={busy || (!roleData && !roleLoadError)}
                     onPress={() => {
                       setError("");
-                      setDraftRoleId(
-                        roleData?.assignments[member.userId] ?? null,
-                      );
+                      setSilentRoleChange(false);
+                      setDraftRoleIds([...currentMemberRoleIds]);
                     }}
                   />
                 )}
@@ -347,22 +431,45 @@ export default function GroupMembersSection({
                 )}
               </Dialog.Content>
             )}
+            {editingTitle && (
+              <Dialog.Content>
+                <TextInput
+                  label="Admin title (display only)"
+                  mode="outlined"
+                  value={draftAdminTitle}
+                  maxLength={40}
+                  onChangeText={setDraftAdminTitle}
+                  placeholder="e.g. Coordinator"
+                />
+              </Dialog.Content>
+            )}
             {choosingRole && (
               <Dialog.Content>
                 {roleLoadError ? (
-                  <Text accessibilityRole="alert">{roleLoadError}</Text>
+                  <Text accessibilityRole="alert" style={{ color: colors.error }}>
+                    {roleLoadError}
+                  </Text>
                 ) : !roleData ? (
                   <ActivityIndicator />
                 ) : roleData.roles.length === 0 ? (
                   <Text>Create a role in Manage group roles first.</Text>
                 ) : (
-                  <RoleOptions
-                    roles={roleData.roles}
-                    value={draftRoleId}
-                    emptyLabel="No custom role"
-                    disabled={busy}
-                    onChange={setDraftRoleId}
-                  />
+                  <>
+                    <RoleOptions
+                      roles={roleData.roles}
+                      value={draftRoleIds}
+                      emptyLabel="No custom roles"
+                      multiSelect
+                      disabled={busy}
+                      onChange={setDraftRoleIds}
+                    />
+                    <Checkbox.Item
+                      label="Don't generate a group message"
+                      status={silentRoleChange ? "checked" : "unchecked"}
+                      onPress={() => setSilentRoleChange((v) => !v)}
+                      disabled={busy}
+                    />
+                  </>
                 )}
               </Dialog.Content>
             )}
@@ -389,22 +496,28 @@ export default function GroupMembersSection({
             )}
             <Dialog.Actions>
               <Button onPress={dismiss} disabled={busy}>
-                {confirmRemoval || choosingRole
+                {confirmRemoval || choosingRole || editingTitle
                   ? "Cancel"
                   : profile || (showAll && member)
                     ? "Back"
                     : "Close"}
               </Button>
+              {editingTitle && (
+                <Button
+                  disabled={busy}
+                  onPress={() => runAction("title", draftAdminTitle)}
+                >
+                  Save title
+                </Button>
+              )}
               {choosingRole && roleData?.roles.length > 0 && !roleLoadError && (
                 <Button
-                  onPress={saveCustomRole}
+                  onPress={saveMemberRoles}
                   disabled={
-                    busy ||
-                    draftRoleId ===
-                      (roleData.assignments[member.userId] ?? null)
+                    busy || arraysEqual(draftRoleIds, currentMemberRoleIds)
                   }
                 >
-                  Save role
+                  Save roles
                 </Button>
               )}
               {confirmRemoval && (
@@ -469,7 +582,7 @@ const styles = StyleSheet.create({
   },
   dialog: { width: "90%", maxWidth: 460, alignSelf: "center" },
   memberRoles: {
-    maxWidth: "38%",
+    maxWidth: "44%",
     alignItems: "flex-end",
     justifyContent: "center",
     gap: 4,

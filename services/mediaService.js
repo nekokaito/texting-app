@@ -1,4 +1,4 @@
-import { File, UploadType } from "expo-file-system";
+import { File, Paths, UploadType } from "expo-file-system";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { API_URL } from "../constants/API";
@@ -16,30 +16,87 @@ export function useMediaUploadBusy() {
   );
 }
 
+const MIME_TO_EXT = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/bmp": "bmp",
+  "image/avif": "avif",
+  "image/tiff": "tif",
+  "image/tif": "tif",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+};
+
+function getExtension(value) {
+  const leaf = String(value || "").split(/[?#]/)[0].split("/").pop() || "";
+  const dot = leaf.lastIndexOf(".");
+  if (dot <= 0 || dot === leaf.length - 1) return "";
+  return leaf.slice(dot + 1).toLowerCase();
+}
+
+function getDataUriMime(uri) {
+  const match = /^data:([^;,]+)/i.exec(String(uri || ""));
+  return match ? match[1].toLowerCase().trim() : "";
+}
+
+function safeNativeFileSize(uri) {
+  if (Platform.OS === "web" || !uri) return 0;
+  try {
+    return new File(uri).size || 0;
+  } catch {
+    return 0;
+  }
+}
+
 // check the file itself when a device picker omits the size
 export async function inspectAttachment(attachment, signal) {
-  const name = attachment.name || attachment.fileName;
-  const declaredType = attachment.mimeType || "application/octet-stream";
-  const kind = name && classifyMedia(name, declaredType);
-  if (!kind) throw new Error("This file type is not supported.");
-  const extension = name.split(".").pop().toLowerCase();
-  const mimeType =
-    declaredType === "application/octet-stream" && kind !== "document"
-      ? kind + "/" + (extension === "jpg" ? "jpeg" : extension)
-      : declaredType;
-
   let webFile = attachment.file;
+  const rawDeclaredType = String(attachment.mimeType || "")
+    .toLowerCase()
+    .split(";")[0]
+    .trim();
+  const uriMime =
+    Platform.OS === "web" && !rawDeclaredType ? getDataUriMime(attachment.uri) : "";
   if (Platform.OS === "web" && !webFile) {
     const response = await fetch(attachment.uri, { signal });
     if (!response.ok) throw new Error("Unable to read the selected file.");
     webFile = await response.blob();
   }
 
+  const webMime = String(webFile?.type || "").toLowerCase().split(";")[0].trim();
+  const declaredType =
+    rawDeclaredType && rawDeclaredType !== "application/octet-stream"
+      ? rawDeclaredType
+      : webMime || uriMime || "application/octet-stream";
+
+  let name = String(attachment.name || attachment.fileName || "").trim();
+  if (!name && declaredType.startsWith("image/")) {
+    name = `image_${Date.now()}.${MIME_TO_EXT[declaredType] || "jpg"}`;
+  } else if (!name && declaredType.startsWith("video/")) {
+    name = `video_${Date.now()}.${MIME_TO_EXT[declaredType] || "mp4"}`;
+  } else if (name && !name.includes(".") && MIME_TO_EXT[declaredType]) {
+    name = `${name}.${MIME_TO_EXT[declaredType]}`;
+  }
+
+  const kind = classifyMedia(name, declaredType);
+  if (!kind) throw new Error("This file type is not supported.");
+  const extension = getExtension(name);
+  const mimeType =
+    declaredType === "application/octet-stream" && kind !== "document" && extension
+      ? kind + "/" + (extension === "jpg" ? "jpeg" : extension)
+      : declaredType;
+
   const size =
     webFile?.size ||
     attachment.size ||
     attachment.fileSize ||
-    (Platform.OS === "web" ? 0 : new File(attachment.uri).size);
+    safeNativeFileSize(attachment.uri);
   const error = mediaSizeError(kind, size);
   if (error) throw new Error(error);
 
@@ -54,13 +111,14 @@ export async function uploadMedia(
 ) {
   const { signal } = controller;
   let timedOut = false;
+  let tempUploadFile = null;
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, 120_000);
 
   try {
-    const { name, mimeType, webFile } = await inspectAttachment(
+    const { name, mimeType, webFile, kind } = await inspectAttachment(
       attachment,
       signal,
     );
@@ -74,7 +132,11 @@ export async function uploadMedia(
     try {
       if (Platform.OS === "web") {
         const body = new FormData();
-        body.append("file", webFile.slice(0, webFile.size, mimeType), name);
+        body.append(
+          "file",
+          webFile.slice(0, webFile.size, mimeType),
+          name || "file",
+        );
         const response = await fetch(url, {
           method: "POST",
           headers,
@@ -84,8 +146,31 @@ export async function uploadMedia(
         status = response.status;
         responseBody = await response.text();
       } else {
+        // copy special or extension-mismatched native uris to cache before multipart upload
+        let uploadUri = attachment.uri;
+        const lowerUri = String(uploadUri || "").toLowerCase();
+        const uriExt = getExtension(uploadUri);
+        const targetExt =
+          MIME_TO_EXT[mimeType] ||
+          getExtension(name) ||
+          (kind === "video" ? "mp4" : "jpg");
+        const needsCopy =
+          lowerUri.startsWith("content://") ||
+          lowerUri.startsWith("ph://") ||
+          !uriExt ||
+          (MIME_TO_EXT[mimeType] &&
+            uriExt !== targetExt &&
+            !(uriExt === "jpeg" && targetExt === "jpg"));
+        if (needsCopy) {
+          tempUploadFile = new File(
+            Paths.cache,
+            `multipart_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${targetExt}`,
+          );
+          await Promise.resolve(new File(uploadUri).copy(tempUploadFile));
+          uploadUri = tempUploadFile.uri;
+        }
         // expo's native fetch cannot encode uri objects in multipart forms
-        const response = await new File(attachment.uri).upload(url, {
+        const response = await new File(uploadUri).upload(url, {
           uploadType: UploadType.MULTIPART,
           fieldName: "file",
           mimeType,
@@ -108,9 +193,10 @@ export async function uploadMedia(
       data = null;
     }
     if (status < 200 || status >= 300 || !data?.secure_url) {
-      const error = new Error(
-        data?.message || data?.error || "Upload failed. Please try again.",
-      );
+      const fallback = status
+        ? `Upload failed (HTTP ${status}). Please try again.`
+        : "Upload failed. Please try again.";
+      const error = new Error(data?.message || data?.error || fallback);
       error.status = status;
       throw error;
     }
@@ -124,6 +210,13 @@ export async function uploadMedia(
     throw error;
   } finally {
     clearTimeout(timeout);
+    if (tempUploadFile) {
+      try {
+        if (tempUploadFile.exists) tempUploadFile.delete();
+      } catch {
+        console.warn("Could not remove temporary multipart upload file.");
+      }
+    }
   }
 }
 

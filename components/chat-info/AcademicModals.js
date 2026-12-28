@@ -1,8 +1,7 @@
 import GroupRolePicker from "./GroupRolePicker";
 import AppIcon from "../AppIcon";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Alert,
   Dimensions,
   KeyboardAvoidingView,
   Platform,
@@ -24,19 +23,32 @@ import {
   uploadAttachmentToCloudinary,
   useMediaUploadBusy,
 } from "../../services/mediaService";
+import { getWorkTerm } from "../../utils/groupTerminology.mjs";
 import { openDocumentInApp } from "../../utils/mediaUtils";
 import { getItem } from "../../utils/storage";
 
-// shows group forms for notices, assignments, and submissions
+// safely extract an error message even when a proxy returns non-json text
+async function parseErrorResponse(res, fallback) {
+  const text = await res.text().catch(() => "");
+  if (text) {
+    try {
+      const data = JSON.parse(text);
+      return data?.error || data?.message || fallback;
+    } catch {
+      return `${fallback} (HTTP ${res.status})`;
+    }
+  }
+  return res.status ? `${fallback} (HTTP ${res.status})` : fallback;
+}
+
+// shows group forms for notices, submissions, and admin submission review
 export default function AcademicModals({
   chatId,
+  groupType,
   roleToken,
   noticeModalVisible,
   onCloseNoticeModal,
   onNoticeCreated,
-  assignmentModalVisible,
-  onCloseAssignmentModal,
-  onAssignmentCreated,
   submissionModalVisible,
   selectedAssignment,
   onCloseSubmissionModal,
@@ -47,49 +59,98 @@ export default function AcademicModals({
   onCloseAdminSubmissionsModal,
 }) {
   const { colors } = useTheme();
+  const term = getWorkTerm(groupType);
+  const isWorkGroup = String(groupType || "").toUpperCase() === "WORK";
   const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
 
   // Create Notice State
   const [noticeRoleId, setNoticeRoleId] = useState(null);
-  const [assignmentRoleId, setAssignmentRoleId] = useState(null);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeContent, setNoticeContent] = useState("");
   const mediaBusy = useMediaUploadBusy();
   const [noticeAttachments, setNoticeAttachments] = useState([]);
   const [postingNotice, setPostingNotice] = useState(false);
+  const [noticeError, setNoticeError] = useState("");
 
-  // Create Assignment State
-  const [assignmentTitle, setAssignmentTitle] = useState("");
-  const [assignmentDesc, setAssignmentDesc] = useState("");
-  const [assignmentAttachments, setAssignmentAttachments] = useState([]);
-  const [postingAssignment, setPostingAssignment] = useState(false);
-
-  // Submit Assignment State
+  // Submit Assignment / Task State
   const [submissionFile, setSubmissionFile] = useState(null);
   const [submissionNote, setSubmissionNote] = useState("");
+  const [submittedIdentifier, setSubmittedIdentifier] = useState("");
+  const [submittedSection, setSubmittedSection] = useState("");
+  const [submittedDepartment, setSubmittedDepartment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState("");
 
-  const pickFileToList = async (setter) => {
+  // Admin submission file error
+  const [adminFileError, setAdminFileError] = useState("");
+
+  const resetSubmissionForm = () => {
+    setSubmissionFile(null);
+    setSubmissionNote("");
+    setSubmittedIdentifier("");
+    setSubmittedSection("");
+    setSubmittedDepartment("");
+    setSubmissionError("");
+  };
+
+  // prefill F1 metadata and note when reopening a submission (e.g. Resubmit)
+  useEffect(() => {
+    if (submissionModalVisible && selectedAssignment) {
+      setSubmissionFile(null);
+      setSubmissionNote(selectedAssignment?.userSubmission?.note || "");
+      setSubmittedIdentifier(
+        selectedAssignment?.userSubmission?.submittedIdentifier || "",
+      );
+      setSubmittedSection(
+        selectedAssignment?.userSubmission?.submittedSection || "",
+      );
+      setSubmittedDepartment(
+        selectedAssignment?.userSubmission?.submittedDepartment || "",
+      );
+      setSubmissionError("");
+    }
+  }, [submissionModalVisible, selectedAssignment]);
+
+  useEffect(() => {
+    if (!adminSubmissionsModalVisible) {
+      setAdminFileError("");
+    }
+  }, [adminSubmissionsModalVisible]);
+
+  const pickFileToList = async (setter, setError) => {
+    setError("");
     try {
       const picked = await pickDocumentFromDevice();
       if (picked) setter((prev) => [...prev, picked]);
     } catch (err) {
-      Alert.alert("File Error", err.message || "Could not select file.");
+      setError(err.message || "Could not select file.");
     }
   };
 
-  const pickMediaToList = async (setter) => {
+  const pickMediaToList = async (setter, setError) => {
+    setError("");
     try {
       const picked = await pickMediaFromGallery();
       if (picked) setter((prev) => [...prev, picked]);
     } catch (err) {
-      Alert.alert("Media Error", err.message || "Could not select media.");
+      setError(err.message || "Could not select media.");
+    }
+  };
+
+  const pickSubmissionFile = async (picker, fallback) => {
+    setSubmissionError("");
+    try {
+      const picked = await picker();
+      if (picked) setSubmissionFile(picked);
+    } catch (err) {
+      setSubmissionError(err.message || fallback);
     }
   };
 
   const handleOpenFile = async (fileUrl, fileName) => {
+    setAdminFileError("");
     if (!fileUrl) {
-      Alert.alert("Error", "File URL is not available.");
+      setAdminFileError("File URL is not available.");
       return;
     }
     await openDocumentInApp(fileUrl, fileName);
@@ -97,15 +158,20 @@ export default function AcademicModals({
 
   // creates notice
   async function handleCreateNotice() {
+    setNoticeError("");
     if (!noticeTitle.trim() || !noticeContent.trim()) {
-      Alert.alert("Error", "Title and content are required.");
+      setNoticeError("Title and content are required.");
       return;
     }
 
     try {
       setPostingNotice(true);
       const storedSession = await getItem("user_session");
-      const token = JSON.parse(storedSession)?.token;
+      const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token) {
+        setNoticeError("User session not found. Please log in again.");
+        return;
+      }
 
       const uploadedAttachments = [];
       for (const item of noticeAttachments) {
@@ -128,6 +194,7 @@ export default function AcademicModals({
       });
 
       if (res.ok) {
+        setNoticeError("");
         onCloseNoticeModal();
         setNoticeTitle("");
         setNoticeRoleId(null);
@@ -135,77 +202,55 @@ export default function AcademicModals({
         setNoticeAttachments([]);
         onNoticeCreated?.(token);
       } else {
-        const errData = await res.json();
-        Alert.alert("Error", errData.error || "Failed to create notice.");
+        setNoticeError(
+          await parseErrorResponse(res, "Failed to create notice."),
+        );
       }
     } catch (err) {
-      Alert.alert("Error", err.message || "An unexpected error occurred.");
+      setNoticeError(err.message || "An unexpected error occurred.");
     } finally {
       setPostingNotice(false);
     }
   }
 
-  // creates assignment
-  async function handleCreateAssignment() {
-    if (!assignmentTitle.trim()) {
-      Alert.alert("Error", "Assignment title is required.");
+  async function handleSubmitAssignment() {
+    setSubmissionError("");
+    if (!submissionFile || !selectedAssignment) {
+      setSubmissionError("Please select a file to submit.");
       return;
     }
 
-    try {
-      setPostingAssignment(true);
-      const storedSession = await getItem("user_session");
-      const token = JSON.parse(storedSession)?.token;
+    const trimmedId = submittedIdentifier.trim();
+    const trimmedSection = submittedSection.trim();
+    const trimmedDept = submittedDepartment.trim();
 
-      const uploadedAttachments = [];
-      for (const item of assignmentAttachments) {
-        const uploaded = await uploadAttachmentToCloudinary(item, token);
-        uploadedAttachments.push(uploaded);
-      }
-
-      const res = await fetch(`${API_URL}/api/chats/${chatId}/assignments`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          title: assignmentTitle.trim(),
-          roleId: assignmentRoleId,
-          description: assignmentDesc.trim(),
-          dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          attachments: uploadedAttachments,
-        }),
-      });
-
-      if (res.ok) {
-        onCloseAssignmentModal();
-        setAssignmentTitle("");
-        setAssignmentRoleId(null);
-        setAssignmentDesc("");
-        setAssignmentAttachments([]);
-        onAssignmentCreated?.(token);
-      } else {
-        const errData = await res.json();
-        Alert.alert("Error", errData.error || "Failed to create assignment.");
-      }
-    } catch (err) {
-      Alert.alert("Error", err.message || "An unexpected error occurred.");
-    } finally {
-      setPostingAssignment(false);
+    if (selectedAssignment?.requireId && !trimmedId) {
+      setSubmissionError(
+        isWorkGroup
+          ? "Employee / Member ID is required."
+          : "Student ID is required.",
+      );
+      return;
     }
-  }
 
-  async function handleSubmitAssignment() {
-    if (!submissionFile) {
-      Alert.alert("Error", "Please select a file to submit.");
+    if (!isWorkGroup && selectedAssignment?.requireSection && !trimmedSection) {
+      setSubmissionError("Academic section is required.");
+      return;
+    }
+
+    if (isWorkGroup && selectedAssignment?.requireDepartment && !trimmedDept) {
+      setSubmissionError("Department / Team is required.");
       return;
     }
 
     try {
       setSubmitting(true);
       const storedSession = await getItem("user_session");
-      const token = JSON.parse(storedSession)?.token;
+      const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token) {
+        setSubmissionError("User session not found. Please log in again.");
+        return;
+      }
 
       const uploaded = await uploadAttachmentToCloudinary(
         submissionFile,
@@ -226,21 +271,32 @@ export default function AcademicModals({
             fileType: uploaded.fileType,
             fileSize: uploaded.fileSize,
             note: submissionNote.trim(),
+            submittedIdentifier: trimmedId || undefined,
+            submittedSection: !isWorkGroup
+              ? trimmedSection || undefined
+              : undefined,
+            submittedDepartment: isWorkGroup
+              ? trimmedDept || undefined
+              : undefined,
           }),
         },
       );
 
       if (res.ok) {
+        setSubmissionError("");
         onCloseSubmissionModal();
-        setSubmissionFile(null);
-        setSubmissionNote("");
+        resetSubmissionForm();
         onAssignmentSubmitted?.(token);
       } else {
-        const errData = await res.json();
-        Alert.alert("Error", errData.error || "Failed to submit assignment.");
+        setSubmissionError(
+          await parseErrorResponse(
+            res,
+            `Failed to submit ${term.lowerSingular}.`,
+          ),
+        );
       }
     } catch (err) {
-      Alert.alert("Error", err.message || "An unexpected error occurred.");
+      setSubmissionError(err.message || "An unexpected error occurred.");
     } finally {
       setSubmitting(false);
     }
@@ -259,7 +315,12 @@ export default function AcademicModals({
         >
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => !postingNotice && onCloseNoticeModal()}
+            onPress={() => {
+              if (!postingNotice) {
+                setNoticeError("");
+                onCloseNoticeModal();
+              }
+            }}
           />
           <View
             style={[
@@ -318,7 +379,9 @@ export default function AcademicModals({
                   icon="file-document-outline"
                   style={{ flex: 1 }}
                   disabled={mediaBusy || postingNotice}
-                  onPress={() => pickFileToList(setNoticeAttachments)}
+                  onPress={() =>
+                    pickFileToList(setNoticeAttachments, setNoticeError)
+                  }
                 >
                   Attach File
                 </Button>
@@ -327,7 +390,9 @@ export default function AcademicModals({
                   icon="image-outline"
                   style={{ flex: 1 }}
                   disabled={mediaBusy || postingNotice}
-                  onPress={() => pickMediaToList(setNoticeAttachments)}
+                  onPress={() =>
+                    pickMediaToList(setNoticeAttachments, setNoticeError)
+                  }
                 >
                   Photo / Video
                 </Button>
@@ -375,8 +440,23 @@ export default function AcademicModals({
                 </View>
               )}
 
+              {!!noticeError && (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.inlineError, { color: colors.error }]}
+                >
+                  {noticeError}
+                </Text>
+              )}
+
               <View style={styles.modalButtons}>
-                <Button disabled={postingNotice} onPress={onCloseNoticeModal}>
+                <Button
+                  disabled={postingNotice}
+                  onPress={() => {
+                    setNoticeError("");
+                    onCloseNoticeModal();
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button
@@ -386,154 +466,6 @@ export default function AcademicModals({
                   onPress={handleCreateNotice}
                 >
                   Publish
-                </Button>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      )}
-
-      {/* CREATE ASSIGNMENT OVERLAY */}
-      {assignmentModalVisible && (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={[
-            styles.modalOverlay,
-            { width: windowWidth, height: windowHeight },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => !postingAssignment && onCloseAssignmentModal()}
-          />
-          <View
-            style={[
-              styles.modalContent,
-              {
-                backgroundColor: colors.elevation?.level3 || colors.surface,
-                borderColor: colors.outlineVariant,
-              },
-            ]}
-          >
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-                New Assignment
-              </Text>
-              <GroupRolePicker
-                chatId={chatId}
-                token={roleToken}
-                enabled={assignmentModalVisible}
-                value={assignmentRoleId}
-                onChange={setAssignmentRoleId}
-              />
-              <TextInput
-                placeholder="Assignment Title"
-                placeholderTextColor={colors.onSurfaceVariant}
-                value={assignmentTitle}
-                onChangeText={setAssignmentTitle}
-                style={[
-                  styles.input,
-                  { color: colors.onSurface, borderColor: colors.outline },
-                ]}
-              />
-              <TextInput
-                placeholder="Instructions..."
-                placeholderTextColor={colors.onSurfaceVariant}
-                value={assignmentDesc}
-                onChangeText={setAssignmentDesc}
-                multiline
-                style={[
-                  styles.input,
-                  {
-                    color: colors.onSurface,
-                    borderColor: colors.outline,
-                    height: 96,
-                    textAlignVertical: "top",
-                  },
-                ]}
-              />
-
-              <View style={styles.attachBtnRow}>
-                <Button
-                  mode="outlined"
-                  icon="file-document-outline"
-                  style={{ flex: 1 }}
-                  disabled={mediaBusy || postingAssignment}
-                  onPress={() => pickFileToList(setAssignmentAttachments)}
-                >
-                  Attach PDF / File
-                </Button>
-                <Button
-                  mode="outlined"
-                  icon="image-outline"
-                  style={{ flex: 1 }}
-                  disabled={mediaBusy || postingAssignment}
-                  onPress={() => pickMediaToList(setAssignmentAttachments)}
-                >
-                  Photo / Video
-                </Button>
-              </View>
-
-              {assignmentAttachments.length > 0 && (
-                <View style={styles.selectedFilesBox}>
-                  {assignmentAttachments.map((file, idx) => (
-                    <View
-                      key={`${file.name}-${idx}`}
-                      style={[
-                        styles.selectedFileChip,
-                        { backgroundColor: colors.secondaryContainer },
-                      ]}
-                    >
-                      <AppIcon
-                        name="attach"
-                        size={15}
-                        color={colors.onSecondaryContainer}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.selectedFileText,
-                          { color: colors.onSecondaryContainer },
-                        ]}
-                      >
-                        {file.name}
-                      </Text>
-                      <Pressable
-                        onPress={() =>
-                          setAssignmentAttachments((prev) =>
-                            prev.filter((_, i) => i !== idx),
-                          )
-                        }
-                      >
-                        <AppIcon
-                          name="close-circle"
-                          size={17}
-                          color={colors.onSecondaryContainer}
-                        />
-                      </Pressable>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              <View style={styles.modalButtons}>
-                <Button
-                  disabled={postingAssignment}
-                  onPress={onCloseAssignmentModal}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  mode="contained"
-                  loading={postingAssignment}
-                  disabled={postingAssignment}
-                  onPress={handleCreateAssignment}
-                >
-                  Post
                 </Button>
               </View>
             </ScrollView>
@@ -552,7 +484,12 @@ export default function AcademicModals({
         >
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => !submitting && onCloseSubmissionModal()}
+            onPress={() => {
+              if (!submitting) {
+                resetSubmissionForm();
+                onCloseSubmissionModal();
+              }
+            }}
           />
           <View
             style={[
@@ -569,7 +506,7 @@ export default function AcademicModals({
               showsVerticalScrollIndicator={false}
             >
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-                Submit Assignment
+                Submit {term.singular}
               </Text>
               <Text
                 style={{
@@ -581,16 +518,86 @@ export default function AcademicModals({
                 {selectedAssignment?.title}
               </Text>
 
+              {/* F1: Submitter ID */}
+              <TextInput
+                placeholder={
+                  isWorkGroup
+                    ? `Employee / Member ID ${selectedAssignment?.requireId ? "*" : "(optional)"}`
+                    : `Student ID ${selectedAssignment?.requireId ? "*" : "(optional)"}`
+                }
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={submittedIdentifier}
+                onChangeText={setSubmittedIdentifier}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.onSurface,
+                    borderColor:
+                      selectedAssignment?.requireId &&
+                        !submittedIdentifier.trim() &&
+                        submissionError
+                        ? colors.error
+                        : colors.outline,
+                  },
+                ]}
+              />
+
+              {/* F1: Section for STUDY groups */}
+              {!isWorkGroup && (
+                <TextInput
+                  placeholder={`Section ${selectedAssignment?.requireSection ? "*" : "(optional)"}`}
+                  placeholderTextColor={colors.onSurfaceVariant}
+                  value={submittedSection}
+                  onChangeText={setSubmittedSection}
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.onSurface,
+                      borderColor:
+                        selectedAssignment?.requireSection &&
+                          !submittedSection.trim() &&
+                          submissionError
+                          ? colors.error
+                          : colors.outline,
+                    },
+                  ]}
+                />
+              )}
+
+              {/* F1: Department for WORK groups */}
+              {isWorkGroup && (
+                <TextInput
+                  placeholder={`Department / Team ${selectedAssignment?.requireDepartment ? "*" : "(optional)"}`}
+                  placeholderTextColor={colors.onSurfaceVariant}
+                  value={submittedDepartment}
+                  onChangeText={setSubmittedDepartment}
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.onSurface,
+                      borderColor:
+                        selectedAssignment?.requireDepartment &&
+                          !submittedDepartment.trim() &&
+                          submissionError
+                          ? colors.error
+                          : colors.outline,
+                    },
+                  ]}
+                />
+              )}
+
               <View style={styles.attachBtnRow}>
                 <Button
                   mode="outlined"
                   icon="upload"
                   style={{ flex: 1 }}
                   disabled={mediaBusy || submitting}
-                  onPress={async () => {
-                    const picked = await pickDocumentFromDevice();
-                    if (picked) setSubmissionFile(picked);
-                  }}
+                  onPress={() =>
+                    pickSubmissionFile(
+                      pickDocumentFromDevice,
+                      "Could not select file.",
+                    )
+                  }
                 >
                   Select File
                 </Button>
@@ -599,10 +606,12 @@ export default function AcademicModals({
                   icon="image-outline"
                   style={{ flex: 1 }}
                   disabled={mediaBusy || submitting}
-                  onPress={async () => {
-                    const picked = await pickMediaFromGallery();
-                    if (picked) setSubmissionFile(picked);
-                  }}
+                  onPress={() =>
+                    pickSubmissionFile(
+                      pickMediaFromGallery,
+                      "Could not select media.",
+                    )
+                  }
                 >
                   Photo / Video
                 </Button>
@@ -643,7 +652,11 @@ export default function AcademicModals({
               )}
 
               <TextInput
-                placeholder="Notes for instructor (optional)"
+                placeholder={
+                  isWorkGroup
+                    ? "Notes (optional)"
+                    : "Notes for instructor (optional)"
+                }
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={submissionNote}
                 onChangeText={setSubmissionNote}
@@ -657,8 +670,23 @@ export default function AcademicModals({
                 ]}
               />
 
+              {!!submissionError && (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.inlineError, { color: colors.error }]}
+                >
+                  {submissionError}
+                </Text>
+              )}
+
               <View style={styles.modalButtons}>
-                <Button disabled={submitting} onPress={onCloseSubmissionModal}>
+                <Button
+                  disabled={submitting}
+                  onPress={() => {
+                    resetSubmissionForm();
+                    onCloseSubmissionModal();
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button
@@ -697,8 +725,20 @@ export default function AcademicModals({
             ]}
           >
             <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-              Student Submissions
+              {isWorkGroup ? "Member Submissions" : "Student Submissions"}
             </Text>
+
+            {!!adminFileError && (
+              <Text
+                accessibilityRole="alert"
+                style={[
+                  styles.inlineError,
+                  { color: colors.error, marginTop: 0, marginBottom: 8 },
+                ]}
+              >
+                {adminFileError}
+              </Text>
+            )}
 
             {loadingSubmissions ? (
               <ActivityIndicator
@@ -841,6 +881,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     marginTop: 14,
+  },
+  inlineError: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: 10,
   },
   separator: {
     height: StyleSheet.hairlineWidth,

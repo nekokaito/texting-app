@@ -1,5 +1,5 @@
 const noticePrefix = /^📢\s*NOTICE:/i;
-const assignmentPrefix = /^📝\s*ASSIGNMENT:/i;
+const assignmentPrefix = /^📝\s*(ASSIGNMENT|TASK):/i;
 const sourceGroupLine = /^Original group ID: ([1-9]\d*)$/;
 const originSeparator = "\n\nForwarded from: ";
 
@@ -47,7 +47,9 @@ export function splitForwardedAnnouncement(content) {
 // parses announcement message
 export function parseAnnouncementMessage(messageType, rawContent, isForwarded) {
   const rawText = String(rawContent || "");
-  const isAssignment = assignmentPrefix.test(rawText.trimStart());
+  const assignmentMatch = assignmentPrefix.exec(rawText.trimStart());
+  const isAssignment = Boolean(assignmentMatch);
+  const termLabel = isAssignment ? assignmentMatch[1].toUpperCase() : null;
   if (
     !isAssignment &&
     !noticePrefix.test(rawText.trimStart()) &&
@@ -57,6 +59,11 @@ export function parseAnnouncementMessage(messageType, rawContent, isForwarded) {
   }
 
   const kind = isAssignment ? "ASSIGNMENT" : "NOTICE";
+  const defaultTitle = isAssignment
+    ? termLabel === "TASK"
+      ? "New Task"
+      : "New Assignment"
+    : "New Notice";
   const { content, origin } = isForwarded
     ? splitForwardedAnnouncement(rawText)
     : { content: rawText };
@@ -65,11 +72,13 @@ export function parseAnnouncementMessage(messageType, rawContent, isForwarded) {
   const title =
     firstLine
       .replace(isAssignment ? assignmentPrefix : noticePrefix, "")
-      .trim() || (isAssignment ? "New Assignment" : "New Notice");
+      .trim() || defaultTitle;
 
   // older forwards have no source and must never open the destination group's assignments
   if (isAssignment && isForwarded) {
-    if (origin) return { kind, title, origin, sourceChatId: origin.chatId };
+    if (origin) {
+      return { kind, termLabel, title, origin, sourceChatId: origin.chatId };
+    }
     const [, context, source] = lines;
     const match = lines.length === 3 && sourceGroupLine.exec(source);
     const sourceChatId = match && Number(match[1]);
@@ -77,14 +86,15 @@ export function parseAnnouncementMessage(messageType, rawContent, isForwarded) {
       context?.startsWith("Assigned by ") &&
       Number.isSafeInteger(sourceChatId)
     ) {
-      return { kind, title, body: context, sourceChatId };
+      return { kind, termLabel, title, body: context, sourceChatId };
     }
-    return { kind, title };
+    return { kind, termLabel, title };
   }
 
   const dueLine = isAssignment && /^Due:\s*/i.test(lines[0]?.trim() ?? "");
   return {
     kind,
+    ...(termLabel ? { termLabel } : {}),
     title,
     ...(origin ? { origin } : {}),
     dueText: dueLine ? lines[0].trim().replace(/^Due:\s*/i, "") : "",
@@ -116,8 +126,10 @@ export function getForwardedAnnouncement(message, chatId, chatName) {
 
   const isAssignment = announcement.kind === "ASSIGNMENT";
   const copyAttachments = !isAssignment;
+  const prefix = announcement.termLabel === "TASK" ? "TASK" : "ASSIGNMENT";
+  const defaultTitle = prefix === "TASK" ? "New Task" : "New Assignment";
   const title = isAssignment
-    ? contextLabel(announcement.title, "New Assignment", 240)
+    ? contextLabel(announcement.title, defaultTitle, 240)
     : null;
 
   // legacy copies have no reliable origin to carry forward
@@ -125,7 +137,7 @@ export function getForwardedAnnouncement(message, chatId, chatName) {
     return {
       content:
         isAssignment && !announcement.sourceChatId
-          ? `📝 ASSIGNMENT: ${title}`
+          ? `📝 ${prefix}: ${title}`
           : message.content,
       copyAttachments,
     };
@@ -138,7 +150,7 @@ export function getForwardedAnnouncement(message, chatId, chatName) {
   const author = contextLabel(message.sender_name, "a group member", 100);
   const group = contextLabel(chatName, `Group #${sourceChatId}`, 100);
   const avatar = profileImageUrl(message.sender_avatar);
-  const content = isAssignment ? `📝 ASSIGNMENT: ${title}` : message.content;
+  const content = isAssignment ? `📝 ${prefix}: ${title}` : message.content;
   const origin = {
     chatId: sourceChatId,
     group,

@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { ScrollView, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import {
   ActivityIndicator,
   Button,
-  Chip,
+  Checkbox,
   Dialog,
   List,
   Portal,
@@ -21,47 +21,89 @@ export function RoleDot({ color }) {
   );
 }
 
-// role options component
+// vertical scrollable role picker supporting both single-select and multi-select
 export function RoleOptions({
   roles,
   value,
   onChange,
   emptyLabel = "Everyone",
+  multiSelect = false,
   disabled,
+  maxHeight = 240,
 }) {
+  const selectedIds = multiSelect
+    ? Array.isArray(value)
+      ? value
+      : []
+    : [];
+
+  const toggleRole = (roleId) => {
+    if (!multiSelect) {
+      onChange(roleId);
+      return;
+    }
+    const next = selectedIds.includes(roleId)
+      ? selectedIds.filter((id) => id !== roleId)
+      : [...selectedIds, roleId];
+    onChange(next);
+  };
+
   return (
-    <ScrollView horizontal keyboardShouldPersistTaps="handled">
-      <View
-        style={{
-          flexDirection: "row",
-          gap: 8,
-          alignItems: "center",
-          paddingVertical: 5,
-        }}
-      >
-        <Chip
-          compact
-          selected={value == null}
-          onPress={() => onChange(null)}
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      nestedScrollEnabled
+      style={{ maxHeight }}
+      contentContainerStyle={styles.optionsList}
+    >
+      {emptyLabel != null && (
+        <List.Item
+          title={emptyLabel}
+          onPress={() => onChange(multiSelect ? [] : null)}
           disabled={disabled}
-        >
-          {emptyLabel}
-        </Chip>
-        {roles.map((role) => (
-          <Chip
-            compact
+          style={styles.optionRow}
+          right={() =>
+            multiSelect ? (
+              <Checkbox
+                status={selectedIds.length === 0 ? "checked" : "unchecked"}
+                onPress={() => onChange([])}
+                disabled={disabled}
+              />
+            ) : (
+              <Checkbox
+                status={value == null ? "checked" : "unchecked"}
+                onPress={() => onChange(null)}
+                disabled={disabled}
+              />
+            )
+          }
+        />
+      )}
+      {roles.map((role) => {
+        const isSelected = multiSelect
+          ? selectedIds.includes(role.id)
+          : value === role.id;
+        return (
+          <List.Item
             key={role.id}
-            selected={value === role.id}
-            onPress={() => onChange(role.id)}
+            title={role.name}
+            onPress={() => toggleRole(role.id)}
             disabled={disabled}
-            showSelectedOverlay
-            showSelectedCheck={false}
-            icon={() => <RoleDot color={role.color} />}
-          >
-            {role.name}
-          </Chip>
-        ))}
-      </View>
+            style={styles.optionRow}
+            left={() => (
+              <View style={styles.dotContainer}>
+                <RoleDot color={role.color} />
+              </View>
+            )}
+            right={() => (
+              <Checkbox
+                status={isSelected ? "checked" : "unchecked"}
+                onPress={() => toggleRole(role.id)}
+                disabled={disabled}
+              />
+            )}
+          />
+        );
+      })}
     </ScrollView>
   );
 }
@@ -156,7 +198,7 @@ export function GroupAudienceDialog({
   );
 }
 
-// lets group admins choose a member role
+// lets group admins choose a role audience (or multi-select roles)
 export default function GroupRolePicker({
   chatId,
   token,
@@ -164,20 +206,30 @@ export default function GroupRolePicker({
   value,
   onChange,
   emptyLabel,
+  multiSelect = false,
 }) {
   const state = useGroupRoles(chatId, token, enabled);
   if (!state) return null;
   if (state.error) return <Text accessibilityRole="alert">{state.error}</Text>;
-  if (!state.roles.length && value == null) return null;
+  if (!state.roles.length && (multiSelect ? !value?.length : value == null)) {
+    return null;
+  }
   return (
     <View style={{ paddingHorizontal: 10 }}>
-      <Text variant="labelSmall">Send to</Text>
+      <Text variant="labelSmall">{multiSelect ? "Roles" : "Send to"}</Text>
       <RoleOptions
         roles={state.roles}
         value={value}
         onChange={onChange}
         emptyLabel={emptyLabel}
+        multiSelect={multiSelect}
       />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  optionsList: { paddingVertical: 4 },
+  optionRow: { paddingHorizontal: 4, minHeight: 44 },
+  dotContainer: { justifyContent: "center", marginLeft: 8 },
+});

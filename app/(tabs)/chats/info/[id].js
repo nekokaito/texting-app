@@ -45,6 +45,7 @@ export default function ChatInfoPage() {
     setChat,
     setMembers,
     error,
+    exitError,
     isChatMuted,
     exitingGroup,
     blockingUser,
@@ -73,7 +74,6 @@ export default function ChatInfoPage() {
 
   // Academic Modal Visibility State
   const [noticeModalVisible, setNoticeModalVisible] = useState(false);
-  const [assignmentModalVisible, setAssignmentModalVisible] = useState(false);
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [submissionModalVisible, setSubmissionModalVisible] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
@@ -159,7 +159,7 @@ export default function ChatInfoPage() {
   ).toUpperCase();
   const isWorkOrStudyGroup =
     isGroup && (rawGroupType === "WORK" || rawGroupType === "STUDY");
-  const isAdmin = userRole === "ADMIN" || userRole === "OWNER";
+  const isAdmin = userRole === "ADMIN";
   const canEditGroup = isGroup && isAdmin && !!groupSession;
 
   // applies group update
@@ -190,10 +190,10 @@ export default function ChatInfoPage() {
   const displayName = isGroup
     ? chat.TITLE || "Group Chat"
     : user?.fullName ||
-      chat.DISPLAY_NAME ||
-      chat.OTHER_FULL_NAME ||
-      user?.username ||
-      "Unknown User";
+    chat.DISPLAY_NAME ||
+    chat.OTHER_FULL_NAME ||
+    user?.username ||
+    "Unknown User";
 
   const username = isGroup ? null : user?.username || chat.OTHER_USERNAME;
   const phoneNumber = isGroup ? null : user?.phoneNumber || null;
@@ -245,11 +245,17 @@ export default function ChatInfoPage() {
         {isWorkOrStudyGroup && (
           <GroupAcademicSection
             chatId={id}
+            groupType={rawGroupType}
             isAdmin={isAdmin}
             notices={notices}
             assignments={assignments}
             onOpenNoticeModal={() => setNoticeModalVisible(true)}
-            onOpenAssignmentModal={() => setAssignmentModalVisible(true)}
+            onOpenAssignmentModal={() =>
+              router.push({
+                pathname: "/chats/assignments/manage",
+                params: { chatId: id, groupType: rawGroupType },
+              })
+            }
             onViewSubmissions={handleViewSubmissions}
             onOpenSubmitModal={(item) => {
               setSelectedAssignment(item);
@@ -263,6 +269,15 @@ export default function ChatInfoPage() {
             key={`group-roles:${id}`}
             chatId={id}
             token={groupSession.token}
+            restrictMessaging={
+              chat.RESTRICT_MESSAGING === "Y" || chat.restrictMessaging === true
+            }
+            onMessagingRestrictionChanged={(next) =>
+              applyGroupUpdate({
+                RESTRICT_MESSAGING: next ? "Y" : "N",
+                restrictMessaging: next,
+              })
+            }
             onRolesChanged={() => setRoleRevision((revision) => revision + 1)}
           />
         )}
@@ -450,20 +465,45 @@ export default function ChatInfoPage() {
           ]}
         >
           {isGroup ? (
-            <Pressable
-              disabled={exitingGroup}
-              style={styles.actionRow}
-              onPress={handleExitGroup}
-            >
-              {exitingGroup ? (
-                <ActivityIndicator size="small" color="#D9534F" />
-              ) : (
-                <AppIcon name="log-out-outline" size={24} color="#D9534F" />
+            <>
+              {!!exitError && (
+                <View
+                  accessibilityRole="alert"
+                  style={[
+                    styles.exitWarning,
+                    { backgroundColor: colors.errorContainer },
+                  ]}
+                >
+                  <AppIcon
+                    name="warning-outline"
+                    size={18}
+                    color={colors.onErrorContainer}
+                  />
+                  <Text
+                    style={[
+                      styles.exitWarningText,
+                      { color: colors.onErrorContainer },
+                    ]}
+                  >
+                    {exitError}
+                  </Text>
+                </View>
               )}
-              <Text style={[styles.actionText, styles.dangerText]}>
-                {exitingGroup ? "Exiting Group..." : "Exit Group"}
-              </Text>
-            </Pressable>
+              <Pressable
+                disabled={exitingGroup}
+                style={styles.actionRow}
+                onPress={handleExitGroup}
+              >
+                {exitingGroup ? (
+                  <ActivityIndicator size="small" color="#D9534F" />
+                ) : (
+                  <AppIcon name="log-out-outline" size={24} color="#D9534F" />
+                )}
+                <Text style={[styles.actionText, styles.dangerText]}>
+                  {exitingGroup ? "Exiting Group..." : "Exit Group"}
+                </Text>
+              </Pressable>
+            </>
           ) : (
             <>
               <Pressable
@@ -505,7 +545,9 @@ export default function ChatInfoPage() {
                   />
                 ) : (
                   <AppIcon
-                    name={blockedByMe ? "checkmark-circle-outline" : "ban-outline"}
+                    name={
+                      blockedByMe ? "checkmark-circle-outline" : "ban-outline"
+                    }
                     size={24}
                     color={blockedByMe ? colors.primary : "#D9534F"}
                   />
@@ -581,16 +623,17 @@ export default function ChatInfoPage() {
 
         <AcademicModals
           chatId={id}
+          groupType={rawGroupType}
           roleToken={groupSession?.token}
           noticeModalVisible={noticeModalVisible}
           onCloseNoticeModal={() => setNoticeModalVisible(false)}
           onNoticeCreated={fetchNotices}
-          assignmentModalVisible={assignmentModalVisible}
-          onCloseAssignmentModal={() => setAssignmentModalVisible(false)}
-          onAssignmentCreated={fetchAssignments}
           submissionModalVisible={submissionModalVisible}
           selectedAssignment={selectedAssignment}
-          onCloseSubmissionModal={() => setSubmissionModalVisible(false)}
+          onCloseSubmissionModal={() => {
+            setSubmissionModalVisible(false);
+            setSelectedAssignment(null);
+          }}
           onAssignmentSubmitted={fetchAssignments}
           adminSubmissionsModalVisible={adminSubmissionsModalVisible}
           loadingSubmissions={loadingSubmissions}
@@ -650,6 +693,16 @@ const styles = StyleSheet.create({
   },
   actionText: { flex: 1, fontSize: 16 },
   dangerText: { color: "#D9534F" },
+  exitWarning: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 8,
+  },
+  exitWarningText: { flex: 1, fontSize: 13, lineHeight: 18 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
   footer: { textAlign: "center", fontSize: 12, marginTop: 25 },
 });

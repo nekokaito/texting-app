@@ -1,4 +1,3 @@
-import GroupRolePicker from "../../../../components/chat-info/GroupRolePicker";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import {
@@ -9,7 +8,6 @@ import {
 } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -29,6 +27,7 @@ import {
 } from "react-native-paper";
 
 import { API_URL } from "../../../../constants/API";
+import { submitAssignment } from "../../../../services/chatService";
 import {
   pickDocumentFromDevice,
   pickMediaFromGallery,
@@ -37,55 +36,119 @@ import {
   uploadAttachmentToCloudinary,
   useMediaUploadBusy,
 } from "../../../../services/mediaService";
+import { getWorkTerm } from "../../../../utils/groupTerminology.mjs";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
-// assignments screen
+// safely extract an error message even when a proxy returns non-json text
+async function parseErrorResponse(res, fallback) {
+  const text = await res.text().catch(() => "");
+  if (text) {
+    try {
+      const data = JSON.parse(text);
+      return data?.error || data?.message || fallback;
+    } catch {
+      return `${fallback} (HTTP ${res.status})`;
+    }
+  }
+  return res.status ? `${fallback} (HTTP ${res.status})` : fallback;
+}
+
+function normalizeGroupType(raw) {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const upper = String(value || "").trim().toUpperCase();
+  return upper === "WORK" || upper === "STUDY" ? upper : null;
+}
+
+// assignments / tasks screen
 export default function AssignmentsPage() {
   const mediaBusy = useMediaUploadBusy();
-  const { id, itemId } = useLocalSearchParams();
+  const {
+    id: rawId,
+    itemId: rawItemId,
+    groupType: routeGroupType,
+  } = useLocalSearchParams();
+  const id = Array.isArray(rawId) ? rawId[0] : rawId;
+  const itemId = Array.isArray(rawItemId) ? rawItemId[0] : rawItemId;
+
   const router = useRouter();
   const theme = useTheme();
   const { colors } = theme;
 
+  const [groupType, setGroupType] = useState(
+    normalizeGroupType(routeGroupType),
+  );
+  const term = getWorkTerm(groupType);
+  const isWorkGroup = String(groupType || "").toUpperCase() === "WORK";
+
   const [assignments, setAssignments] = useState([]);
   const visibleAssignments = itemId
-    ? assignments.filter((item) => String(item.assignmentId) === itemId)
+    ? assignments.filter((item) => String(item.assignmentId) === String(itemId))
     : assignments;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState(null);
 
-  // Create Assignment Modal
-  const [createModalVisible, setCreateModalVisible] = useState(false);
-  const [roleToken, setRoleToken] = useState(null);
-  const [roleId, setRoleId] = useState(null);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [questionAttachments, setQuestionAttachments] = useState([]);
-  const [creating, setCreating] = useState(false);
-
-  // Submit Assignment Modal
+  // Submit Assignment / Task Modal
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [submitModalVisible, setSubmitModalVisible] = useState(false);
   const [submissionFile, setSubmissionFile] = useState(null);
   const [submissionNote, setSubmissionNote] = useState("");
+  const [submittedIdentifier, setSubmittedIdentifier] = useState("");
+  const [submittedSection, setSubmittedSection] = useState("");
+  const [submittedDepartment, setSubmittedDepartment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  const openManageScreen = useCallback(
+    (assignmentId) => {
+      const params = { chatId: id };
+      if (groupType) params.groupType = groupType;
+      if (assignmentId != null) params.assignmentId = assignmentId;
+      router.push({
+        pathname: "/chats/assignments/manage",
+        params,
+      });
+    },
+    [router, id, groupType],
+  );
+
+  const resetSubmissionForm = () => {
+    setSubmissionFile(null);
+    setSubmissionNote("");
+    setSubmittedIdentifier("");
+    setSubmittedSection("");
+    setSubmittedDepartment("");
+    setSubmitError("");
+  };
+
+  const openSubmitModal = (item) => {
+    setSelectedAssignment(item);
+    setSubmissionFile(null);
+    setSubmissionNote(item?.userSubmission?.note || "");
+    setSubmittedIdentifier(item?.userSubmission?.submittedIdentifier || "");
+    setSubmittedSection(item?.userSubmission?.submittedSection || "");
+    setSubmittedDepartment(item?.userSubmission?.submittedDepartment || "");
+    setSubmitError("");
+    setSubmitModalVisible(true);
+  };
 
   // Admin Submissions Modal
   const [submissionsModalVisible, setSubmissionsModalVisible] = useState(false);
   const [submissions, setSubmissions] = useState([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+  const [submissionsError, setSubmissionsError] = useState("");
 
-  // loads assignments and the member’s group role
+  // loads assignments and the member's group role
   const loadAssignmentsAndRole = useCallback(async () => {
     if (!id) return;
     try {
       const storedSession = await getItem("user_session");
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
-      setRoleToken(token);
-      const currentUserId = session.userId || session.user?.userId;
+      const sessionUserId = session.userId || session.user?.userId;
+      setCurrentUserId(sessionUserId || null);
       if (!token) return;
 
       const [assignmentsRes, membersRes] = await Promise.all([
@@ -100,14 +163,16 @@ export default function AssignmentsPage() {
       if (assignmentsRes.ok) {
         const data = await assignmentsRes.json();
         setAssignments(data.assignments || []);
+        const serverType = normalizeGroupType(data.groupType);
+        if (serverType) setGroupType(serverType);
       }
 
       if (membersRes.ok) {
         const mData = await membersRes.json();
         const me = (mData.members || []).find(
-          (m) => String(m.userId) === String(currentUserId),
+          (m) => String(m.userId) === String(sessionUserId),
         );
-        setIsAdmin(me?.role === "ADMIN" || me?.role === "OWNER");
+        setIsAdmin(me?.role === "ADMIN");
       }
     } catch (err) {
       console.error("Load assignments error:", err);
@@ -123,113 +188,58 @@ export default function AssignmentsPage() {
     }, [loadAssignmentsAndRole]),
   );
 
-  // picks question document
-  const handlePickQuestionDocument = async () => {
-    try {
-      const picked = await pickDocumentFromDevice();
-      if (picked) {
-        setQuestionAttachments((prev) => [...prev, picked]);
-      }
-    } catch (err) {
-      Alert.alert("File Error", err.message || "Could not pick file.");
-    }
-  };
-
-  // picks question media
-  const handlePickQuestionMedia = async () => {
-    try {
-      const picked = await pickMediaFromGallery();
-      if (picked) {
-        setQuestionAttachments((prev) => [...prev, picked]);
-      }
-    } catch (err) {
-      Alert.alert("Media Error", err.message || "Could not pick media.");
-    }
-  };
-
-  const removeQuestionAttachmentAt = (idx) => {
-    setQuestionAttachments((prev) => prev.filter((_, i) => i !== idx));
-  };
-
   // picks submission file
   const handlePickSubmissionFile = async () => {
+    setSubmitError("");
     try {
       const picked = await pickDocumentFromDevice();
       if (picked) {
         setSubmissionFile(picked);
       }
     } catch (err) {
-      Alert.alert("File Error", err.message || "Could not pick file.");
+      setSubmitError(err.message || "Could not pick file.");
     }
   };
 
   // picks submission media
   const handlePickSubmissionMedia = async () => {
+    setSubmitError("");
     try {
       const picked = await pickMediaFromGallery();
       if (picked) {
         setSubmissionFile(picked);
       }
     } catch (err) {
-      Alert.alert("Media Error", err.message || "Could not pick media.");
+      setSubmitError(err.message || "Could not pick media.");
     }
   };
 
-  // uploads question files before publishing the assignment
-  const handleCreateAssignment = async () => {
-    if (!title.trim()) {
-      Alert.alert("Validation", "Assignment title is required.");
+  // uploads the selected file before submitting the assignment / task
+  const handleSubmitAssignment = async () => {
+    setSubmitError("");
+    if (!submissionFile || !selectedAssignment) {
+      setSubmitError("Please choose a file to submit.");
       return;
     }
 
-    try {
-      setCreating(true);
-      const storedSession = await getItem("user_session");
-      const token = JSON.parse(storedSession || "{}")?.token;
+    const trimmedId = submittedIdentifier.trim();
+    const trimmedSection = submittedSection.trim();
+    const trimmedDept = submittedDepartment.trim();
 
-      const uploadedAttachments = [];
-      for (const item of questionAttachments) {
-        const uploaded = await uploadAttachmentToCloudinary(item, token);
-        uploadedAttachments.push(uploaded);
-      }
-
-      const res = await fetch(`${API_URL}/api/chats/${id}/assignments`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          title: title.trim(),
-          roleId,
-          description: description.trim(),
-          dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          attachments: uploadedAttachments,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to create assignment.");
-      }
-
-      setCreateModalVisible(false);
-      setTitle("");
-      setRoleId(null);
-      setDescription("");
-      setQuestionAttachments([]);
-      loadAssignmentsAndRole();
-    } catch (err) {
-      Alert.alert("Error", err.message || "Could not create assignment.");
-    } finally {
-      setCreating(false);
+    if (selectedAssignment.requireId && !trimmedId) {
+      setSubmitError(
+        isWorkGroup
+          ? "Employee / Member ID is required."
+          : "Student ID is required.",
+      );
+      return;
     }
-  };
-
-  // uploads the selected files before submitting the assignment
-  const handleSubmitAssignment = async () => {
-    if (!submissionFile || !selectedAssignment) {
-      Alert.alert("Validation", "Please choose a file to submit.");
+    if (!isWorkGroup && selectedAssignment.requireSection && !trimmedSection) {
+      setSubmitError("Section is required.");
+      return;
+    }
+    if (isWorkGroup && selectedAssignment.requireDepartment && !trimmedDept) {
+      setSubmitError("Department / Team is required.");
       return;
     }
 
@@ -237,41 +247,32 @@ export default function AssignmentsPage() {
       setSubmitting(true);
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token) {
+        setSubmitError("User session not found. Please log in again.");
+        return;
+      }
 
       const uploaded = await uploadAttachmentToCloudinary(
         submissionFile,
         token,
       );
 
-      const res = await fetch(
-        `${API_URL}/api/assignments/${selectedAssignment.assignmentId}/submit`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            fileUrl: uploaded.fileUrl,
-            fileName: uploaded.fileName,
-            fileType: uploaded.fileType,
-            fileSize: uploaded.fileSize,
-            note: submissionNote.trim(),
-          }),
-        },
-      );
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Submission failed.");
-      }
+      await submitAssignment(selectedAssignment.assignmentId, token, {
+        fileUrl: uploaded.fileUrl,
+        fileName: uploaded.fileName,
+        fileType: uploaded.fileType,
+        fileSize: uploaded.fileSize,
+        note: submissionNote.trim(),
+        submittedIdentifier: trimmedId || undefined,
+        submittedSection: !isWorkGroup ? trimmedSection || undefined : undefined,
+        submittedDepartment: isWorkGroup ? trimmedDept || undefined : undefined,
+      });
 
       setSubmitModalVisible(false);
-      setSubmissionFile(null);
-      setSubmissionNote("");
+      resetSubmissionForm();
       loadAssignmentsAndRole();
     } catch (err) {
-      Alert.alert("Error", err.message || "Could not submit assignment.");
+      setSubmitError(err.message || `Could not submit ${term.lowerSingular}.`);
     } finally {
       setSubmitting(false);
     }
@@ -279,10 +280,15 @@ export default function AssignmentsPage() {
 
   const handleViewSubmissions = async (assignmentId) => {
     try {
+      setSubmissionsError("");
       setLoadingSubmissions(true);
       setSubmissionsModalVisible(true);
       const storedSession = await getItem("user_session");
       const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token) {
+        setSubmissionsError("User session not found. Please log in again.");
+        return;
+      }
 
       const res = await fetchWithDatabaseRetry(
         `${API_URL}/api/assignments/${assignmentId}/submissions`,
@@ -295,10 +301,12 @@ export default function AssignmentsPage() {
         const data = await res.json();
         setSubmissions(data.submissions || []);
       } else {
-        Alert.alert("Error", "Failed to load submissions.");
+        setSubmissionsError(
+          await parseErrorResponse(res, "Failed to load submissions."),
+        );
       }
     } catch {
-      Alert.alert("Error", "Could not fetch submissions.");
+      setSubmissionsError("Could not fetch submissions.");
     } finally {
       setLoadingSubmissions(false);
     }
@@ -319,17 +327,13 @@ export default function AssignmentsPage() {
     <>
       <Stack.Screen
         options={{
-          title: "Assignments",
+          title: term.plural,
           headerBackTitleVisible: false,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.onBackground,
           headerRight: () =>
             isAdmin ? (
-              <Button
-                compact
-                mode="text"
-                onPress={() => setCreateModalVisible(true)}
-              >
+              <Button compact mode="text" onPress={() => openManageScreen()}>
                 + Create
               </Button>
             ) : null,
@@ -357,12 +361,12 @@ export default function AssignmentsPage() {
         >
           {itemId && (
             <Button onPress={() => router.setParams({ itemId: "" })}>
-              View all assignments
+              View all {term.lowerPlural}
             </Button>
           )}
           {itemId && visibleAssignments.length === 0 ? (
             <Text style={{ color: colors.onSurface }}>
-              This assignment is unavailable.
+              This {term.lowerSingular} is unavailable.
             </Text>
           ) : visibleAssignments.length === 0 ? (
             <View style={styles.emptyBox}>
@@ -372,325 +376,296 @@ export default function AssignmentsPage() {
                 color={colors.onSurfaceVariant}
               />
               <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
-                No Assignments Yet
+                No {term.plural} Yet
               </Text>
               <Text
                 style={[styles.emptyBody, { color: colors.onSurfaceVariant }]}
               >
-                Coursework and tasks assigned to this group will appear here for
-                submission.
+                {isWorkGroup
+                  ? "Work items assigned to this group will appear here for submission."
+                  : "Coursework and tasks assigned to this group will appear here for submission."}
               </Text>
               {isAdmin && (
                 <Button
                   mode="contained"
                   style={{ marginTop: 18 }}
-                  onPress={() => setCreateModalVisible(true)}
+                  onPress={() => openManageScreen()}
                 >
-                  Create Assignment
+                  Create {term.singular}
                 </Button>
               )}
             </View>
           ) : (
-            visibleAssignments.map((item, idx) => (
-              <Surface
-                key={item.assignmentId || idx}
-                elevation={2}
-                style={[
-                  styles.assignmentCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderLeftColor: colors.tertiary,
-                  },
-                ]}
-              >
-                <View style={styles.cardTopRow}>
-                  <View
-                    style={[
-                      styles.badge,
-                      { backgroundColor: colors.tertiaryContainer },
-                    ]}
-                  >
-                    <AppIcon
-                      name="document-text"
-                      size={13}
-                      color={colors.onTertiaryContainer}
-                    />
-                    <Text
+            visibleAssignments.map((item, idx) => {
+              const isCreator =
+                currentUserId != null &&
+                String(item.createdBy) === String(currentUserId);
+              const canEdit = isAdmin || isCreator;
+              const canViewSubs =
+                item.canViewSubmissions === true ||
+                (isAdmin && item.canViewSubmissions !== false);
+
+              return (
+                <Surface
+                  key={item.assignmentId || idx}
+                  elevation={2}
+                  style={[
+                    styles.assignmentCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderLeftColor: colors.tertiary,
+                    },
+                  ]}
+                >
+                  <View style={styles.cardTopRow}>
+                    <View
                       style={[
-                        styles.badgeText,
-                        { color: colors.onTertiaryContainer },
+                        styles.badge,
+                        { backgroundColor: colors.tertiaryContainer },
                       ]}
                     >
-                      ASSIGNMENT
-                    </Text>
+                      <AppIcon
+                        name="document-text"
+                        size={13}
+                        color={colors.onTertiaryContainer}
+                      />
+                      <Text
+                        style={[
+                          styles.badgeText,
+                          { color: colors.onTertiaryContainer },
+                        ]}
+                      >
+                        {term.singular.toUpperCase()}
+                      </Text>
+                    </View>
+
+                    {!!item.dueDate && (
+                      <Text
+                        style={[
+                          styles.dueText,
+                          { color: colors.onSurfaceVariant },
+                        ]}
+                      >
+                        Due {formatDate(item.dueDate)}
+                      </Text>
+                    )}
                   </View>
 
-                  {!!item.dueDate && (
+                  <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+                    {item.title}
+                  </Text>
+
+                  {!!item.description && (
                     <Text
                       style={[
-                        styles.dueText,
+                        styles.cardBody,
                         { color: colors.onSurfaceVariant },
                       ]}
                     >
-                      Due {formatDate(item.dueDate)}
+                      {item.description}
                     </Text>
                   )}
-                </View>
 
-                <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
-                  {item.title}
-                </Text>
-
-                {!!item.description && (
-                  <Text
-                    style={[
-                      styles.cardBody,
-                      { color: colors.onSurfaceVariant },
-                    ]}
-                  >
-                    {item.description}
-                  </Text>
-                )}
-
-                {/* Question PDFs / Attached Files */}
-                {item.attachments &&
-                  item.attachments.map((att, attIdx) => (
-                    <Pressable
-                      key={att.attachmentId || attIdx}
-                      style={[
-                        styles.attachmentChip,
-                        { backgroundColor: colors.secondaryContainer },
-                      ]}
-                      onPress={() =>
-                        openDocumentInApp(
-                          att.filePath || att.fileUrl,
-                          att.fileName,
-                        )
-                      }
-                    >
-                      <AppIcon
-                        name="document-attach-outline"
-                        size={17}
-                        color={colors.onSecondaryContainer}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.attachmentText,
-                          { color: colors.onSecondaryContainer },
-                        ]}
-                      >
-                        {att.fileName || "Question Attachment"}
-                      </Text>
-                    </Pressable>
-                  ))}
-
-                <View style={styles.actionFooter}>
-                  {isAdmin ? (
-                    <Button
-                      mode="contained-tonal"
-                      icon="folder-open-outline"
-                      onPress={() => handleViewSubmissions(item.assignmentId)}
-                    >
-                      View Submissions
-                    </Button>
-                  ) : item.userSubmission ? (
-                    <View style={styles.submittedRow}>
+                  {/* Question PDFs / Attached Files */}
+                  {item.attachments &&
+                    item.attachments.map((att, attIdx) => (
                       <Pressable
-                        style={styles.submittedBadge}
+                        key={att.attachmentId || attIdx}
+                        style={[
+                          styles.attachmentChip,
+                          { backgroundColor: colors.secondaryContainer },
+                        ]}
                         onPress={() =>
                           openDocumentInApp(
-                            item.userSubmission.fileUrl ||
-                              item.userSubmission.filePath,
-                            item.userSubmission.fileName,
+                            att.filePath || att.fileUrl,
+                            att.fileName,
                           )
                         }
                       >
                         <AppIcon
-                          name="checkmark-circle"
-                          size={18}
-                          color="#34C759"
-                        />
-                        <Text style={styles.submittedText} numberOfLines={1}>
-                          {item.userSubmission.fileName}
-                        </Text>
-                      </Pressable>
-
-                      <Button
-                        mode="outlined"
-                        compact
-                        onPress={() => {
-                          setSelectedAssignment(item);
-                          setSubmitModalVisible(true);
-                        }}
-                      >
-                        Resubmit
-                      </Button>
-                    </View>
-                  ) : (
-                    <Button
-                      mode="contained"
-                      icon="upload-outline"
-                      disabled={item.isLocked}
-                      onPress={() => {
-                        setSelectedAssignment(item);
-                        setSubmitModalVisible(true);
-                      }}
-                    >
-                      {item.isLocked
-                        ? "Submissions Locked"
-                        : "Submit Assignment"}
-                    </Button>
-                  )}
-                </View>
-              </Surface>
-            ))
-          )}
-        </ScrollView>
-      )}
-
-      {/* CREATE ASSIGNMENT MODAL */}
-      <Modal
-        visible={createModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => !creating && setCreateModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.modalOverlay}
-        >
-          <View
-            style={[styles.modalContent, { backgroundColor: colors.surface }]}
-          >
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-                Create Assignment
-              </Text>
-              <GroupRolePicker
-                chatId={id}
-                token={roleToken}
-                enabled={createModalVisible}
-                value={roleId}
-                onChange={setRoleId}
-              />
-              <TextInput
-                placeholder="Assignment Title"
-                placeholderTextColor={colors.onSurfaceVariant}
-                value={title}
-                onChangeText={setTitle}
-                style={[
-                  styles.input,
-                  { color: colors.onSurface, borderColor: colors.outline },
-                ]}
-              />
-              <TextInput
-                placeholder="Instructions..."
-                placeholderTextColor={colors.onSurfaceVariant}
-                value={description}
-                onChangeText={setDescription}
-                multiline
-                style={[
-                  styles.input,
-                  {
-                    color: colors.onSurface,
-                    borderColor: colors.outline,
-                    height: 100,
-                    textAlignVertical: "top",
-                  },
-                ]}
-              />
-
-              <View style={styles.attachBtnRow}>
-                <Button
-                  mode="outlined"
-                  icon="file-document-outline"
-                  style={{ flex: 1 }}
-                  disabled={mediaBusy || creating}
-                  onPress={handlePickQuestionDocument}
-                >
-                  Attach PDF / File
-                </Button>
-                <Button
-                  mode="outlined"
-                  icon="image-outline"
-                  style={{ flex: 1 }}
-                  disabled={mediaBusy || creating}
-                  onPress={handlePickQuestionMedia}
-                >
-                  Photo / Video
-                </Button>
-              </View>
-
-              {questionAttachments.length > 0 && (
-                <View style={styles.selectedFilesBox}>
-                  {questionAttachments.map((file, idx) => (
-                    <View
-                      key={`${file.name}-${idx}`}
-                      style={[
-                        styles.selectedFileChip,
-                        { backgroundColor: colors.secondaryContainer },
-                      ]}
-                    >
-                      <AppIcon
-                        name="attach"
-                        size={15}
-                        color={colors.onSecondaryContainer}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.selectedFileText,
-                          { color: colors.onSecondaryContainer },
-                        ]}
-                      >
-                        {file.name}
-                      </Text>
-                      <Pressable
-                        onPress={() => removeQuestionAttachmentAt(idx)}
-                      >
-                        <AppIcon
-                          name="close-circle"
+                          name="document-attach-outline"
                           size={17}
                           color={colors.onSecondaryContainer}
                         />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.attachmentText,
+                            { color: colors.onSecondaryContainer },
+                          ]}
+                        >
+                          {att.fileName || "Question Attachment"}
+                        </Text>
                       </Pressable>
-                    </View>
-                  ))}
-                </View>
-              )}
+                    ))}
 
-              <View style={styles.modalButtons}>
-                <Button
-                  disabled={creating}
-                  onPress={() => setCreateModalVisible(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  mode="contained"
-                  loading={creating}
-                  disabled={creating}
-                  onPress={handleCreateAssignment}
-                >
-                  Post
-                </Button>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+                  <View style={styles.actionFooter}>
+                    {isAdmin ? (
+                      <View style={styles.adminActionRow}>
+                        {canViewSubs && (
+                          <Button
+                            mode="contained-tonal"
+                            icon="folder-open-outline"
+                            onPress={() =>
+                              handleViewSubmissions(item.assignmentId)
+                            }
+                          >
+                            View Submissions
+                          </Button>
+                        )}
+                        {canEdit && (
+                          <Button
+                            mode="outlined"
+                            icon="pencil-outline"
+                            onPress={() => openManageScreen(item.assignmentId)}
+                          >
+                            Edit
+                          </Button>
+                        )}
+                      </View>
+                    ) : (
+                      <>
+                        {(canViewSubs || canEdit) && (
+                          <View
+                            style={[
+                              styles.adminActionRow,
+                              { marginBottom: 10 },
+                            ]}
+                          >
+                            {canViewSubs && (
+                              <Button
+                                mode="contained-tonal"
+                                compact
+                                icon="folder-open-outline"
+                                onPress={() =>
+                                  handleViewSubmissions(item.assignmentId)
+                                }
+                              >
+                                View Submissions
+                              </Button>
+                            )}
+                            {canEdit && (
+                              <Button
+                                mode="outlined"
+                                compact
+                                icon="pencil-outline"
+                                onPress={() =>
+                                  openManageScreen(item.assignmentId)
+                                }
+                              >
+                                Edit
+                              </Button>
+                            )}
+                          </View>
+                        )}
+                        {item.userSubmission ? (
+                          <View>
+                            <View style={styles.submittedRow}>
+                              <Pressable
+                                style={styles.submittedBadge}
+                                onPress={() =>
+                                  openDocumentInApp(
+                                    item.userSubmission.fileUrl ||
+                                    item.userSubmission.filePath,
+                                    item.userSubmission.fileName,
+                                  )
+                                }
+                              >
+                                <AppIcon
+                                  name="checkmark-circle"
+                                  size={18}
+                                  color="#34C759"
+                                />
+                                <Text
+                                  style={styles.submittedText}
+                                  numberOfLines={1}
+                                >
+                                  {item.userSubmission.fileName}
+                                </Text>
+                              </Pressable>
+
+                              <Button
+                                mode="outlined"
+                                compact
+                                onPress={() => openSubmitModal(item)}
+                              >
+                                Resubmit
+                              </Button>
+                            </View>
+
+                            {(item.userSubmission.submittedIdentifier ||
+                              item.userSubmission.submittedSection ||
+                              item.userSubmission.submittedDepartment) && (
+                                <View style={styles.submittedMetaRow}>
+                                  {!!item.userSubmission.submittedIdentifier && (
+                                    <Text
+                                      style={[
+                                        styles.submittedMetaText,
+                                        { color: colors.onSurfaceVariant },
+                                      ]}
+                                    >
+                                      ID:{" "}
+                                      {item.userSubmission.submittedIdentifier}
+                                    </Text>
+                                  )}
+                                  {!!item.userSubmission.submittedSection && (
+                                    <Text
+                                      style={[
+                                        styles.submittedMetaText,
+                                        { color: colors.onSurfaceVariant },
+                                      ]}
+                                    >
+                                      Section:{" "}
+                                      {item.userSubmission.submittedSection}
+                                    </Text>
+                                  )}
+                                  {!!item.userSubmission.submittedDepartment && (
+                                    <Text
+                                      style={[
+                                        styles.submittedMetaText,
+                                        { color: colors.onSurfaceVariant },
+                                      ]}
+                                    >
+                                      Dept:{" "}
+                                      {item.userSubmission.submittedDepartment}
+                                    </Text>
+                                  )}
+                                </View>
+                              )}
+                          </View>
+                        ) : (
+                          <Button
+                            mode="contained"
+                            icon="upload-outline"
+                            disabled={item.isLocked}
+                            onPress={() => openSubmitModal(item)}
+                          >
+                            {item.isLocked
+                              ? "Submissions Locked"
+                              : `Submit ${term.singular}`}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </View>
+                </Surface>
+              );
+            })
+          )}
+        </ScrollView>
+      )}
 
       {/* SUBMIT ASSIGNMENT MODAL */}
       <Modal
         visible={submitModalVisible}
         animationType="slide"
         transparent
-        onRequestClose={() => !submitting && setSubmitModalVisible(false)}
+        onRequestClose={() => {
+          if (!submitting) {
+            resetSubmissionForm();
+            setSubmitModalVisible(false);
+          }
+        }}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -705,7 +680,7 @@ export default function AssignmentsPage() {
               showsVerticalScrollIndicator={false}
             >
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-                Submit Assignment
+                Submit {term.singular}
               </Text>
               <Text
                 style={{
@@ -716,6 +691,74 @@ export default function AssignmentsPage() {
               >
                 {selectedAssignment?.title}
               </Text>
+
+              {/* F1: Submitter ID */}
+              <TextInput
+                placeholder={
+                  isWorkGroup
+                    ? `Employee / Member ID ${selectedAssignment?.requireId ? "*" : "(optional)"}`
+                    : `Student ID ${selectedAssignment?.requireId ? "*" : "(optional)"}`
+                }
+                placeholderTextColor={colors.onSurfaceVariant}
+                value={submittedIdentifier}
+                onChangeText={setSubmittedIdentifier}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.onSurface,
+                    borderColor:
+                      selectedAssignment?.requireId &&
+                        !submittedIdentifier.trim() &&
+                        submitError
+                        ? colors.error
+                        : colors.outline,
+                  },
+                ]}
+              />
+
+              {/* F1: Section for STUDY groups */}
+              {!isWorkGroup && (
+                <TextInput
+                  placeholder={`Section ${selectedAssignment?.requireSection ? "*" : "(optional)"}`}
+                  placeholderTextColor={colors.onSurfaceVariant}
+                  value={submittedSection}
+                  onChangeText={setSubmittedSection}
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.onSurface,
+                      borderColor:
+                        selectedAssignment?.requireSection &&
+                          !submittedSection.trim() &&
+                          submitError
+                          ? colors.error
+                          : colors.outline,
+                    },
+                  ]}
+                />
+              )}
+
+              {/* F1: Department for WORK groups */}
+              {isWorkGroup && (
+                <TextInput
+                  placeholder={`Department / Team ${selectedAssignment?.requireDepartment ? "*" : "(optional)"}`}
+                  placeholderTextColor={colors.onSurfaceVariant}
+                  value={submittedDepartment}
+                  onChangeText={setSubmittedDepartment}
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.onSurface,
+                      borderColor:
+                        selectedAssignment?.requireDepartment &&
+                          !submittedDepartment.trim() &&
+                          submitError
+                          ? colors.error
+                          : colors.outline,
+                    },
+                  ]}
+                />
+              )}
 
               <View style={styles.attachBtnRow}>
                 <Button
@@ -773,7 +816,11 @@ export default function AssignmentsPage() {
               )}
 
               <TextInput
-                placeholder="Notes for instructor (optional)"
+                placeholder={
+                  isWorkGroup
+                    ? "Notes (optional)"
+                    : "Notes for instructor (optional)"
+                }
                 placeholderTextColor={colors.onSurfaceVariant}
                 value={submissionNote}
                 onChangeText={setSubmissionNote}
@@ -787,10 +834,22 @@ export default function AssignmentsPage() {
                 ]}
               />
 
+              {!!submitError && (
+                <Text
+                  accessibilityRole="alert"
+                  style={[styles.inlineError, { color: colors.error }]}
+                >
+                  {submitError}
+                </Text>
+              )}
+
               <View style={styles.modalButtons}>
                 <Button
                   disabled={submitting}
-                  onPress={() => setSubmitModalVisible(false)}
+                  onPress={() => {
+                    resetSubmissionForm();
+                    setSubmitModalVisible(false);
+                  }}
                 >
                   Cancel
                 </Button>
@@ -823,7 +882,7 @@ export default function AssignmentsPage() {
             ]}
           >
             <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-              Student Submissions
+              {isWorkGroup ? "Member Submissions" : "Student Submissions"}
             </Text>
 
             {loadingSubmissions ? (
@@ -831,6 +890,16 @@ export default function AssignmentsPage() {
                 style={{ marginVertical: 20 }}
                 color={colors.primary}
               />
+            ) : submissionsError ? (
+              <Text
+                accessibilityRole="alert"
+                style={[
+                  styles.inlineError,
+                  { color: colors.error, marginVertical: 15 },
+                ]}
+              >
+                {submissionsError}
+              </Text>
             ) : submissions.length === 0 ? (
               <Text
                 style={{ marginVertical: 15, color: colors.onSurfaceVariant }}
@@ -944,6 +1013,22 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 19, fontWeight: "700", lineHeight: 25 },
   cardBody: { fontSize: 15, lineHeight: 22, marginTop: 8 },
   actionFooter: { marginTop: 14 },
+  adminActionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+  },
+  submittedMetaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 6,
+  },
+  submittedMetaText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
   submittedRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -977,10 +1062,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
   },
-  selectedFilesBox: {
-    marginTop: 10,
-    gap: 6,
-  },
   selectedFileChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -1012,5 +1093,10 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     gap: 10,
     marginTop: 14,
+  },
+  inlineError: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: 10,
   },
 });

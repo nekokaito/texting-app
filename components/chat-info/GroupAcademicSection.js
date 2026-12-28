@@ -3,11 +3,13 @@ import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Button, Surface, useTheme } from "react-native-paper";
 
+import { getWorkTerm } from "../../utils/groupTerminology.mjs";
 import { openDocumentInApp } from "../../utils/mediaUtils";
 
 // group academic section component
 export default function GroupAcademicSection({
   chatId,
+  groupType,
   isAdmin,
   notices,
   assignments,
@@ -18,6 +20,10 @@ export default function GroupAcademicSection({
 }) {
   const router = useRouter();
   const { colors } = useTheme();
+  const term = getWorkTerm(groupType);
+  const assignmentsRoute = groupType
+    ? `/chats/assignments/${chatId}?groupType=${encodeURIComponent(groupType)}`
+    : `/chats/assignments/${chatId}`;
 
   const handleOpenFile = async (fileUrl, fileName) => {
     if (!fileUrl) {
@@ -191,11 +197,11 @@ export default function GroupAcademicSection({
         )}
       </Surface>
 
-      {/* ASSIGNMENTS */}
+      {/* ASSIGNMENTS / TASKS */}
       <View style={styles.featuredHeaderRow}>
         <Pressable
           style={styles.featuredHeaderButton}
-          onPress={() => router.push(`/chats/assignments/${chatId}`)}
+          onPress={() => router.push(assignmentsRoute)}
         >
           <View
             style={[
@@ -215,7 +221,7 @@ export default function GroupAcademicSection({
               { color: colors.onBackground },
             ]}
           >
-            Assignments
+            {term.plural}
           </Text>
           <AppIcon
             name="chevron-forward"
@@ -228,7 +234,12 @@ export default function GroupAcademicSection({
           <Button
             compact
             mode="contained-tonal"
-            onPress={onOpenAssignmentModal}
+            onPress={() =>
+              router.push({
+                pathname: "/chats/assignments/manage",
+                params: { chatId, groupType },
+              })
+            }
           >
             + Create
           </Button>
@@ -248,7 +259,7 @@ export default function GroupAcademicSection({
         {assignments.length === 0 ? (
           <Pressable
             style={styles.featuredEmptyBox}
-            onPress={() => router.push(`/chats/assignments/${chatId}`)}
+            onPress={() => router.push(assignmentsRoute)}
           >
             <Text
               style={[
@@ -256,7 +267,8 @@ export default function GroupAcademicSection({
                 { color: colors.onSurfaceVariant },
               ]}
             >
-              No assignments posted yet. Tap to view assignments page.
+              No {term.lowerPlural} posted yet. Tap to view {term.lowerPlural}{" "}
+              page.
             </Text>
           </Pressable>
         ) : (
@@ -264,7 +276,7 @@ export default function GroupAcademicSection({
             {assignments.slice(0, 2).map((item, index) => (
               <Pressable
                 key={item.assignmentId || index}
-                onPress={() => router.push(`/chats/assignments/${chatId}`)}
+                onPress={() => router.push(assignmentsRoute)}
               >
                 {index > 0 && (
                   <View
@@ -376,7 +388,7 @@ export default function GroupAcademicSection({
                       style={{ marginTop: 10, alignSelf: "flex-start" }}
                       onPress={() => onOpenSubmitModal(item)}
                     >
-                      Submit Assignment
+                      Submit {term.singular}
                     </Button>
                   )}
                 </View>
@@ -388,10 +400,10 @@ export default function GroupAcademicSection({
                 styles.viewAllFooter,
                 { borderTopColor: colors.outlineVariant },
               ]}
-              onPress={() => router.push(`/chats/assignments/${chatId}`)}
+              onPress={() => router.push(assignmentsRoute)}
             >
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
-                Open Assignments Page ({assignments.length})
+                Open {term.plural} Page ({assignments.length})
               </Text>
               <AppIcon name="arrow-forward" size={16} color={colors.primary} />
             </Pressable>

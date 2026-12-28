@@ -546,8 +546,7 @@ export default function ContactsPage() {
         groups.push(
           ...data.chats.filter(
             (chat) =>
-              chat.CHAT_TYPE === "GROUP" &&
-              ["ADMIN", "OWNER"].includes(chat.MY_ROLE),
+              chat.CHAT_TYPE === "GROUP" && chat.MY_ROLE === "ADMIN",
           ),
         );
         offset += data.chats.length;

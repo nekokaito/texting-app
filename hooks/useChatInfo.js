@@ -28,6 +28,7 @@ export function useChatInfo(id) {
   const [groupSession, setGroupSession] = useState(null);
   const [userRole, setUserRole] = useState("MEMBER");
   const [error, setError] = useState(null);
+  const [exitError, setExitError] = useState("");
   const [exitingGroup, setExitingGroup] = useState(false);
   const [blockingUser, setBlockingUser] = useState(false);
 
@@ -313,6 +314,7 @@ export function useChatInfo(id) {
 
     try {
       setExitingGroup(true);
+      setExitError("");
 
       const storedSession = await getItem("user_session");
       if (!storedSession) {
@@ -343,17 +345,15 @@ export function useChatInfo(id) {
           await handleSessionExpired(router);
           return;
         }
-        throw new Error(data?.error || "Failed to exit group.");
+        const err = new Error(data?.error || "Failed to exit group.");
+        if (data?.code) err.code = data.code;
+        throw err;
       }
 
       router.replace("/chats");
     } catch (err) {
       const message = err.message || "Failed to exit group.";
-      if (Platform.OS === "web" && typeof window !== "undefined") {
-        window.alert(message);
-      } else {
-        Alert.alert("Error", message);
-      }
+      setExitError(message);
     } finally {
       setExitingGroup(false);
     }
@@ -472,6 +472,8 @@ export function useChatInfo(id) {
     setChat,
     setMembers,
     error,
+    exitError,
+    setExitError,
     isChatMuted,
     exitingGroup,
     blockingUser,

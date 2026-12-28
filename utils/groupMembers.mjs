@@ -12,17 +12,23 @@ export function searchGroupMembers(members, query) {
 }
 
 // gets group member actions
-export function getGroupMemberActions(viewerRole, viewerId, member) {
+export function getGroupMemberActions(
+  viewerRole,
+  viewerId,
+  member,
+  viewerPermissions = {},
+) {
   const isSelf = String(viewerId) === String(member.userId);
-  const isAdmin = viewerRole === "ADMIN" || viewerRole === "OWNER";
+  const isAdmin = viewerRole === "ADMIN";
+  const canManageRoles = isAdmin || Boolean(viewerPermissions?.canManageRoles);
+  const canManageMembers =
+    isAdmin || Boolean(viewerPermissions?.canManageMembers);
   return {
     chat: !isSelf,
-    assignRole: isAdmin,
+    assignRole: canManageRoles,
     promote: !isSelf && isAdmin && member.role === "MEMBER",
-    remove:
-      !isSelf &&
-      isAdmin &&
-      (member.role === "MEMBER" ||
-        (viewerRole === "OWNER" && member.role === "ADMIN")),
+    demote: isAdmin && member.role === "ADMIN",
+    editTitle: isAdmin && member.role === "ADMIN",
+    remove: !isSelf && (isAdmin || (canManageMembers && member.role === "MEMBER")),
   };
 }

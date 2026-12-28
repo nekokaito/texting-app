@@ -8,6 +8,7 @@ async function parseResponse(response) {
   if (!response.ok) {
     const error = new Error(data.message || data.error || "Request failed.");
     error.status = response.status;
+    if (data.code) error.code = data.code;
     throw error;
   }
 
@@ -96,14 +97,22 @@ export async function updateGroupProfile(chatId, token, changes) {
   );
 }
 
-// updates group member
-export async function updateGroupMember(chatId, userId, token, action) {
+// updates group member role, admin title, or removes a member
+export async function updateGroupMember(chatId, userId, token, action, payload) {
+  let request;
+  if (action === "remove") {
+    request = { method: "DELETE" };
+  } else if (action === "demote") {
+    request = { method: "PATCH", body: { role: "MEMBER" } };
+  } else if (action === "title") {
+    request = { method: "PATCH", body: { adminTitle: payload } };
+  } else {
+    request = { method: "PATCH", body: { role: "ADMIN" } };
+  }
   return sendChatRequest(
     `/api/chats/${encodeURIComponent(chatId)}/members/${encodeURIComponent(userId)}`,
     token,
-    action === "remove"
-      ? { method: "DELETE" }
-      : { method: "PATCH", body: { role: "ADMIN" } },
+    request,
   );
 }
 
@@ -119,6 +128,34 @@ export function requestGroupRoles(
     `/api/chats/${encodeURIComponent(chatId)}/roles${path}`,
     token,
     { method, body },
+  );
+}
+
+// replaces a member's custom roles with optional silent toggle
+export function updateMemberRoles(
+  chatId,
+  userId,
+  token,
+  roleIds,
+  silent = false,
+) {
+  return requestGroupRoles(
+    chatId,
+    token,
+    `/members/${encodeURIComponent(userId)}`,
+    "PATCH",
+    { roleIds, silent: Boolean(silent) },
+  );
+}
+
+// deletes a group role with optional silent toggle
+export function deleteGroupRole(chatId, roleId, token, silent = false) {
+  const query = silent ? "?silent=1" : "";
+  return requestGroupRoles(
+    chatId,
+    token,
+    `/${encodeURIComponent(roleId)}${query}`,
+    "DELETE",
   );
 }
 
@@ -229,3 +266,167 @@ export async function createMessage({
 
   return parseResponse(response);
 }
+
+const isFlagYes = (value) => value === true || value === "Y";
+
+// mirrors the server group send-permission rule
+export function canMemberSendInGroup({
+  role,
+  restrictMessaging,
+  assignedRoles = [],
+}) {
+  if (role === "ADMIN") return true;
+  if (isFlagYes(restrictMessaging)) {
+    return assignedRoles.some(
+      (r) =>
+        isFlagYes(r?.allowRestrictedSend ?? r?.ALLOW_RESTRICTED_SEND) &&
+        isFlagYes(
+          r?.permissions?.canSendMessages ??
+            r?.CAN_SEND_MESSAGES ??
+            r?.canSendMessages,
+        ),
+    );
+  }
+  if (assignedRoles.length === 0) return true;
+  return assignedRoles.some((r) =>
+    isFlagYes(
+      r?.permissions?.canSendMessages ??
+        r?.CAN_SEND_MESSAGES ??
+        r?.canSendMessages,
+    ),
+  );
+}
+
+// creates a new assignment/task
+export async function createAssignment(chatId, token, payload) {
+  const {
+    title,
+    description,
+    dueDate,
+    roleId,
+    attachments,
+    allowLate,
+    requireId,
+    requireSection,
+    requireDepartment,
+    submissionVisibility,
+    viewerRoleIds,
+  } = payload || {};
+  return sendChatRequest(
+    `/api/chats/${encodeURIComponent(chatId)}/assignments`,
+    token,
+    {
+      method: "POST",
+      body: {
+        title,
+        ...(description !== undefined ? { description } : {}),
+        ...(dueDate !== undefined ? { dueDate } : {}),
+        ...(roleId !== undefined ? { roleId } : {}),
+        ...(attachments !== undefined ? { attachments } : {}),
+        ...(allowLate !== undefined ? { allowLate } : {}),
+        ...(requireId !== undefined ? { requireId } : {}),
+        ...(requireSection !== undefined ? { requireSection } : {}),
+        ...(requireDepartment !== undefined ? { requireDepartment } : {}),
+        ...(submissionVisibility !== undefined ? { submissionVisibility } : {}),
+        ...(viewerRoleIds !== undefined ? { viewerRoleIds } : {}),
+        ...payload,
+      },
+    },
+  );
+}
+
+// updates an existing assignment/task
+export async function updateAssignment(assignmentId, token, payload) {
+  return sendChatRequest(
+    `/api/assignments/${encodeURIComponent(assignmentId)}`,
+    token,
+    {
+      method: "PATCH",
+      body: payload,
+    },
+  );
+}
+
+// deletes an assignment/task
+export async function deleteAssignment(assignmentId, token) {
+  return sendChatRequest(
+    `/api/assignments/${encodeURIComponent(assignmentId)}`,
+    token,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+// submits a completed assignment/task
+export async function submitAssignment(assignmentId, token, payload) {
+  const {
+    fileUrl,
+    fileName,
+    fileType,
+    fileSize,
+    note,
+    submittedIdentifier,
+    submittedSection,
+    submittedDepartment,
+  } = payload || {};
+  return sendChatRequest(
+    `/api/assignments/${encodeURIComponent(assignmentId)}/submit`,
+    token,
+    {
+      method: "POST",
+      body: {
+        ...(fileUrl !== undefined ? { fileUrl } : {}),
+        ...(fileName !== undefined ? { fileName } : {}),
+        ...(fileType !== undefined ? { fileType } : {}),
+        ...(fileSize !== undefined ? { fileSize } : {}),
+        ...(note !== undefined ? { note } : {}),
+        ...(submittedIdentifier !== undefined ? { submittedIdentifier } : {}),
+        ...(submittedSection !== undefined ? { submittedSection } : {}),
+        ...(submittedDepartment !== undefined ? { submittedDepartment } : {}),
+        ...payload,
+      },
+    },
+  );
+}
+
+// fetches all submissions for an assignment/task (F5)
+export async function getAssignmentSubmissions(
+  assignmentId,
+  token,
+  { q, sort } = {},
+) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (sort) params.set("sort", sort);
+  const query = params.size ? `?${params}` : "";
+  const response = await fetchWithDatabaseRetry(
+    `${API_URL}/api/assignments/${encodeURIComponent(assignmentId)}/submissions${query}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+    },
+  );
+  return parseResponse(response);
+}
+
+// rejects an assignment submission with optional note and mode (F5)
+export async function rejectAssignmentSubmission(
+  assignmentId,
+  submissionId,
+  token,
+  { mode, rejectionNote } = {},
+) {
+  return sendChatRequest(
+    `/api/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/reject`,
+    token,
+    {
+      method: "POST",
+      body: { mode, rejectionNote },
+    },
+  );
+}
+

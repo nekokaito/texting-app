@@ -54,7 +54,11 @@ import {
   getCachedChats,
   patchCachedMessages,
 } from "../../../services/chatCacheService";
-import { fetchChats } from "../../../services/chatService";
+import {
+  canMemberSendInGroup,
+  fetchChats,
+  requestGroupRoles,
+} from "../../../services/chatService";
 import { unblockUser } from "../../../services/userService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
 import { getSocket } from "../../../services/socket";
@@ -65,6 +69,7 @@ import {
 import { createChatStyles } from "../../../styles/chatStyles";
 import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
 
+import { getWorkTerm } from "../../../utils/groupTerminology.mjs";
 import { confirmedMessageId } from "../../../utils/messageReconciliation.mjs";
 import { selectGroupPins } from "../../../utils/messageUtils";
 
@@ -128,6 +133,8 @@ function ChatConversation({ chatId }) {
 
   const [chatInfo, setChatInfo] = useState(cachedHeaderChat);
   const [chatInfoLoading, setChatInfoLoading] = useState(!cachedHeaderChat);
+  const [groupRoleState, setGroupRoleState] = useState(null);
+  const groupRoleRequestId = useRef(0);
   const [otherUserOnline, setOtherUserOnline] = useState(
     cachedHeaderChat?.OTHER_IS_ONLINE === "Y" ||
       cachedHeaderChat?.OTHER_IS_ONLINE === true,
@@ -254,6 +261,9 @@ function ChatConversation({ chatId }) {
 
       if (assignmentsRes && assignmentsRes.ok) {
         const aData = await assignmentsRes.json().catch(() => ({}));
+        const workTerm = getWorkTerm(
+          aData.groupType || chatInfo?.GROUP_TYPE || chatInfo?.groupType,
+        );
         for (const a of aData.assignments || []) {
           const dueLabel = a.dueDate
             ? `Due ${new Date(a.dueDate).toLocaleDateString([], {
@@ -267,7 +277,9 @@ function ChatConversation({ chatId }) {
             id: a.assignmentId,
             title: a.title,
             preview:
-              a.description || dueLabel || "Tap to view & submit assignment",
+              a.description ||
+              dueLabel ||
+              `Tap to view & submit ${workTerm.lowerSingular}`,
             createdAt: a.createdAt ? new Date(a.createdAt).getTime() : 0,
           });
         }
@@ -308,12 +320,70 @@ function ChatConversation({ chatId }) {
       OTHER_PROFILE_PICTURE: otherMsg.sender_avatar || null,
     };
   }, [chatInfo, messages, currentUserId, chatId]);
-  const canChooseAudience =
-    !!token &&
-    !editingMessage &&
-    (resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup);
   const isGroupChat =
     resolvedChatInfo?.CHAT_TYPE === "GROUP" || resolvedChatInfo?.isGroup;
+
+  const refreshGroupSendPermissions = useCallback(async () => {
+    if (!chatId || !token) return;
+    const reqId = ++groupRoleRequestId.current;
+    try {
+      const data = await requestGroupRoles(chatId, token);
+      if (groupRoleRequestId.current !== reqId) return;
+      setGroupRoleState({
+        chatId,
+        restrictMessaging: Boolean(data.restrictMessaging),
+        roles: Array.isArray(data.roles) ? data.roles : [],
+        assignments:
+          data.assignments && typeof data.assignments === "object"
+            ? data.assignments
+            : {},
+      });
+    } catch {
+      // keep previous known permission state on transient failure
+    }
+  }, [chatId, token]);
+
+  const myGroupRole = resolvedChatInfo?.MY_ROLE || "MEMBER";
+  const isGroupRestricted =
+    groupRoleState?.chatId === chatId
+      ? groupRoleState.restrictMessaging
+      : Boolean(
+          resolvedChatInfo?.RESTRICT_MESSAGING === "Y" ||
+            resolvedChatInfo?.restrictMessaging,
+        );
+  const canSendInGroup = useMemo(() => {
+    if (!isGroupChat) return true;
+    if (myGroupRole === "ADMIN") return true;
+    if (groupRoleState?.chatId !== chatId) return !isGroupRestricted;
+    const assignedIds =
+      groupRoleState.assignments?.[currentUserId] ??
+      groupRoleState.assignments?.[String(currentUserId)] ??
+      [];
+    const myRoles = groupRoleState.roles.filter((role) =>
+      assignedIds.includes(role.id),
+    );
+    return canMemberSendInGroup({
+      role: myGroupRole,
+      restrictMessaging: isGroupRestricted,
+      assignedRoles: myRoles,
+    });
+  }, [
+    isGroupChat,
+    myGroupRole,
+    groupRoleState,
+    chatId,
+    isGroupRestricted,
+    currentUserId,
+  ]);
+  const messagingRestricted = Boolean(isGroupChat && !canSendInGroup);
+  const canChooseAudience =
+    !!token && !editingMessage && isGroupChat && !messagingRestricted;
+
+  useEffect(() => {
+    if (messagingRestricted) {
+      setAttachmentMenuVisible(false);
+    }
+  }, [messagingRestricted]);
   const blockedByMe =
     !isGroupChat &&
     Boolean(resolvedChatInfo?.BLOCKED_BY_ME || resolvedChatInfo?.blockedByMe);
@@ -595,6 +665,33 @@ function ChatConversation({ chatId }) {
       }
     };
 
+    const handleGroupMessagingUpdated = ({
+      chatId: updatedChatId,
+      restrictMessaging,
+    }) => {
+      if (String(updatedChatId) !== String(chatId)) return;
+      const next = Boolean(restrictMessaging);
+      setChatInfo(
+        (current) =>
+          current && {
+            ...current,
+            RESTRICT_MESSAGING: next ? "Y" : "N",
+            restrictMessaging: next,
+          },
+      );
+      setGroupRoleState((current) =>
+        current && current.chatId === chatId
+          ? { ...current, restrictMessaging: next }
+          : current,
+      );
+      refreshGroupSendPermissions();
+    };
+
+    const handleGroupRolesUpdated = ({ chatId: updatedChatId }) => {
+      if (String(updatedChatId) !== String(chatId)) return;
+      refreshGroupSendPermissions();
+    };
+
     // subscribes to live message and group updates
     const handleBlockUpdated = ({ blockerId, blockedUserId, blocked }) => {
       setChatInfo((current) => {
@@ -630,6 +727,8 @@ function ChatConversation({ chatId }) {
     socket.on("group_pinned_update", handlePinnedUpdate);
     socket.on("chat_wallpaper_updated", handleWallpaperUpdated);
     socket.on("group_profile_updated", handleGroupProfileUpdated);
+    socket.on("group_messaging_updated", handleGroupMessagingUpdated);
+    socket.on("group_roles_updated", handleGroupRolesUpdated);
     socket.on("user_block_updated", handleBlockUpdated);
 
     return () => {
@@ -639,6 +738,8 @@ function ChatConversation({ chatId }) {
       socket.off("group_pinned_update", handlePinnedUpdate);
       socket.off("chat_wallpaper_updated", handleWallpaperUpdated);
       socket.off("group_profile_updated", handleGroupProfileUpdated);
+      socket.off("group_messaging_updated", handleGroupMessagingUpdated);
+      socket.off("group_roles_updated", handleGroupRolesUpdated);
       socket.off("user_block_updated", handleBlockUpdated);
     };
   }, [
@@ -647,6 +748,7 @@ function ChatConversation({ chatId }) {
     addIncomingMessage,
     applyDeletedMessageLocally,
     loadPinnedAnnouncements,
+    refreshGroupSendPermissions,
     chatSocket,
     setMessages,
   ]);
@@ -754,6 +856,9 @@ function ChatConversation({ chatId }) {
 
           if (!cancelled && selectedChat) {
             setChatInfo(selectedChat);
+            if (selectedChat.CHAT_TYPE === "GROUP" || selectedChat.isGroup) {
+              void refreshGroupSendPermissions();
+            }
             if ("WALLPAPER" in selectedChat) {
               syncChatWallpaperFromServer(
                 chatId,
@@ -784,7 +889,7 @@ function ChatConversation({ chatId }) {
       return () => {
         cancelled = true;
       };
-    }, [chatId, token, cachedHeaderChat]),
+    }, [chatId, token, cachedHeaderChat, refreshGroupSendPermissions]),
   );
 
   useFocusEffect(
@@ -1056,7 +1161,10 @@ function ChatConversation({ chatId }) {
   // renders a message in the conversation timeline
   const renderMessageItem = useCallback(
     ({ item }) => {
-      if (item.message_type === "WALLPAPER_CHANGE") {
+      if (
+        item.message_type === "WALLPAPER_CHANGE" ||
+        item.message_type === "SYSTEM_ACTIVITY"
+      ) {
         return (
           <View style={styles.chatActivityNotice}>
             <Text style={styles.chatActivityNoticeText}>{item.content}</Text>
@@ -1443,7 +1551,7 @@ function ChatConversation({ chatId }) {
                         ]}
                       >
                         {activePinnedItem.kind === "ASSIGNMENT"
-                          ? "Pinned Assignment"
+                          ? `Pinned ${getWorkTerm(chatInfo?.GROUP_TYPE || chatInfo?.groupType).singular}`
                           : "Pinned Notice"}
                       </Text>
                     </View>
@@ -1490,7 +1598,11 @@ function ChatConversation({ chatId }) {
               </View>
             ))}
 
-          {!isChatBlocked && attachmentMenuVisible && !mediaBusy && !pickerOpen && (
+          {!isChatBlocked &&
+            !messagingRestricted &&
+            attachmentMenuVisible &&
+            !mediaBusy &&
+            !pickerOpen && (
             <AttachmentMenu
               styles={styles}
               onMediaPress={pickMedia}
@@ -1624,6 +1736,13 @@ function ChatConversation({ chatId }) {
               onClearMediaError={() => setMediaError("")}
               canCancelUpload={canCancelUpload}
               onCancelUpload={cancelUpload}
+              readOnlyMessage={
+                messagingRestricted
+                  ? isGroupRestricted
+                    ? "Only Admins and selected roles can send messages."
+                    : "Your role does not have permission to send messages."
+                  : null
+              }
             />
           )}
         </KeyboardAvoidingView>

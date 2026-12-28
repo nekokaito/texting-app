@@ -95,7 +95,7 @@ export default function NoticesPage() {
         const me = (mData.members || []).find(
           (m) => String(m.userId) === String(currentUserId),
         );
-        setIsAdmin(me?.role === "ADMIN" || me?.role === "OWNER");
+        setIsAdmin(me?.role === "ADMIN");
       }
     } catch (err) {
       console.error("Load notices error:", err);

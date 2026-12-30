@@ -273,7 +273,12 @@ export default function GroupAcademicSection({
           </Pressable>
         ) : (
           <>
-            {assignments.slice(0, 2).map((item, index) => (
+            {assignments.slice(0, 2).map((item, index) => {
+              const canViewSubs =
+                item.canViewSubmissions === true ||
+                (isAdmin && item.canViewSubmissions !== false);
+
+              return (
               <Pressable
                 key={item.assignmentId || index}
                 onPress={() => router.push(assignmentsRoute)}
@@ -340,60 +345,77 @@ export default function GroupAcademicSection({
                       </Pressable>
                     ))}
 
-                  {isAdmin ? (
+                  {canViewSubs && (
                     <Button
                       mode="contained-tonal"
                       compact
                       icon="folder-open-outline"
                       style={{ marginTop: 10, alignSelf: "flex-start" }}
-                      onPress={() => onViewSubmissions(item.assignmentId)}
+                      onPress={() => {
+                        if (onViewSubmissions) {
+                          onViewSubmissions(item.assignmentId, item);
+                        } else {
+                          router.push({
+                            pathname: `/chats/assignments/submissions/${item.assignmentId}`,
+                            params: {
+                              chatId,
+                              groupType,
+                              ...(item.title ? { title: item.title } : {}),
+                            },
+                          });
+                        }
+                      }}
                     >
                       View Submissions
                     </Button>
-                  ) : item.userSubmission ? (
-                    <View style={styles.submissionActionsRow}>
-                      <Pressable
-                        style={styles.submissionInfo}
-                        onPress={() =>
-                          handleOpenFile(
-                            item.userSubmission.fileUrl ||
-                              item.userSubmission.filePath,
-                            item.userSubmission.fileName,
-                          )
-                        }
-                      >
-                        <AppIcon
-                          name="checkmark-circle"
-                          size={18}
-                          color="#34C759"
-                        />
-                        <Text style={styles.submittedText}>
-                          Submitted: {item.userSubmission.fileName}
-                        </Text>
-                      </Pressable>
+                  )}
 
+                  {!isAdmin &&
+                    (item.userSubmission ? (
+                      <View style={styles.submissionActionsRow}>
+                        <Pressable
+                          style={styles.submissionInfo}
+                          onPress={() =>
+                            handleOpenFile(
+                              item.userSubmission.fileUrl ||
+                                item.userSubmission.filePath,
+                              item.userSubmission.fileName,
+                            )
+                          }
+                        >
+                          <AppIcon
+                            name="checkmark-circle"
+                            size={18}
+                            color="#34C759"
+                          />
+                          <Text style={styles.submittedText}>
+                            Submitted: {item.userSubmission.fileName}
+                          </Text>
+                        </Pressable>
+
+                        <Button
+                          compact
+                          mode="text"
+                          onPress={() => onOpenSubmitModal(item)}
+                        >
+                          Resubmit
+                        </Button>
+                      </View>
+                    ) : (
                       <Button
+                        mode="contained"
                         compact
-                        mode="text"
+                        icon="upload-outline"
+                        style={{ marginTop: 10, alignSelf: "flex-start" }}
                         onPress={() => onOpenSubmitModal(item)}
                       >
-                        Resubmit
+                        Submit {term.singular}
                       </Button>
-                    </View>
-                  ) : (
-                    <Button
-                      mode="contained"
-                      compact
-                      icon="upload-outline"
-                      style={{ marginTop: 10, alignSelf: "flex-start" }}
-                      onPress={() => onOpenSubmitModal(item)}
-                    >
-                      Submit {term.singular}
-                    </Button>
-                  )}
+                    ))}
                 </View>
               </Pressable>
-            ))}
+              );
+            })}
 
             <Pressable
               style={[

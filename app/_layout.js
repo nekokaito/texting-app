@@ -7,13 +7,19 @@ import * as Notifications from "expo-notifications";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Platform, useColorScheme } from "react-native";
+import {
+  ActivityIndicator,
+  AppState,
+  Platform,
+  useColorScheme,
+} from "react-native";
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from "react-native-paper";
 import { paperIconSettings } from "../components/AppIcon";
 
 import InAppNotificationBanner from "../components/InAppNotificationBanner";
 import DevelopmentServerGate from "../components/DevelopmentServerGate";
 import DatabaseIssueDialog from "../components/DatabaseIssueDialog";
+import PdfViewerModal from "../components/PdfViewerModal";
 import { darkYellowColors, lightYellowColors } from "../constants/YellowTheme";
 import {
   handleNotificationResponse,
@@ -26,6 +32,7 @@ import {
   onSessionChanged,
   SignedInContext,
 } from "../utils/authSession";
+import { hydrateMediaToken, refreshMediaToken } from "../utils/mediaUtils";
 import { getItem } from "../utils/storage";
 import { isDarkTheme, settingDefaults } from "../utils/appSettings.mjs";
 import {
@@ -115,7 +122,10 @@ function AppNavigation() {
         }
         const valid = Boolean(token && !isJwtTokenExpired(token));
         if (raw && !valid) await clearStoredSession();
+        // hydrate cached media tokens before chats mount so signed URLs work immediately
+        if (valid && current) await hydrateMediaToken();
         if (current) setSignedIn(valid);
+        if (valid) refreshMediaToken().catch(() => {});
       })
       .catch(() => {
         if (current) setSignedIn(false);
@@ -126,6 +136,26 @@ function AppNavigation() {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (signedIn !== true) return;
+
+    refreshMediaToken().catch(() => {});
+
+    // refresh on foreground returns and periodically so long sessions outlive the token TTL
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") refreshMediaToken().catch(() => {});
+    });
+    const interval = setInterval(
+      () => refreshMediaToken().catch(() => {}),
+      4 * 60 * 1000,
+    );
+
+    return () => {
+      subscription.remove();
+      clearInterval(interval);
+    };
+  }, [signedIn]);
 
   useEffect(() => {
     if (!signedIn || Platform.OS === "web") return;
@@ -175,6 +205,7 @@ function AppNavigation() {
             <InAppNotificationBanner />
           )}
           <DatabaseIssueDialog />
+          <PdfViewerModal />
 
           {signedIn === null || !settings ? (
             <ActivityIndicator size="large" style={{ flex: 1 }} />

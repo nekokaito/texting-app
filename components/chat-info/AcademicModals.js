@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { ActivityIndicator, Button, useTheme } from "react-native-paper";
+import { Button, useTheme } from "react-native-paper";
 
 import { API_URL } from "../../constants/API";
 import {
@@ -24,7 +24,6 @@ import {
   useMediaUploadBusy,
 } from "../../services/mediaService";
 import { getWorkTerm } from "../../utils/groupTerminology.mjs";
-import { openDocumentInApp } from "../../utils/mediaUtils";
 import { getItem } from "../../utils/storage";
 
 // safely extract an error message even when a proxy returns non-json text
@@ -41,7 +40,7 @@ async function parseErrorResponse(res, fallback) {
   return res.status ? `${fallback} (HTTP ${res.status})` : fallback;
 }
 
-// shows group forms for notices, submissions, and admin submission review
+// shows group forms for notices and submissions
 export default function AcademicModals({
   chatId,
   groupType,
@@ -53,10 +52,6 @@ export default function AcademicModals({
   selectedAssignment,
   onCloseSubmissionModal,
   onAssignmentSubmitted,
-  adminSubmissionsModalVisible,
-  loadingSubmissions,
-  currentSubmissions,
-  onCloseAdminSubmissionsModal,
 }) {
   const { colors } = useTheme();
   const term = getWorkTerm(groupType);
@@ -80,9 +75,6 @@ export default function AcademicModals({
   const [submittedDepartment, setSubmittedDepartment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState("");
-
-  // Admin submission file error
-  const [adminFileError, setAdminFileError] = useState("");
 
   const resetSubmissionForm = () => {
     setSubmissionFile(null);
@@ -110,12 +102,6 @@ export default function AcademicModals({
       setSubmissionError("");
     }
   }, [submissionModalVisible, selectedAssignment]);
-
-  useEffect(() => {
-    if (!adminSubmissionsModalVisible) {
-      setAdminFileError("");
-    }
-  }, [adminSubmissionsModalVisible]);
 
   const pickFileToList = async (setter, setError) => {
     setError("");
@@ -145,15 +131,6 @@ export default function AcademicModals({
     } catch (err) {
       setSubmissionError(err.message || fallback);
     }
-  };
-
-  const handleOpenFile = async (fileUrl, fileName) => {
-    setAdminFileError("");
-    if (!fileUrl) {
-      setAdminFileError("File URL is not available.");
-      return;
-    }
-    await openDocumentInApp(fileUrl, fileName);
   };
 
   // creates notice
@@ -703,122 +680,6 @@ export default function AcademicModals({
         </KeyboardAvoidingView>
       )}
 
-      {/* ADMIN SUBMISSIONS OVERLAY */}
-      {adminSubmissionsModalVisible && (
-        <View
-          style={[
-            styles.modalOverlay,
-            { width: windowWidth, height: windowHeight },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={onCloseAdminSubmissionsModal}
-          />
-          <View
-            style={[
-              styles.modalContent,
-              {
-                backgroundColor: colors.elevation?.level3 || colors.surface,
-                borderColor: colors.outlineVariant,
-              },
-            ]}
-          >
-            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-              {isWorkGroup ? "Member Submissions" : "Student Submissions"}
-            </Text>
-
-            {!!adminFileError && (
-              <Text
-                accessibilityRole="alert"
-                style={[
-                  styles.inlineError,
-                  { color: colors.error, marginTop: 0, marginBottom: 8 },
-                ]}
-              >
-                {adminFileError}
-              </Text>
-            )}
-
-            {loadingSubmissions ? (
-              <ActivityIndicator
-                style={{ marginVertical: 20 }}
-                color={colors.primary}
-              />
-            ) : currentSubmissions.length === 0 ? (
-              <Text
-                style={{ marginVertical: 15, color: colors.onSurfaceVariant }}
-              >
-                No submissions received yet.
-              </Text>
-            ) : (
-              <ScrollView style={{ maxHeight: 320, marginVertical: 10 }}>
-                {currentSubmissions.map((sub, idx) => (
-                  <View
-                    key={sub.submissionId || idx}
-                    style={{ marginBottom: 12 }}
-                  >
-                    {idx > 0 && (
-                      <View
-                        style={[
-                          styles.separator,
-                          {
-                            backgroundColor: colors.outlineVariant,
-                            marginBottom: 8,
-                          },
-                        ]}
-                      />
-                    )}
-                    <Text
-                      style={{ fontWeight: "bold", color: colors.onSurface }}
-                    >
-                      {sub.studentName || sub.userName || "Student"}
-                    </Text>
-                    {!!sub.note && (
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          color: colors.onSurfaceVariant,
-                          marginVertical: 2,
-                        }}
-                      >
-                        Note: {sub.note}
-                      </Text>
-                    )}
-                    <Pressable
-                      style={[styles.attachmentChip, { marginTop: 6 }]}
-                      onPress={() =>
-                        handleOpenFile(
-                          sub.fileUrl || sub.filePath,
-                          sub.fileName,
-                        )
-                      }
-                    >
-                      <AppIcon
-                        name="download-outline"
-                        size={18}
-                        color={colors.primary}
-                      />
-                      <Text
-                        style={[
-                          styles.attachmentChipText,
-                          { color: colors.primary },
-                        ]}
-                      >
-                        {sub.fileName || "Download Submission"}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-
-            <View style={styles.modalButtons}>
-              <Button onPress={onCloseAdminSubmissionsModal}>Close</Button>
-            </View>
-          </View>
-        </View>
-      )}
     </>
   );
 }
@@ -886,24 +747,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     marginTop: 10,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
-  },
-  attachmentChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginTop: 10,
-  },
-  attachmentChipText: {
-    fontSize: 13,
-    fontWeight: "600",
-    flexShrink: 1,
   },
 });

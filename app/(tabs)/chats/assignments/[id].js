@@ -40,20 +40,6 @@ import { getWorkTerm } from "../../../../utils/groupTerminology.mjs";
 import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
-// safely extract an error message even when a proxy returns non-json text
-async function parseErrorResponse(res, fallback) {
-  const text = await res.text().catch(() => "");
-  if (text) {
-    try {
-      const data = JSON.parse(text);
-      return data?.error || data?.message || fallback;
-    } catch {
-      return `${fallback} (HTTP ${res.status})`;
-    }
-  }
-  return res.status ? `${fallback} (HTTP ${res.status})` : fallback;
-}
-
 function normalizeGroupType(raw) {
   const value = Array.isArray(raw) ? raw[0] : raw;
   const upper = String(value || "").trim().toUpperCase();
@@ -133,12 +119,6 @@ export default function AssignmentsPage() {
     setSubmitError("");
     setSubmitModalVisible(true);
   };
-
-  // Admin Submissions Modal
-  const [submissionsModalVisible, setSubmissionsModalVisible] = useState(false);
-  const [submissions, setSubmissions] = useState([]);
-  const [loadingSubmissions, setLoadingSubmissions] = useState(false);
-  const [submissionsError, setSubmissionsError] = useState("");
 
   // loads assignments and the member's group role
   const loadAssignmentsAndRole = useCallback(async () => {
@@ -278,38 +258,15 @@ export default function AssignmentsPage() {
     }
   };
 
-  const handleViewSubmissions = async (assignmentId) => {
-    try {
-      setSubmissionsError("");
-      setLoadingSubmissions(true);
-      setSubmissionsModalVisible(true);
-      const storedSession = await getItem("user_session");
-      const token = JSON.parse(storedSession || "{}")?.token;
-      if (!token) {
-        setSubmissionsError("User session not found. Please log in again.");
-        return;
-      }
-
-      const res = await fetchWithDatabaseRetry(
-        `${API_URL}/api/assignments/${assignmentId}/submissions`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      );
-
-      if (res.ok) {
-        const data = await res.json();
-        setSubmissions(data.submissions || []);
-      } else {
-        setSubmissionsError(
-          await parseErrorResponse(res, "Failed to load submissions."),
-        );
-      }
-    } catch {
-      setSubmissionsError("Could not fetch submissions.");
-    } finally {
-      setLoadingSubmissions(false);
-    }
+  const openSubmissions = (item) => {
+    router.push({
+      pathname: `/chats/assignments/submissions/${item.assignmentId}`,
+      params: {
+        chatId: id,
+        ...(groupType ? { groupType } : {}),
+        ...(item.title ? { title: item.title } : {}),
+      },
+    });
   };
 
   const formatDate = (iso) => {
@@ -404,6 +361,9 @@ export default function AssignmentsPage() {
               const canViewSubs =
                 item.canViewSubmissions === true ||
                 (isAdmin && item.canViewSubmissions !== false);
+              const isRejected =
+                String(item.userSubmission?.status || "").toUpperCase() ===
+                "REJECTED";
 
               return (
                 <Surface
@@ -507,7 +467,7 @@ export default function AssignmentsPage() {
                             mode="contained-tonal"
                             icon="folder-open-outline"
                             onPress={() =>
-                              handleViewSubmissions(item.assignmentId)
+                              openSubmissions(item)
                             }
                           >
                             View Submissions
@@ -538,7 +498,7 @@ export default function AssignmentsPage() {
                                 compact
                                 icon="folder-open-outline"
                                 onPress={() =>
-                                  handleViewSubmissions(item.assignmentId)
+                                  openSubmissions(item)
                                 }
                               >
                                 View Submissions
@@ -572,26 +532,65 @@ export default function AssignmentsPage() {
                                 }
                               >
                                 <AppIcon
-                                  name="checkmark-circle"
+                                  name={
+                                    isRejected
+                                      ? "close-circle"
+                                      : "checkmark-circle"
+                                  }
                                   size={18}
-                                  color="#34C759"
+                                  color={isRejected ? colors.error : "#34C759"}
                                 />
                                 <Text
-                                  style={styles.submittedText}
+                                  style={[
+                                    styles.submittedText,
+                                    isRejected ? { color: colors.error } : null,
+                                  ]}
                                   numberOfLines={1}
                                 >
                                   {item.userSubmission.fileName}
                                 </Text>
                               </Pressable>
 
-                              <Button
-                                mode="outlined"
-                                compact
-                                onPress={() => openSubmitModal(item)}
-                              >
-                                Resubmit
-                              </Button>
+                              <View style={styles.submittedActionsRow}>
+                                {isRejected && (
+                                  <View
+                                    style={[
+                                      styles.rejectedBadge,
+                                      { backgroundColor: colors.error },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.rejectedBadgeText,
+                                        { color: colors.onError },
+                                      ]}
+                                    >
+                                      REJECTED
+                                    </Text>
+                                  </View>
+                                )}
+                                <Button
+                                  mode="outlined"
+                                  compact
+                                  disabled={item.isLocked}
+                                  onPress={() => openSubmitModal(item)}
+                                >
+                                  Resubmit
+                                </Button>
+                              </View>
                             </View>
+
+                            {isRejected &&
+                              !!item.userSubmission.rejectionNote && (
+                                <Text
+                                  style={[
+                                    styles.rejectedNote,
+                                    { color: colors.error },
+                                  ]}
+                                >
+                                  {item.userSubmission.rejectionNote}
+                                </Text>
+                              )}
 
                             {(item.userSubmission.submittedIdentifier ||
                               item.userSubmission.submittedSection ||
@@ -867,107 +866,6 @@ export default function AssignmentsPage() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* ADMIN SUBMISSIONS MODAL */}
-      <Modal
-        visible={submissionsModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setSubmissionsModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.modalContent,
-              { backgroundColor: colors.surface, maxHeight: "80%" },
-            ]}
-          >
-            <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
-              {isWorkGroup ? "Member Submissions" : "Student Submissions"}
-            </Text>
-
-            {loadingSubmissions ? (
-              <ActivityIndicator
-                style={{ marginVertical: 20 }}
-                color={colors.primary}
-              />
-            ) : submissionsError ? (
-              <Text
-                accessibilityRole="alert"
-                style={[
-                  styles.inlineError,
-                  { color: colors.error, marginVertical: 15 },
-                ]}
-              >
-                {submissionsError}
-              </Text>
-            ) : submissions.length === 0 ? (
-              <Text
-                style={{ marginVertical: 15, color: colors.onSurfaceVariant }}
-              >
-                No submissions received yet.
-              </Text>
-            ) : (
-              <ScrollView style={{ marginVertical: 8 }}>
-                {submissions.map((sub, idx) => (
-                  <View
-                    key={sub.submissionId || idx}
-                    style={{ marginBottom: 14 }}
-                  >
-                    <Text
-                      style={{ fontWeight: "700", color: colors.onSurface }}
-                    >
-                      {sub.studentName || "Student"}
-                    </Text>
-                    {!!sub.note && (
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          color: colors.onSurfaceVariant,
-                          marginTop: 2,
-                        }}
-                      >
-                        Note: {sub.note}
-                      </Text>
-                    )}
-                    <Pressable
-                      style={[
-                        styles.attachmentChip,
-                        { backgroundColor: colors.secondaryContainer },
-                      ]}
-                      onPress={() =>
-                        openDocumentInApp(
-                          sub.fileUrl || sub.filePath,
-                          sub.fileName,
-                        )
-                      }
-                    >
-                      <AppIcon
-                        name="download-outline"
-                        size={17}
-                        color={colors.onSecondaryContainer}
-                      />
-                      <Text
-                        style={[
-                          styles.attachmentText,
-                          { color: colors.onSecondaryContainer },
-                        ]}
-                      >
-                        {sub.fileName || "Open Submission"}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-
-            <View style={styles.modalButtons}>
-              <Button onPress={() => setSubmissionsModalVisible(false)}>
-                Close
-              </Button>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </>
   );
 }
@@ -1046,6 +944,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: "#34C759",
+  },
+  submittedActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  rejectedBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  rejectedBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  rejectedNote: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: 6,
   },
   attachmentChip: {
     flexDirection: "row",

@@ -2,6 +2,7 @@ import { createContext } from "react";
 import { Platform } from "react-native";
 
 import * as storage from "./storage";
+import { clearMediaToken, refreshMediaToken } from "./mediaUtils";
 import { requestLinkedDevices } from "../services/linkedDevices";
 
 export const SignedInContext = createContext(false);
@@ -84,6 +85,9 @@ export function onSessionChanged(callback) {
 export async function saveSession(session) {
   if (!session?.token) throw new Error("Authentication token was not received");
   await storage.saveItem(SESSION_KEY, JSON.stringify(session));
+  // drop any cached media token from a previous user before minting a new one
+  await clearMediaToken().catch(() => {});
+  refreshMediaToken().catch(() => {});
   for (const callback of sessionListeners) callback(true);
 }
 
@@ -91,12 +95,17 @@ export async function saveSession(session) {
 export async function signOut({ revoke = true } = {}) {
   const raw = revoke ? await storage.getItem(SESSION_KEY) : null;
   const session = raw ? JSON.parse(raw) : null;
-  if (session?.token && !isJwtTokenExpired(session.token)) {
-    try {
-      await requestLinkedDevices("", "DELETE", session.token);
-    } catch (error) {
-      if (error.status !== 401) throw error;
+  try {
+    if (session?.token && !isJwtTokenExpired(session.token)) {
+      try {
+        await requestLinkedDevices("", "DELETE", session.token);
+      } catch (error) {
+        if (error.status !== 401) throw error;
+      }
     }
+  } finally {
+    // drop media tokens even when the remote logout request fails
+    await clearMediaToken().catch(() => {});
   }
   await storage.removeItem(SESSION_KEY);
   for (const callback of sessionListeners) callback(false);
@@ -114,6 +123,8 @@ export async function clearStoredSession() {
   try {
     await storage.removeItem(SESSION_KEY);
   } catch {}
+
+  await clearMediaToken().catch(() => {});
 }
 
 // clears the expired session and redirects to sign-in

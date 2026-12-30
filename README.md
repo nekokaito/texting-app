@@ -55,13 +55,14 @@ The v2 gallery uses sample conversations and accounts to show the Android experi
 - Send direct and group messages in real time. See typing indicators, presence, and delivery and read status where applicable.
 - Reply to a specific message, mention group members, forward messages, edit eligible messages, and star important items for later.
 - Share images, videos, documents, and voice notes. Browse previously shared files from the conversation's shared resources screen.
+- View documents in Expo Go on SDK 58 with no Dev Client rebuild: PDFs preview inline on iOS (`react-native-webview` loading a locally cached `.pdf` with the auth header) and in the web client (authenticated `Blob` in an `<iframe>` with an "Open in New Tab" fallback), while PDFs and Office files (`.doc/.docx/.xls/.xlsx/.ppt/.pptx`) open externally on Android via `expo-intent-launcher` with an `expo-sharing` fallback.
 - Search your chat list and contacts, filter conversations by unread or group, and personalize a chat with a wallpaper.
 
 ### Run a class, club, or study group
 
-Create a group, add members, and use roles to organize who receives a notice or assignment. Post a workshop update or attach a handout directly to the group timeline. Members can continue the discussion in the same thread of conversation.
+Create a group, add members, and use roles to organize who receives a notice or assignment. Group roles are `ADMIN` or `MEMBER` only (the legacy `OWNER` role is gone), and the last admin cannot leave or be demoted. One member can hold several custom roles, and a group can restrict messaging so only roles allowed to send can post. Study groups use Assignment/Assignments while work groups use Task/Tasks. Post a workshop update or attach a handout directly to the group timeline; group events can post a silent system message when the toggle is off. Members can continue the discussion in the same thread of conversation.
 
-Assignments can include instructions, files, and a due date. Members submit work from the assignment screen, and authorized group members can review submissions. The Announcements tab brings notices, assignments, and reminders into one inbox. Forwarded academic posts can show their source group, with source navigation subject to membership.
+Assignments can include instructions, files, and a due date, and the full-screen manage screen controls submission requirements (submitter ID, section, department, note) and visibility (`CREATOR_ONLY`, selected roles, or the group-role default). Members submit work from the assignment screen with the required fields. Authorized reviewers use the full-screen review page (`assignments/submissions/[assignmentId]`) to review or reject submissions with `PRIVATE` or `GROUP` rejection modes; a reviewer blocked by the submitter gets a `USER_BLOCKED` message instead of an error. The Announcements tab brings notices, assignments, and reminders into one inbox. Forwarded academic posts can show their source group, with source navigation subject to membership.
 
 ### Manage your account and notifications
 
@@ -73,6 +74,8 @@ Assignments can include instructions, files, and a due date. Members submit work
 ## Lightweight by design
 
 Texting keeps messaging and classroom workflows in a single, focused interface. Chat history loads in pages, recent conversations can be cached and preloaded, and media previews load separately from full files. A pending message appears in the conversation immediately while the app waits for the server to confirm it, and failed sends can be retried.
+
+Document viewing works in Expo Go on SDK 58 with no Dev Client rebuild. The server's `GET /api/media/file` endpoint supports `?inline=1` for inline PDF preview and `?download=1` or an attachment fallback for downloads and Office files, with CRLF-safe filename sanitization. On iOS, `PdfViewerModal` renders PDFs inline through a `WKWebView` (`react-native-webview`) over a locally cached file with the authorization header. On Android, PDFs and Office files open externally through `expo-intent-launcher` (`VIEW` intent with content URI and `flags: 1`), falling back to `expo-sharing`. On web, `PdfViewerModal.web.js` fetches the authenticated PDF with `Authorization: Bearer` into a `Blob` (`URL.createObjectURL`, revoked on close/unmount) for an `<iframe>` preview plus an "Open in New Tab" fallback.
 
 ## Security and privacy
 
@@ -116,6 +119,8 @@ cd texting-app-client
 npm install
 ```
 
+This repository contains a `bun.lock`, so on Windows setups without Bun, `npx expo install` may try to invoke `bun` and fail; use `npm install` directly instead.
+
 Set the client API URL in your local `.env`. For a physical device, use a backend address the device can reach.
 
 ```dotenv
@@ -130,7 +135,7 @@ npm run web
 npm run android
 ```
 
-To run your own API, follow the [backend setup](https://github.com/villaincause/texting-app-server#environment-variables). Configure Oracle, Cloudinary, JWT and encryption settings, and SMS credentials as needed. Apply the appropriate Oracle schema and migrations before connecting the app.
+To run your own API, follow the [backend setup](https://github.com/villaincause/texting-app-server#environment-variables). Configure Oracle, Cloudinary, JWT and encryption settings, and SMS credentials as needed. For a fresh Oracle schema, run `schema.sql`; for an existing database, apply the migrations in `migrations/` in chronological filename order before connecting the app.
 
 ## Android builds and release
 

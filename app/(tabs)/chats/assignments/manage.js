@@ -100,6 +100,7 @@ export default function ManageAssignmentScreen() {
 
   // audience: target role id (null = everyone)
   const [targetRoleId, setTargetRoleId] = useState(null);
+  const [audienceTouched, setAudienceTouched] = useState(false);
 
   // submission requirements
   const [requireId, setRequireId] = useState(false);
@@ -199,11 +200,16 @@ export default function ManageAssignmentScreen() {
 
               const rawAudienceId =
                 found.roleId ?? found.ROLE_ID ?? found.audienceRoleId ?? null;
+              const numericAudienceId = Number(rawAudienceId);
               setTargetRoleId(
-                rawAudienceId != null && rawAudienceId !== ""
-                  ? Number(rawAudienceId)
+                rawAudienceId != null &&
+                  rawAudienceId !== "" &&
+                  Number.isFinite(numericAudienceId) &&
+                  numericAudienceId > 0
+                  ? numericAudienceId
                   : null,
               );
+              setAudienceTouched(false);
 
               setRequireId(
                 isFlagEnabled(
@@ -368,6 +374,11 @@ export default function ManageAssignmentScreen() {
           submissionVisibility === "SELECTED_ROLES" ? viewerRoleIds : [],
       };
 
+      // omit audience when untouched so an existing restricted audience is preserved
+      if (isEdit && !audienceTouched) {
+        delete payload.roleId;
+      }
+
       if (isEdit) {
         await updateAssignment(assignmentId, token, payload);
       } else {
@@ -514,7 +525,10 @@ export default function ManageAssignmentScreen() {
                       borderRadius: 8,
                     },
                   ]}
-                  onPress={() => setTargetRoleId(null)}
+                  onPress={() => {
+                    setTargetRoleId(null);
+                    setAudienceTouched(true);
+                  }}
                 >
                   <AppIcon
                     name={
@@ -561,7 +575,10 @@ export default function ManageAssignmentScreen() {
                           borderRadius: 8,
                         },
                       ]}
-                      onPress={() => setTargetRoleId(roleId)}
+                      onPress={() => {
+                        setTargetRoleId(roleId);
+                        setAudienceTouched(true);
+                      }}
                     >
                       <AppIcon
                         name={

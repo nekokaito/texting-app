@@ -56,10 +56,6 @@ export default function ChatInfoPage() {
     savingWallpaper,
     notices,
     assignments,
-    adminSubmissionsModalVisible,
-    setAdminSubmissionsModalVisible,
-    currentSubmissions,
-    loadingSubmissions,
     loadChatInfo,
     fetchNotices,
     fetchAssignments,
@@ -69,7 +65,6 @@ export default function ChatInfoPage() {
     handleMuteOptions,
     handleExitGroup,
     toggleBlockUser,
-    handleViewSubmissions,
   } = useChatInfo(id);
 
   // Academic Modal Visibility State
@@ -256,7 +251,16 @@ export default function ChatInfoPage() {
                 params: { chatId: id, groupType: rawGroupType },
               })
             }
-            onViewSubmissions={handleViewSubmissions}
+            onViewSubmissions={(assignmentId, item) =>
+              router.push({
+                pathname: `/chats/assignments/submissions/${assignmentId}`,
+                params: {
+                  chatId: id,
+                  groupType: rawGroupType,
+                  ...(item?.title ? { title: item.title } : {}),
+                },
+              })
+            }
             onOpenSubmitModal={(item) => {
               setSelectedAssignment(item);
               setSubmissionModalVisible(true);
@@ -635,12 +639,6 @@ export default function ChatInfoPage() {
             setSelectedAssignment(null);
           }}
           onAssignmentSubmitted={fetchAssignments}
-          adminSubmissionsModalVisible={adminSubmissionsModalVisible}
-          loadingSubmissions={loadingSubmissions}
-          currentSubmissions={currentSubmissions}
-          onCloseAdminSubmissionsModal={() =>
-            setAdminSubmissionsModalVisible(false)
-          }
         />
       </Portal>
     </>

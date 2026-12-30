@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,7 +18,6 @@ import {
   ActivityIndicator,
   Button,
   Checkbox,
-  Chip,
   Surface,
   Text,
   TextInput,
@@ -26,6 +26,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { API_URL } from "../../constants/API";
+import {
+  getNoCustomRoleBorderColor,
+  getNoCustomRoleColor,
+  RoleColorSwatchPicker,
+  ROLE_COLOR_SWATCHES,
+} from "../../components/chat-info/RoleColorPalette";
 import { getItem } from "../../utils/storage";
 
 const SESSION_KEY = "user_session";
@@ -43,17 +49,6 @@ const GROUP_TYPES = [
     subtitle: "Courses, notes & assignments",
     icon: "school-outline",
   },
-];
-
-const ROLE_COLOR_SWATCHES = [
-  "#6750A4",
-  "#2563EB",
-  "#0D9488",
-  "#16A34A",
-  "#D97706",
-  "#DC2626",
-  "#DB2777",
-  "#475569",
 ];
 
 const ROLE_PERMISSION_FIELDS = [
@@ -149,7 +144,7 @@ async function readDeviceContacts() {
 // create group screen
 export default function CreateGroupPage() {
   const theme = useTheme();
-  const { colors } = theme;
+  const { colors, dark } = theme;
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -590,7 +585,10 @@ export default function CreateGroupPage() {
             return (
               <Pressable
                 key={option.value}
-                onPress={() => setGroupType(option.value)}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setGroupType(option.value);
+                }}
                 style={[
                   styles.typeCard,
                   {
@@ -660,6 +658,7 @@ export default function CreateGroupPage() {
                 compact
                 icon="plus"
                 onPress={() => {
+                  Keyboard.dismiss();
                   resetRoleForm();
                   setRoleFormOpen(true);
                 }}
@@ -713,7 +712,10 @@ export default function CreateGroupPage() {
                     <Pressable
                       hitSlop={8}
                       accessibilityLabel={`Edit ${role.name}`}
-                      onPress={() => openEditDraftRole(role)}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        openEditDraftRole(role);
+                      }}
                     >
                       <AppIcon
                         name="create-outline"
@@ -724,7 +726,10 @@ export default function CreateGroupPage() {
                     <Pressable
                       hitSlop={8}
                       accessibilityLabel={`Remove ${role.name}`}
-                      onPress={() => removeDraftRole(role.tempKey)}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        removeDraftRole(role.tempKey);
+                      }}
                     >
                       <AppIcon
                         name="trash-outline"
@@ -755,45 +760,34 @@ export default function CreateGroupPage() {
                 }}
                 placeholder="e.g. Moderator, CR"
               />
-              <View style={styles.swatchRow}>
-                {ROLE_COLOR_SWATCHES.map((swatch) => {
-                  const selected = roleColor === swatch;
-                  return (
-                    <Pressable
-                      key={swatch}
-                      onPress={() => setRoleColor(swatch)}
-                      accessibilityLabel={`Select color ${swatch}`}
-                      style={[
-                        styles.swatch,
-                        { backgroundColor: swatch },
-                        selected && {
-                          borderWidth: 2.5,
-                          borderColor: colors.onSurface,
-                        },
-                      ]}
-                    />
-                  );
-                })}
-              </View>
+              <RoleColorSwatchPicker
+                value={roleColor}
+                onChange={setRoleColor}
+                onDismissKeyboard={() => Keyboard.dismiss()}
+              />
               <View>
                 {ROLE_PERMISSION_FIELDS.map(({ key, label }) => (
                   <Checkbox.Item
                     key={key}
                     label={label}
                     status={rolePermissions[key] ? "checked" : "unchecked"}
-                    onPress={() =>
+                    onPress={() => {
+                      Keyboard.dismiss();
                       setRolePermissions((prev) => ({
                         ...prev,
                         [key]: !prev[key],
-                      }))
-                    }
+                      }));
+                    }}
                     style={styles.roleCheckbox}
                   />
                 ))}
                 <Checkbox.Item
                   label="Allow sending when restricted"
                   status={roleAllowRestrictedSend ? "checked" : "unchecked"}
-                  onPress={() => setRoleAllowRestrictedSend((prev) => !prev)}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setRoleAllowRestrictedSend((prev) => !prev);
+                  }}
                   style={styles.roleCheckbox}
                 />
               </View>
@@ -938,7 +932,10 @@ export default function CreateGroupPage() {
                       />
                     )}
                     <Pressable
-                      onPress={() => toggleMember(contact.id)}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        toggleMember(contact.id);
+                      }}
                       style={[
                         styles.contactRow,
                         isSelected && {
@@ -1013,39 +1010,89 @@ export default function CreateGroupPage() {
                       >
                         {(memberRoleAssignments[contact.id] || []).length ===
                           0 && (
-                          <Text
-                            style={{
-                              fontSize: 12,
-                              color: colors.onSurfaceVariant,
-                              marginRight: 4,
-                            }}
-                          >
-                            Member
-                          </Text>
+                          <View style={styles.noCustomRoleRow}>
+                            <View
+                              style={[
+                                styles.roleColorDot,
+                                {
+                                  backgroundColor: getNoCustomRoleColor(dark),
+                                  borderWidth: dark ? 1.5 : 0,
+                                  borderColor: getNoCustomRoleBorderColor(dark),
+                                },
+                              ]}
+                            />
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                color: colors.onSurfaceVariant,
+                              }}
+                            >
+                              No custom role
+                            </Text>
+                          </View>
                         )}
                         {draftRoles.map((role) => {
                           const assigned = (
                             memberRoleAssignments[contact.id] || []
                           ).includes(role.tempKey);
                           return (
-                            <Chip
+                            <Pressable
                               key={role.tempKey}
-                              compact
-                              selected={assigned}
-                              onPress={() =>
-                                toggleMemberRole(contact.id, role.tempKey)
-                              }
-                              icon={() => (
-                                <View
-                                  style={[
-                                    styles.roleColorDot,
-                                    { backgroundColor: role.color },
-                                  ]}
-                                />
-                              )}
+                              onPress={() => {
+                                Keyboard.dismiss();
+                                toggleMemberRole(contact.id, role.tempKey);
+                              }}
+                              accessibilityRole="checkbox"
+                              accessibilityState={{ checked: assigned }}
+                              style={[
+                                styles.memberRoleOption,
+                                {
+                                  borderColor: assigned
+                                    ? role.color
+                                    : colors.outlineVariant,
+                                  backgroundColor: assigned
+                                    ? `${role.color}22`
+                                    : colors.surface,
+                                },
+                              ]}
                             >
-                              {role.name}
-                            </Chip>
+                              <View
+                                style={[
+                                  styles.memberRoleRadio,
+                                  {
+                                    borderColor: assigned
+                                      ? role.color
+                                      : colors.outline,
+                                  },
+                                ]}
+                              >
+                                {assigned && (
+                                  <View
+                                    style={[
+                                      styles.memberRoleRadioDot,
+                                      { backgroundColor: role.color },
+                                    ]}
+                                  />
+                                )}
+                              </View>
+                              <View
+                                style={[
+                                  styles.roleColorDot,
+                                  { backgroundColor: role.color },
+                                ]}
+                              />
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: assigned ? "700" : "500",
+                                  color: assigned
+                                    ? colors.onSurface
+                                    : colors.onSurfaceVariant,
+                                }}
+                              >
+                                {role.name}
+                              </Text>
+                            </Pressable>
                           );
                         })}
                       </View>
@@ -1239,17 +1286,6 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 10,
   },
-  swatchRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    paddingVertical: 4,
-  },
-  swatch: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-  },
   roleCheckbox: {
     paddingHorizontal: 0,
     minHeight: 38,
@@ -1266,5 +1302,32 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 14,
     paddingBottom: 10,
+  },
+  noCustomRoleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  memberRoleOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  memberRoleRadio: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  memberRoleRadioDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
 });

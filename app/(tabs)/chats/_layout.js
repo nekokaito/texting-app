@@ -1,15 +1,52 @@
 import AppIcon from "../../../components/AppIcon";
 import { Link, Stack as WebStack, useRouter } from "expo-router";
 import { Stack as JSStack } from "expo-router/js-stack";
-import { HeaderBackButton, useLocale } from "expo-router/react-navigation";
+import { useLocale } from "expo-router/react-navigation";
 import { useEffect } from "react";
-import { Platform, TouchableOpacity } from "react-native";
+import { Platform, Pressable, TouchableOpacity } from "react-native";
 import { useTheme } from "react-native-paper";
 
 import { connectSocket } from "../../../services/socket";
 
 const isWeb = Platform.OS === "web";
 const Stack = isWeb ? WebStack : JSStack;
+
+// normalize a route param to a non-empty string
+function firstParam(value) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "undefined" || trimmed === "null") return null;
+  return trimmed;
+}
+
+// determine the logical parent route for back navigation fallback
+function getBackTarget(routeName, params) {
+  switch (routeName) {
+    case "[id]":
+      return "/chats";
+    case "info/[id]": {
+      const id = firstParam(params?.id);
+      return id ? { pathname: "/chats/[id]", params: { id } } : "/chats";
+    }
+    case "notices/[id]":
+    case "assignments/[id]": {
+      const id = firstParam(params?.id);
+      return id ? { pathname: "/chats/info/[id]", params: { id } } : "/chats";
+    }
+    case "assignments/submissions/[assignmentId]": {
+      const groupId =
+        firstParam(params?.groupId) ||
+        firstParam(params?.chatId) ||
+        firstParam(params?.id);
+      return groupId
+        ? { pathname: "/chats/assignments/[id]", params: { id: groupId } }
+        : "/chats";
+    }
+    default:
+      return "/chats";
+  }
+}
 
 // chats navigation layout
 export default function ChatsLayout() {
@@ -24,7 +61,7 @@ export default function ChatsLayout() {
   return (
     <Stack
       {...(!isWeb ? { detachInactiveScreens: false } : {})}
-      screenOptions={{
+      screenOptions={({ navigation, route }) => ({
         ...(isWeb
           ? {
               contentStyle: {
@@ -36,22 +73,37 @@ export default function ChatsLayout() {
                 backgroundColor: colors.background,
               },
             }),
-        headerLeft: ({ canGoBack, ...props }) =>
-          canGoBack ? (
-            <HeaderBackButton
-              {...props}
-              onPress={props.onPress ?? router.back}
-              backImage={({ tintColor }) => (
-                <AppIcon
-                  name="arrow-back"
-                  size={24}
-                  color={tintColor}
-                  direction={direction}
-                />
-              )}
+        headerBackTitleVisible: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerLeft: ({ tintColor }) => (
+          <Pressable
+            onPress={() => {
+              if (navigation?.canGoBack?.()) {
+                navigation.goBack();
+              } else {
+                router.replace(getBackTarget(route.name, route.params));
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            hitSlop={8}
+            style={{
+              width: 40,
+              height: 40,
+              alignItems: "center",
+              justifyContent: "center",
+              marginStart: 4,
+            }}
+          >
+            <AppIcon
+              name="arrow-back"
+              size={24}
+              color={tintColor}
+              direction={direction}
             />
-          ) : null,
-      }}
+          </Pressable>
+        ),
+      })}
     >
       <Stack.Screen
         name="index"
@@ -59,6 +111,8 @@ export default function ChatsLayout() {
           title: "Chats",
           headerTitleAlign: "left",
           headerShadowVisible: false,
+          headerLeft: () => null,
+          headerBackVisible: false,
           headerStyle: {
             backgroundColor: colors.background,
           },
@@ -102,6 +156,32 @@ export default function ChatsLayout() {
         options={{
           title: "Info",
           headerBackTitleVisible: false,
+          headerStyle: {
+            backgroundColor: colors.background,
+          },
+          headerTintColor: colors.onSurface,
+        }}
+      />
+
+      <Stack.Screen
+        name="notices/[id]"
+        options={{
+          title: "Notices",
+          headerBackTitleVisible: false,
+          animation: "none",
+          headerStyle: {
+            backgroundColor: colors.background,
+          },
+          headerTintColor: colors.onSurface,
+        }}
+      />
+
+      <Stack.Screen
+        name="assignments/[id]"
+        options={{
+          title: "Assignments",
+          headerBackTitleVisible: false,
+          animation: "none",
           headerStyle: {
             backgroundColor: colors.background,
           },

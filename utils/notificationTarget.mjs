@@ -3,7 +3,6 @@ const announcementTypes = new Set([
   "ANNOUNCEMENT",
   "ASSIGNMENT",
   "ASSIGNMENT_REMINDER",
-  "GROUP_UPDATE",
 ]);
 
 // converts a notification id to a string
@@ -20,7 +19,8 @@ export function isAnnouncement(notification) {
 }
 
 // gets notification target
-export function getNotificationTarget(notification) {
+export function getNotificationTarget(notification, options = {}) {
+  const { showAll = false } = options || {};
   const id = idString(notification?.chatId);
   if (!id) return null;
   const assignmentId = idString(notification.assignmentId);
@@ -31,19 +31,18 @@ export function getNotificationTarget(notification) {
   ) {
     return {
       pathname: "/chats/assignments/[id]",
-      params: assignmentId ? { id, itemId: assignmentId } : { id },
+      params: assignmentId && !showAll ? { id, itemId: assignmentId } : { id },
     };
   }
   if (notification.type === "NOTICE" || notification.type === "ANNOUNCEMENT") {
     const noticeId = idString(notification.noticeId);
     return {
       pathname: "/chats/notices/[id]",
-      params: noticeId ? { id, itemId: noticeId } : { id },
+      params: noticeId && !showAll ? { id, itemId: noticeId } : { id },
     };
   }
   return {
-    pathname:
-      notification.type === "GROUP_UPDATE" ? "/chats/info/[id]" : "/chats/[id]",
+    pathname: "/chats/[id]",
     params: { id },
   };
 }

@@ -1,4 +1,4 @@
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import {
@@ -21,13 +21,13 @@ const kinds = {
   ANNOUNCEMENT: { label: "Announcement", icon: "megaphone-outline" },
   ASSIGNMENT: { label: "Assignment", icon: "document-text-outline" },
   ASSIGNMENT_REMINDER: { label: "Assignment reminder", icon: "alarm" },
-  GROUP_UPDATE: { label: "Group update", icon: "people-outline" },
 };
 
 // announcements screen
 export default function AnnouncementsPage() {
   const { colors } = useTheme();
   const router = useRouter();
+  const navigation = useNavigation();
   const focused = useIsFocused();
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
@@ -57,6 +57,12 @@ export default function AnnouncementsPage() {
     setRevision((value) => value + 1);
   };
 
+  // opens the dedicated page showing all items, then marks the row read
+  const openItem = (item) =>
+    openNotification(router, item, (failure) => {
+      setReadError(failure?.message || "Unable to mark notification read.");
+    }, { showAll: true });
+
   return (
     <SafeAreaView style={styles.screen} edges={["left", "right"]}>
       <View style={styles.content}>
@@ -85,11 +91,7 @@ export default function AnnouncementsPage() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${unread ? "Unread " : ""}${kind.label}, ${item.title}, ${item.body}`}
-                  onPress={() =>
-                    openNotification(router, item, (failure) =>
-                      setReadError(failure.message),
-                    )
-                  }
+                  onPress={() => openItem(item)}
                   style={({ pressed }) => [
                     styles.row,
                     {

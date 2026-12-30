@@ -1148,6 +1148,35 @@ function ChatConversation({ chatId }) {
     [chatId, token, router, prepareForNavigation],
   );
 
+  const handleOpenSubmission = useCallback(
+    (submissionRef) => {
+      if (!submissionRef?.assignmentId || !chatId) return;
+      prepareForNavigation();
+      const groupType =
+        submissionRef.groupType || chatInfo?.GROUP_TYPE || chatInfo?.groupType;
+      router.push({
+        pathname: `/chats/assignments/submissions/${submissionRef.assignmentId}`,
+        params: {
+          chatId,
+          ...(groupType ? { groupType } : {}),
+          ...(submissionRef.assignmentTitle
+            ? { title: submissionRef.assignmentTitle }
+            : {}),
+          ...(submissionRef.searchQuery
+            ? { q: submissionRef.searchQuery }
+            : {}),
+        },
+      });
+    },
+    [
+      chatId,
+      chatInfo?.GROUP_TYPE,
+      chatInfo?.groupType,
+      prepareForNavigation,
+      router,
+    ],
+  );
+
   const unsentAction = useRef(handleUnsentMessage);
   useLayoutEffect(() => {
     unsentAction.current = handleUnsentMessage;
@@ -1187,6 +1216,7 @@ function ChatConversation({ chatId }) {
           onUnsentMessage={onUnsentMessage}
           onOpenMedia={handleOpenMedia}
           onOpenAnnouncement={handleOpenAnnouncement}
+          onOpenSubmission={handleOpenSubmission}
           onOpenMention={setActiveMention}
         />
       );
@@ -1200,6 +1230,7 @@ function ChatConversation({ chatId }) {
       onUnsentMessage,
       handleOpenMedia,
       handleOpenAnnouncement,
+      handleOpenSubmission,
     ],
   );
 

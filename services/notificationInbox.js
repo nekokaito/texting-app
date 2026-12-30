@@ -39,11 +39,21 @@ export function subscribeToNotificationReads(listener) {
   return () => readListeners.delete(listener);
 }
 
-// opens notification
-export function openNotification(router, notification, onReadError) {
-  const target = getNotificationTarget(notification);
+// opens notification directly via expo router
+export function openNotification(
+  router,
+  notification,
+  onReadError,
+  options = {},
+) {
+  const { showAll = false } = options || {};
+  const target = getNotificationTarget(notification, { showAll });
   if (!target) return;
-  router.push(target);
+  if (typeof router?.navigate === "function") {
+    router.navigate(target);
+  } else {
+    router.push(target);
+  }
   if (notification.notificationId && notification.isRead !== "Y") {
     request(`/${encodeURIComponent(notification.notificationId)}/read`, {
       method: "PATCH",

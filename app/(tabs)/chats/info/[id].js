@@ -2,7 +2,15 @@ import GroupRoleSettings from "../../../../components/chat-info/GroupRoleSetting
 import AppIcon from "../../../../components/AppIcon";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import {
   ActivityIndicator,
@@ -216,6 +224,7 @@ export default function ChatInfoPage() {
         style={[styles.container, { backgroundColor: colors.background }]}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* HEADER / PROFILE */}
         <ChatInfoHeader
@@ -232,7 +241,12 @@ export default function ChatInfoPage() {
           onEditPhoto={canEditGroup ? changeGroupPhoto : undefined}
           savingPhoto={savingPhoto}
           onEditDescription={
-            canEditGroup ? () => setEditingDescription(true) : undefined
+            canEditGroup
+              ? () => {
+                  Keyboard.dismiss();
+                  setEditingDescription(true);
+                }
+              : undefined
           }
         />
 
@@ -244,14 +258,19 @@ export default function ChatInfoPage() {
             isAdmin={isAdmin}
             notices={notices}
             assignments={assignments}
-            onOpenNoticeModal={() => setNoticeModalVisible(true)}
-            onOpenAssignmentModal={() =>
+            onOpenNoticeModal={() => {
+              Keyboard.dismiss();
+              setNoticeModalVisible(true);
+            }}
+            onOpenAssignmentModal={() => {
+              Keyboard.dismiss();
               router.push({
                 pathname: "/chats/assignments/manage",
                 params: { chatId: id, groupType: rawGroupType },
-              })
-            }
-            onViewSubmissions={(assignmentId, item) =>
+              });
+            }}
+            onViewSubmissions={(assignmentId, item) => {
+              Keyboard.dismiss();
               router.push({
                 pathname: `/chats/assignments/submissions/${assignmentId}`,
                 params: {
@@ -259,9 +278,10 @@ export default function ChatInfoPage() {
                   groupType: rawGroupType,
                   ...(item?.title ? { title: item.title } : {}),
                 },
-              })
-            }
+              });
+            }}
             onOpenSubmitModal={(item) => {
+              Keyboard.dismiss();
               setSelectedAssignment(item);
               setSubmissionModalVisible(true);
             }}
@@ -309,7 +329,10 @@ export default function ChatInfoPage() {
         >
           <Pressable
             style={styles.infoRow}
-            onPress={() => router.push(`/chats/media/${id}`)}
+            onPress={() => {
+              Keyboard.dismiss();
+              router.push(`/chats/media/${id}`);
+            }}
           >
             <AppIcon name="images-outline" size={24} color={colors.primary} />
             <View style={styles.infoContent}>
@@ -337,7 +360,10 @@ export default function ChatInfoPage() {
 
           <Pressable
             style={styles.actionRow}
-            onPress={() => router.push(`/chats/starred/${id}`)}
+            onPress={() => {
+              Keyboard.dismiss();
+              router.push(`/chats/starred/${id}`);
+            }}
           >
             <AppIcon name="star-outline" size={24} color={colors.primary} />
             <Text style={[styles.actionText, { color: colors.onSurface }]}>
@@ -359,7 +385,13 @@ export default function ChatInfoPage() {
           elevation={1}
           style={[styles.card, { backgroundColor: colors.surface }]}
         >
-          <Pressable style={styles.actionRow} onPress={handleMuteOptions}>
+          <Pressable
+            style={styles.actionRow}
+            onPress={() => {
+              Keyboard.dismiss();
+              handleMuteOptions();
+            }}
+          >
             <AppIcon
               name={
                 isChatMuted
@@ -400,7 +432,10 @@ export default function ChatInfoPage() {
           <Pressable
             disabled={savingWallpaper}
             style={styles.actionRow}
-            onPress={() => setWallpaperModalVisible(true)}
+            onPress={() => {
+              Keyboard.dismiss();
+              setWallpaperModalVisible(true);
+            }}
           >
             <AppIcon
               name="color-palette-outline"
@@ -465,7 +500,7 @@ export default function ChatInfoPage() {
           elevation={1}
           style={[
             styles.card,
-            { backgroundColor: colors.surface, marginTop: 18 },
+            { backgroundColor: colors.surface, marginTop: 12 },
           ]}
         >
           {isGroup ? (
@@ -496,7 +531,10 @@ export default function ChatInfoPage() {
               <Pressable
                 disabled={exitingGroup}
                 style={styles.actionRow}
-                onPress={handleExitGroup}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  handleExitGroup();
+                }}
               >
                 {exitingGroup ? (
                   <ActivityIndicator size="small" color="#D9534F" />
@@ -514,6 +552,7 @@ export default function ChatInfoPage() {
                 disabled={blockingUser || !(chat.OTHER_USER_ID || user?.userId)}
                 style={styles.actionRow}
                 onPress={() => {
+                  Keyboard.dismiss();
                   const targetId = chat.OTHER_USER_ID || user?.userId;
                   const title = blockedByMe
                     ? `Unblock ${displayName}?`
@@ -581,12 +620,13 @@ export default function ChatInfoPage() {
 
               <Pressable
                 style={styles.actionRow}
-                onPress={() =>
+                onPress={() => {
+                  Keyboard.dismiss();
                   Alert.alert(
                     "Report User",
                     "Reporting will be connected to the backend later.",
-                  )
-                }
+                  );
+                }}
               >
                 <AppIcon name="flag-outline" size={24} color="#D9534F" />
                 <Text style={[styles.actionText, styles.dangerText]}>
@@ -666,13 +706,15 @@ const styles = StyleSheet.create({
   retryButton: { marginTop: 20, borderRadius: 20 },
   retryButtonContent: { height: 42 },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
     paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 8,
+    paddingTop: 20,
+    paddingBottom: 10,
   },
-  card: { paddingHorizontal: 16, paddingVertical: 4, borderRadius: 16 },
+  card: { paddingHorizontal: 16, paddingVertical: 6, borderRadius: 16 },
   infoRow: {
     minHeight: 64,
     paddingVertical: 12,
@@ -701,6 +743,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   exitWarningText: { flex: 1, fontSize: 13, lineHeight: 18 },
-  separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+  separator: { height: StyleSheet.hairlineWidth, marginLeft: 39 },
   footer: { textAlign: "center", fontSize: 12, marginTop: 25 },
 });

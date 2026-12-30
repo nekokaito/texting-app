@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -275,6 +276,7 @@ export default function ManageAssignmentScreen() {
 
   // picks question document
   const handlePickDocument = async () => {
+    Keyboard.dismiss();
     setInlineError("");
     try {
       const picked = await pickDocumentFromDevice();
@@ -288,6 +290,7 @@ export default function ManageAssignmentScreen() {
 
   // picks question media
   const handlePickMedia = async () => {
+    Keyboard.dismiss();
     setInlineError("");
     try {
       const picked = await pickMediaFromGallery();
@@ -300,14 +303,17 @@ export default function ManageAssignmentScreen() {
   };
 
   const removeNewAttachmentAt = (idx) => {
+    Keyboard.dismiss();
     setNewAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const removeExistingAttachmentAt = (idx) => {
+    Keyboard.dismiss();
     setExistingAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const toggleViewerRole = (roleId) => {
+    Keyboard.dismiss();
     const numId = Number(roleId);
     if (!Number.isFinite(numId) || numId <= 0) return;
     setViewerRoleIds((prev) =>
@@ -319,6 +325,7 @@ export default function ManageAssignmentScreen() {
 
   // saves or creates the assignment
   const handleSave = async () => {
+    Keyboard.dismiss();
     setInlineError("");
     if (!token) {
       setInlineError("User session not found.");
@@ -526,6 +533,7 @@ export default function ManageAssignmentScreen() {
                     },
                   ]}
                   onPress={() => {
+                    Keyboard.dismiss();
                     setTargetRoleId(null);
                     setAudienceTouched(true);
                   }}
@@ -576,6 +584,7 @@ export default function ManageAssignmentScreen() {
                         },
                       ]}
                       onPress={() => {
+                        Keyboard.dismiss();
                         setTargetRoleId(roleId);
                         setAudienceTouched(true);
                       }}
@@ -637,7 +646,10 @@ export default function ManageAssignmentScreen() {
                 </View>
                 <Switch
                   value={allowLate}
-                  onValueChange={setAllowLate}
+                  onValueChange={(next) => {
+                    Keyboard.dismiss();
+                    setAllowLate(next);
+                  }}
                   trackColor={{ true: colors.primary }}
                 />
               </View>
@@ -674,7 +686,10 @@ export default function ManageAssignmentScreen() {
                 </View>
                 <Switch
                   value={requireId}
-                  onValueChange={setRequireId}
+                  onValueChange={(next) => {
+                    Keyboard.dismiss();
+                    setRequireId(next);
+                  }}
                   trackColor={{ true: colors.primary }}
                 />
               </View>
@@ -698,7 +713,10 @@ export default function ManageAssignmentScreen() {
                   </View>
                   <Switch
                     value={requireSection}
-                    onValueChange={setRequireSection}
+                    onValueChange={(next) => {
+                      Keyboard.dismiss();
+                      setRequireSection(next);
+                    }}
                     trackColor={{ true: colors.primary }}
                   />
                 </View>
@@ -721,7 +739,10 @@ export default function ManageAssignmentScreen() {
                   </View>
                   <Switch
                     value={requireDepartment}
-                    onValueChange={setRequireDepartment}
+                    onValueChange={(next) => {
+                      Keyboard.dismiss();
+                      setRequireDepartment(next);
+                    }}
                     trackColor={{ true: colors.primary }}
                   />
                 </View>
@@ -1070,7 +1091,7 @@ export default function ManageAssignmentScreen() {
                 <Text
                   style={[
                     styles.switchDescription,
-                    { color: colors.onSurfaceVariant, marginBottom: 12 },
+                    { color: colors.onSurfaceVariant, marginBottom: 10 },
                   ]}
                 >
                   Deleting this {term.lowerSingular} will permanently remove it
@@ -1081,6 +1102,7 @@ export default function ManageAssignmentScreen() {
                   textColor={colors.error}
                   icon="trash-can-outline"
                   onPress={() => {
+                    Keyboard.dismiss();
                     setDeleteError("");
                     setDeleteModalVisible(true);
                   }}

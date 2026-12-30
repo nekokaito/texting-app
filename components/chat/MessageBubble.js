@@ -341,7 +341,7 @@ function MediaAttachmentView({
               <AppIcon
                 name="play"
                 size={30}
-                color="#FFFFFF"
+                color="#101110"
                 style={styles.playIconOffset}
               />
             </View>
@@ -449,6 +449,7 @@ function MessageBubble({
   onLongPress,
   onOpenMedia,
   onOpenAnnouncement,
+  onOpenSubmission,
   onOpenMention,
   onUnsentMessage,
 }) {
@@ -1224,6 +1225,47 @@ function MessageBubble({
               {renderMetaFooter({ marginLeft: 0 })}
             </View>
           ) : null}
+
+          {!isForwarded &&
+            Boolean(message.submission_ref?.assignmentId) &&
+            Boolean(onOpenSubmission) && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="View submission"
+                onPress={() => onOpenSubmission(message.submission_ref)}
+                style={[
+                  metaStyles.submissionBtn,
+                  {
+                    borderColor: isMine
+                      ? theme.colors.onPrimaryContainer
+                      : theme.colors.primary,
+                  },
+                ]}
+              >
+                <AppIcon
+                  name="eye-outline"
+                  size={14}
+                  color={
+                    isMine
+                      ? theme.colors.onPrimaryContainer
+                      : theme.colors.primary
+                  }
+                />
+                <Text
+                  style={[
+                    metaStyles.submissionBtnText,
+                    {
+                      color: isMine
+                        ? theme.colors.onPrimaryContainer
+                        : theme.colors.primary,
+                    },
+                  ]}
+                >
+                  View
+                </Text>
+              </TouchableOpacity>
+            )}
         </View>
       </Pressable>
     </View>
@@ -1281,6 +1323,21 @@ const metaStyles = StyleSheet.create({
   replyQuoteBody: {
     fontSize: 12,
     marginTop: 1,
+  },
+  submissionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  submissionBtnText: {
+    fontSize: 12.5,
+    fontWeight: "700",
   },
 });
 

@@ -1,10 +1,13 @@
 import AppIcon from "../AppIcon";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Button, Surface, useTheme } from "react-native-paper";
 
 import { getWorkTerm } from "../../utils/groupTerminology.mjs";
 import { openDocumentInApp } from "../../utils/mediaUtils";
+import MediaViewerModal from "../chat/MediaViewerModal";
+import AttachmentPreviewList from "./AttachmentPreviewList";
 
 // group academic section component
 export default function GroupAcademicSection({
@@ -20,6 +23,7 @@ export default function GroupAcademicSection({
 }) {
   const router = useRouter();
   const { colors } = useTheme();
+  const [mediaViewer, setMediaViewer] = useState(null);
   const term = getWorkTerm(groupType);
   const assignmentsRoute = groupType
     ? `/chats/assignments/${chatId}?groupType=${encodeURIComponent(groupType)}`
@@ -101,7 +105,7 @@ export default function GroupAcademicSection({
           </Pressable>
         ) : (
           <>
-            {notices.slice(0, 2).map((item, index) => (
+            {notices.slice(0, 3).map((item, index) => (
               <Pressable
                 key={item.noticeId || index}
                 onPress={() => router.push(`/chats/notices/${chatId}`)}
@@ -146,37 +150,12 @@ export default function GroupAcademicSection({
                     {item.content}
                   </Text>
 
-                  {item.attachments &&
-                    item.attachments.map((att, attIdx) => (
-                      <Pressable
-                        key={att.attachmentId || attIdx}
-                        style={[
-                          styles.attachmentChip,
-                          { backgroundColor: colors.secondaryContainer },
-                        ]}
-                        onPress={() =>
-                          handleOpenFile(
-                            att.filePath || att.fileUrl,
-                            att.fileName,
-                          )
-                        }
-                      >
-                        <AppIcon
-                          name="document-attach-outline"
-                          size={16}
-                          color={colors.onSecondaryContainer}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.attachmentChipText,
-                            { color: colors.onSecondaryContainer },
-                          ]}
-                        >
-                          {att.fileName || "View Attachment"}
-                        </Text>
-                      </Pressable>
-                    ))}
+                  <AttachmentPreviewList
+                    attachments={item.attachments}
+                    compact
+                    onOpenImage={setMediaViewer}
+                    onOpenVideo={setMediaViewer}
+                  />
                 </View>
               </Pressable>
             ))}
@@ -189,7 +168,7 @@ export default function GroupAcademicSection({
               onPress={() => router.push(`/chats/notices/${chatId}`)}
             >
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
-                View all notices ({notices.length})
+                View All Notices ({notices.length})
               </Text>
               <AppIcon name="arrow-forward" size={16} color={colors.primary} />
             </Pressable>
@@ -273,7 +252,7 @@ export default function GroupAcademicSection({
           </Pressable>
         ) : (
           <>
-            {assignments.slice(0, 2).map((item, index) => {
+            {assignments.slice(0, 3).map((item, index) => {
               const canViewSubs =
                 item.canViewSubmissions === true ||
                 (isAdmin && item.canViewSubmissions !== false);
@@ -313,37 +292,12 @@ export default function GroupAcademicSection({
                     </Text>
                   )}
 
-                  {item.attachments &&
-                    item.attachments.map((att, attIdx) => (
-                      <Pressable
-                        key={att.attachmentId || attIdx}
-                        style={[
-                          styles.attachmentChip,
-                          { backgroundColor: colors.secondaryContainer },
-                        ]}
-                        onPress={() =>
-                          handleOpenFile(
-                            att.filePath || att.fileUrl,
-                            att.fileName,
-                          )
-                        }
-                      >
-                        <AppIcon
-                          name="document-attach-outline"
-                          size={16}
-                          color={colors.onSecondaryContainer}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.attachmentChipText,
-                            { color: colors.onSecondaryContainer },
-                          ]}
-                        >
-                          {att.fileName || "Question Attachment"}
-                        </Text>
-                      </Pressable>
-                    ))}
+                  <AttachmentPreviewList
+                    attachments={item.attachments}
+                    compact
+                    onOpenImage={setMediaViewer}
+                    onOpenVideo={setMediaViewer}
+                  />
 
                   {canViewSubs && (
                     <Button
@@ -425,13 +379,25 @@ export default function GroupAcademicSection({
               onPress={() => router.push(assignmentsRoute)}
             >
               <Text style={[styles.viewAllText, { color: colors.primary }]}>
-                Open {term.plural} Page ({assignments.length})
+                View All {term.plural} ({assignments.length})
               </Text>
               <AppIcon name="arrow-forward" size={16} color={colors.primary} />
             </Pressable>
           </>
         )}
       </Surface>
+
+      {mediaViewer && (
+        <MediaViewerModal
+          visible
+          mediaUrl={mediaViewer.url}
+          resolvedUri={mediaViewer.resolvedUri || ""}
+          mediaType={mediaViewer.type === "video" ? "video" : "image"}
+          fileName={mediaViewer.fileName}
+          aspectRatio={mediaViewer.aspectRatio || undefined}
+          onClose={() => setMediaViewer(null)}
+        />
+      )}
     </>
   );
 }
@@ -519,21 +485,6 @@ const styles = StyleSheet.create({
   viewAllText: {
     fontSize: 14,
     fontWeight: "700",
-  },
-  attachmentChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginTop: 10,
-  },
-  attachmentChipText: {
-    fontSize: 13,
-    fontWeight: "600",
-    flexShrink: 1,
   },
   submissionActionsRow: {
     flexDirection: "row",

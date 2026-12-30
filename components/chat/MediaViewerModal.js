@@ -235,7 +235,7 @@ export default function MediaViewerModal({
           ) : visible ? (
             <Image
               source={{ uri: proxyUrl }}
-              style={{ width: fittedWidth, height: fittedHeight }}
+              style={{ width: availableWidth, height: availableHeight }}
               resizeMode="contain"
             />
           ) : null}

@@ -1,5 +1,11 @@
-import { useState } from "react";
-import { ScrollView, StyleSheet } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+} from "react-native";
 import {
   Button,
   Dialog,
@@ -17,9 +23,42 @@ export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
   const [description, setDescription] = useState(initialDescription);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const { height: windowHeight } = useWindowDimensions();
   const descriptionChanged = description.trim() !== initialDescription.trim();
 
+  // dismiss any open keyboard when the dialog mounts or unmounts
+  useEffect(() => {
+    Keyboard.dismiss();
+    return () => Keyboard.dismiss();
+  }, []);
+
+  // track the iOS keyboard so the dialog lifts above it; Android resizes natively
+  useEffect(() => {
+    if (Platform.OS !== "ios") return undefined;
+    const onShow = Keyboard.addListener("keyboardWillShow", (event) =>
+      setKeyboardHeight(event.endCoordinates?.height ?? 0),
+    );
+    const onHide = Keyboard.addListener("keyboardWillHide", () =>
+      setKeyboardHeight(0),
+    );
+    const onDidHide = Keyboard.addListener("keyboardDidHide", () =>
+      setKeyboardHeight(0),
+    );
+    return () => {
+      onShow.remove();
+      onHide.remove();
+      onDidHide.remove();
+    };
+  }, []);
+
+  const handleClose = () => {
+    Keyboard.dismiss();
+    onClose();
+  };
+
   const save = async () => {
+    Keyboard.dismiss();
     setSaving(true);
     setError("");
     try {
@@ -27,7 +66,7 @@ export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
         description: description.trim(),
       });
       onSave(fields);
-      onClose();
+      handleClose();
     } catch (err) {
       setError(err.message || "Unable to save the group description.");
     } finally {
@@ -40,11 +79,22 @@ export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
       <Dialog
         visible
         dismissable={!saving}
-        onDismiss={onClose}
-        style={styles.dialog}
+        onDismiss={handleClose}
+        style={[
+          styles.dialog,
+          Platform.OS === "ios" && keyboardHeight > 0
+            ? { marginBottom: keyboardHeight }
+            : null,
+        ]}
       >
-        <Dialog.Title>Edit group description</Dialog.Title>
-        <Dialog.ScrollArea>
+        <Dialog.Title style={styles.title}>Edit group description</Dialog.Title>
+        <Dialog.ScrollArea
+          style={
+            keyboardHeight > 0
+              ? { maxHeight: Math.max(180, windowHeight - keyboardHeight - 140) }
+              : undefined
+          }
+        >
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}
@@ -61,14 +111,17 @@ export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
               style={styles.description}
             />
             {!!error && (
-              <Text accessibilityRole="alert" style={{ color: colors.error }}>
+              <Text
+                accessibilityRole="alert"
+                style={[styles.error, { color: colors.error }]}
+              >
                 {error}
               </Text>
             )}
           </ScrollView>
         </Dialog.ScrollArea>
         <Dialog.Actions>
-          <Button onPress={onClose} disabled={saving}>
+          <Button onPress={handleClose} disabled={saving}>
             Cancel
           </Button>
           <Button
@@ -86,6 +139,8 @@ export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
 
 const styles = StyleSheet.create({
   dialog: { width: "90%", maxWidth: 460, alignSelf: "center" },
-  content: { gap: 12, paddingVertical: 12 },
-  description: { minHeight: 90, maxHeight: 150 },
+  title: { fontSize: 19, fontWeight: "600" },
+  content: { gap: 14, paddingVertical: 14 },
+  description: { minHeight: 96, maxHeight: 156 },
+  error: { fontSize: 13, lineHeight: 18 },
 });

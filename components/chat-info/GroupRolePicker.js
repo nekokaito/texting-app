@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import {
   ActivityIndicator,
   Button,
@@ -9,15 +9,46 @@ import {
   List,
   Portal,
   Text,
+  useTheme,
 } from "react-native-paper";
 import { requestGroupRoles } from "../../services/chatService";
+import {
+  getNoCustomRoleBorderColor,
+  getNoCustomRoleColor,
+} from "./RoleColorPalette";
 
 // role dot component
-export function RoleDot({ color }) {
+export function RoleDot({ color, bordered = false }) {
   return (
     <View
-      style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: color }}
+      style={[
+        { width: 12, height: 12, borderRadius: 6, backgroundColor: color },
+        bordered && {
+          borderWidth: 1.5,
+          borderColor: getNoCustomRoleBorderColor(true),
+        },
+      ]}
     />
+  );
+}
+
+// single-select radio ring indicator (visual only; row handles press)
+function RadioIndicator({ selected, disabled, colors }) {
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.radioOuter,
+        {
+          borderColor: selected ? colors.primary : colors.outline,
+          opacity: disabled ? 0.5 : 1,
+        },
+      ]}
+    >
+      {selected && (
+        <View style={[styles.radioInner, { backgroundColor: colors.primary }]} />
+      )}
+    </View>
   );
 }
 
@@ -31,13 +62,18 @@ export function RoleOptions({
   disabled,
   maxHeight = 240,
 }) {
+  const { colors, dark } = useTheme();
   const selectedIds = multiSelect
     ? Array.isArray(value)
       ? value
       : []
     : [];
+  const isEmptyNoCustomRole = /^no custom role/i.test(
+    String(emptyLabel ?? "").trim(),
+  );
 
   const toggleRole = (roleId) => {
+    Keyboard.dismiss();
     if (!multiSelect) {
       onChange(roleId);
       return;
@@ -46,6 +82,11 @@ export function RoleOptions({
       ? selectedIds.filter((id) => id !== roleId)
       : [...selectedIds, roleId];
     onChange(next);
+  };
+
+  const selectEmpty = () => {
+    Keyboard.dismiss();
+    onChange(multiSelect ? [] : null);
   };
 
   return (
@@ -58,21 +99,33 @@ export function RoleOptions({
       {emptyLabel != null && (
         <List.Item
           title={emptyLabel}
-          onPress={() => onChange(multiSelect ? [] : null)}
+          onPress={selectEmpty}
           disabled={disabled}
           style={styles.optionRow}
+          left={
+            isEmptyNoCustomRole
+              ? () => (
+                  <View style={styles.dotContainer}>
+                    <RoleDot
+                      color={getNoCustomRoleColor(dark)}
+                      bordered={dark}
+                    />
+                  </View>
+                )
+              : undefined
+          }
           right={() =>
             multiSelect ? (
               <Checkbox
                 status={selectedIds.length === 0 ? "checked" : "unchecked"}
-                onPress={() => onChange([])}
+                onPress={selectEmpty}
                 disabled={disabled}
               />
             ) : (
-              <Checkbox
-                status={value == null ? "checked" : "unchecked"}
-                onPress={() => onChange(null)}
+              <RadioIndicator
+                selected={value == null}
                 disabled={disabled}
+                colors={colors}
               />
             )
           }
@@ -94,13 +147,21 @@ export function RoleOptions({
                 <RoleDot color={role.color} />
               </View>
             )}
-            right={() => (
-              <Checkbox
-                status={isSelected ? "checked" : "unchecked"}
-                onPress={() => toggleRole(role.id)}
-                disabled={disabled}
-              />
-            )}
+            right={() =>
+              multiSelect ? (
+                <Checkbox
+                  status={isSelected ? "checked" : "unchecked"}
+                  onPress={() => toggleRole(role.id)}
+                  disabled={disabled}
+                />
+              ) : (
+                <RadioIndicator
+                  selected={isSelected}
+                  disabled={disabled}
+                  colors={colors}
+                />
+              )
+            }
           />
         );
       })}
@@ -232,4 +293,19 @@ const styles = StyleSheet.create({
   optionsList: { paddingVertical: 4 },
   optionRow: { paddingHorizontal: 4, minHeight: 44 },
   dotContainer: { justifyContent: "center", marginLeft: 8 },
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
+    alignSelf: "center",
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
 });

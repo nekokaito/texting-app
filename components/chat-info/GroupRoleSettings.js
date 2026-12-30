@@ -1,14 +1,17 @@
 import { useState } from "react";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  Keyboard,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import {
   GestureHandlerRootView,
   ScrollView,
 } from "react-native-gesture-handler";
-import ColorPicker, { HueSlider, Panel1 } from "reanimated-color-picker";
 import {
   ActivityIndicator,
   Button,
-  Checkbox,
   Dialog,
   Divider,
   List,
@@ -24,8 +27,11 @@ import {
   updateGroupProfile,
 } from "../../services/chatService";
 import { RoleDot } from "./GroupRolePicker";
-
-const defaultRoleColor = "#6750A4";
+import {
+  ROLE_COLOR_SWATCHES,
+  RoleColorSwatchPicker,
+  isPresetRoleColor,
+} from "./RoleColorPalette";
 
 const PERMISSION_FIELDS = [
   { key: "canSendMessages", label: "Send messages", defaultValue: true },
@@ -34,11 +40,7 @@ const PERMISSION_FIELDS = [
     label: "View submissions",
     defaultValue: false,
   },
-  {
-    key: "canManageTasks",
-    label: "Manage tasks & assignments",
-    defaultValue: false,
-  },
+  { key: "canManageTasks", label: "Manage tasks", defaultValue: false },
   { key: "canManageRoles", label: "Manage roles", defaultValue: false },
   { key: "canManageMembers", label: "Manage members", defaultValue: false },
 ];
@@ -72,7 +74,7 @@ export default function GroupRoleSettings({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
-  const [silentDelete, setSilentDelete] = useState(false);
+  const [silentDelete, setSilentDelete] = useState(true);
   const [confirmRestrict, setConfirmRestrict] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -82,6 +84,8 @@ export default function GroupRoleSettings({
   const allowedRoleCount = (data?.roles || []).filter(
     (role) => role.allowRestrictedSend && role.permissions?.canSendMessages,
   ).length;
+  const hasLegacyColor =
+    Boolean(editing?.color) && !isPresetRoleColor(editing.color);
 
   // refresh role definitions after each edit and when settings reopen
   const run = async (change) => {
@@ -105,7 +109,7 @@ export default function GroupRoleSettings({
     setOpen(false);
     setEditing(null);
     setConfirmDelete(null);
-    setSilentDelete(false);
+    setSilentDelete(true);
     setConfirmRestrict(false);
     setError("");
   };
@@ -128,6 +132,7 @@ export default function GroupRoleSettings({
   };
 
   const handleToggleRestrict = (next) => {
+    Keyboard.dismiss();
     setError("");
     if (next && allowedRoleCount === 0) {
       setConfirmRestrict(true);
@@ -138,17 +143,19 @@ export default function GroupRoleSettings({
   };
 
   const startNewRole = () => {
+    Keyboard.dismiss();
     setError("");
     setConfirmRestrict(false);
     setEditing({
       name: "",
-      color: defaultRoleColor,
+      color: ROLE_COLOR_SWATCHES[0],
       permissions: { ...DEFAULT_PERMISSIONS },
       allowRestrictedSend: false,
     });
   };
 
   const startEditRole = (role) => {
+    Keyboard.dismiss();
     setError("");
     setConfirmRestrict(false);
     setEditing({
@@ -161,6 +168,7 @@ export default function GroupRoleSettings({
   };
 
   const togglePermission = (key) => {
+    Keyboard.dismiss();
     setEditing(
       (draft) =>
         draft && {
@@ -173,11 +181,28 @@ export default function GroupRoleSettings({
     );
   };
 
+  const toggleRestrictedSend = () => {
+    Keyboard.dismiss();
+    setEditing(
+      (draft) =>
+        draft && {
+          ...draft,
+          allowRestrictedSend: !draft.allowRestrictedSend,
+        },
+    );
+  };
+
+  const selectRoleColor = (color) => {
+    Keyboard.dismiss();
+    setEditing((draft) => draft && { ...draft, color });
+  };
+
   return (
     <View style={{ padding: 12, gap: 8 }}>
       <Button
         mode="outlined"
         onPress={() => {
+          Keyboard.dismiss();
           setOpen(true);
           void run();
         }}
@@ -192,7 +217,7 @@ export default function GroupRoleSettings({
             onDismiss={() => {
               if (confirmDelete) {
                 setConfirmDelete(null);
-                setSilentDelete(false);
+                setSilentDelete(true);
               } else {
                 close();
               }
@@ -234,13 +259,31 @@ export default function GroupRoleSettings({
                         Deleting this role removes it from all assigned members.
                         Members will stay in the group.
                       </Text>
-                      <Checkbox.Item
-                        label="Don't generate a group message"
-                        status={silentDelete ? "checked" : "unchecked"}
-                        onPress={() => setSilentDelete((v) => !v)}
-                        disabled={busy}
-                        style={styles.checkboxRow}
-                      />
+                      <View style={styles.switchRow}>
+                        <Text
+                          variant="bodySmall"
+                          style={[styles.switchLabel, { color: colors.onSurface }]}
+                        >
+                          Post message in chat
+                        </Text>
+                        <Switch
+                          value={!silentDelete}
+                          disabled={busy}
+                          onValueChange={(postMessage) => {
+                            Keyboard.dismiss();
+                            setSilentDelete(!postMessage);
+                          }}
+                        />
+                      </View>
+                      <Text
+                        variant="bodySmall"
+                        style={[
+                          styles.switchHint,
+                          { color: colors.onSurfaceVariant },
+                        ]}
+                      >
+                        Off keeps the role deletion silent in chat.
+                      </Text>
                     </>
                   ) : editing ? (
                     <View style={styles.form}>
@@ -259,7 +302,10 @@ export default function GroupRoleSettings({
                           <View
                             style={[
                               styles.colorSwatch,
-                              { backgroundColor: editing.color },
+                              {
+                                backgroundColor: editing.color || "transparent",
+                                borderColor: colors.outline,
+                              },
                             ]}
                           />
                           <Text variant="labelLarge">Role color</Text>
@@ -267,27 +313,50 @@ export default function GroupRoleSettings({
                             variant="labelSmall"
                             style={{ color: colors.onSurfaceVariant }}
                           >
-                            {editing.color}
+                            {editing.color || "None"}
                           </Text>
                         </View>
-                        {/* the picker returns an opaque hex value for the role API */}
-                        <ColorPicker
-                          key={editing.id ?? "new-role"}
+                        {hasLegacyColor && (
+                          <View
+                            style={[
+                              styles.legacyChip,
+                              {
+                                backgroundColor: colors.surfaceVariant,
+                                borderColor: colors.outlineVariant,
+                              },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.legacySwatch,
+                                { backgroundColor: editing.color },
+                              ]}
+                            />
+                            <Text
+                              variant="labelSmall"
+                              style={{ color: colors.onSurfaceVariant }}
+                            >
+                              Custom (legacy) · {editing.color}
+                            </Text>
+                          </View>
+                        )}
+                        <RoleColorSwatchPicker
                           value={editing.color}
-                          onCompleteJS={({ hex }) =>
-                            setEditing(
-                              (draft) =>
-                                draft && {
-                                  ...draft,
-                                  color: hex.toUpperCase(),
-                                },
-                            )
-                          }
-                          style={{ gap: 10 }}
-                        >
-                          <Panel1 style={{ height: 130 }} />
-                          <HueSlider />
-                        </ColorPicker>
+                          onChange={selectRoleColor}
+                          onDismissKeyboard={() => Keyboard.dismiss()}
+                        />
+                        {hasLegacyColor && (
+                          <Text
+                            variant="bodySmall"
+                            style={[
+                              styles.colorHint,
+                              { color: colors.onSurfaceVariant },
+                            ]}
+                          >
+                            Tap a preset to replace the saved legacy color.
+                            Saving without a selection keeps it.
+                          </Text>
+                        )}
                       </View>
 
                       <Divider />
@@ -295,39 +364,39 @@ export default function GroupRoleSettings({
                       <View style={styles.permissionsSection}>
                         <Text variant="labelLarge">Permissions</Text>
                         {PERMISSION_FIELDS.map(({ key, label }) => (
-                          <Checkbox.Item
-                            key={key}
-                            label={label}
-                            status={
-                              editing.permissions?.[key]
-                                ? "checked"
-                                : "unchecked"
-                            }
-                            onPress={() => togglePermission(key)}
-                            disabled={busy}
-                            style={styles.checkboxRow}
-                          />
+                          <View key={key} style={styles.switchRow}>
+                            <Text
+                              variant="bodySmall"
+                              style={[
+                                styles.switchLabel,
+                                { color: colors.onSurface },
+                              ]}
+                            >
+                              {label}
+                            </Text>
+                            <Switch
+                              value={Boolean(editing.permissions?.[key])}
+                              onValueChange={() => togglePermission(key)}
+                              disabled={busy}
+                            />
+                          </View>
                         ))}
-                        <Checkbox.Item
-                          label="Allow sending when restricted"
-                          status={
-                            editing.allowRestrictedSend
-                              ? "checked"
-                              : "unchecked"
-                          }
-                          onPress={() =>
-                            setEditing(
-                              (draft) =>
-                                draft && {
-                                  ...draft,
-                                  allowRestrictedSend:
-                                    !draft.allowRestrictedSend,
-                                },
-                            )
-                          }
-                          disabled={busy}
-                          style={styles.checkboxRow}
-                        />
+                        <View style={styles.switchRow}>
+                          <Text
+                            variant="bodySmall"
+                            style={[
+                              styles.switchLabel,
+                              { color: colors.onSurface },
+                            ]}
+                          >
+                            Allow sending when restricted
+                          </Text>
+                          <Switch
+                            value={Boolean(editing.allowRestrictedSend)}
+                            onValueChange={toggleRestrictedSend}
+                            disabled={busy}
+                          />
+                        </View>
                         <Text
                           variant="bodySmall"
                           style={[
@@ -344,8 +413,9 @@ export default function GroupRoleSettings({
                         <Button
                           mode="contained"
                           disabled={busy || !editing.name.trim()}
-                          onPress={() =>
-                            run(async () => {
+                          onPress={() => {
+                            Keyboard.dismiss();
+                            void run(async () => {
                               await requestGroupRoles(
                                 chatId,
                                 token,
@@ -361,14 +431,15 @@ export default function GroupRoleSettings({
                                 },
                               );
                               setEditing(null);
-                            })
-                          }
+                            });
+                          }}
                         >
                           Save role
                         </Button>
                         <Button
                           disabled={busy}
                           onPress={() => {
+                            Keyboard.dismiss();
                             setError("");
                             setEditing(null);
                           }}
@@ -385,8 +456,9 @@ export default function GroupRoleSettings({
                             textColor={colors.error}
                             disabled={busy}
                             onPress={() => {
+                              Keyboard.dismiss();
                               setError("");
-                              setSilentDelete(false);
+                              setSilentDelete(true);
                               setConfirmDelete(editing);
                             }}
                           >
@@ -460,7 +532,10 @@ export default function GroupRoleSettings({
                                   compact
                                   disabled={busy}
                                   textColor={colors.onErrorContainer}
-                                  onPress={() => setConfirmRestrict(false)}
+                                  onPress={() => {
+                                    Keyboard.dismiss();
+                                    setConfirmRestrict(false);
+                                  }}
                                 >
                                   Cancel
                                 </Button>
@@ -470,7 +545,10 @@ export default function GroupRoleSettings({
                                   disabled={busy}
                                   buttonColor={colors.error}
                                   textColor={colors.onError}
-                                  onPress={() => applyRestrictMessaging(true)}
+                                  onPress={() => {
+                                    Keyboard.dismiss();
+                                    void applyRestrictMessaging(true);
+                                  }}
                                 >
                                   Enable anyway
                                 </Button>
@@ -527,8 +605,9 @@ export default function GroupRoleSettings({
                   <Button
                     disabled={busy}
                     onPress={() => {
+                      Keyboard.dismiss();
                       setConfirmDelete(null);
-                      setSilentDelete(false);
+                      setSilentDelete(true);
                     }}
                   >
                     Cancel
@@ -536,8 +615,9 @@ export default function GroupRoleSettings({
                   <Button
                     textColor={colors.error}
                     disabled={busy}
-                    onPress={() =>
-                      run(async () => {
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      void run(async () => {
                         await deleteGroupRole(
                           chatId,
                           confirmDelete.id,
@@ -545,10 +625,10 @@ export default function GroupRoleSettings({
                           silentDelete,
                         );
                         setConfirmDelete(null);
-                        setSilentDelete(false);
+                        setSilentDelete(true);
                         setEditing(null);
-                      })
-                    }
+                      });
+                    }}
                   >
                     Delete
                   </Button>
@@ -574,9 +654,35 @@ const styles = StyleSheet.create({
   form: { gap: 12 },
   colorSection: { gap: 8 },
   colorHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  colorSwatch: { width: 22, height: 22, borderRadius: 11 },
+  colorSwatch: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  legacyChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  legacySwatch: { width: 14, height: 14, borderRadius: 7 },
+  colorHint: { paddingHorizontal: 4 },
   permissionsSection: { gap: 2 },
-  checkboxRow: { paddingHorizontal: 0, minHeight: 40 },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 16,
+    minHeight: 40,
+  },
+  switchLabel: { flex: 1, fontSize: 12 },
+  switchHint: { paddingHorizontal: 16, paddingBottom: 4 },
   helperCopy: { paddingHorizontal: 16, paddingBottom: 4 },
   restrictCard: {
     borderRadius: 12,

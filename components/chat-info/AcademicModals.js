@@ -3,6 +3,7 @@ import AppIcon from "../AppIcon";
 import { useEffect, useState } from "react";
 import {
   Dimensions,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -104,6 +105,7 @@ export default function AcademicModals({
   }, [submissionModalVisible, selectedAssignment]);
 
   const pickFileToList = async (setter, setError) => {
+    Keyboard.dismiss();
     setError("");
     try {
       const picked = await pickDocumentFromDevice();
@@ -114,6 +116,7 @@ export default function AcademicModals({
   };
 
   const pickMediaToList = async (setter, setError) => {
+    Keyboard.dismiss();
     setError("");
     try {
       const picked = await pickMediaFromGallery();
@@ -124,6 +127,7 @@ export default function AcademicModals({
   };
 
   const pickSubmissionFile = async (picker, fallback) => {
+    Keyboard.dismiss();
     setSubmissionError("");
     try {
       const picked = await picker();
@@ -135,6 +139,7 @@ export default function AcademicModals({
 
   // creates notice
   async function handleCreateNotice() {
+    Keyboard.dismiss();
     setNoticeError("");
     if (!noticeTitle.trim() || !noticeContent.trim()) {
       setNoticeError("Title and content are required.");
@@ -191,6 +196,7 @@ export default function AcademicModals({
   }
 
   async function handleSubmitAssignment() {
+    Keyboard.dismiss();
     setSubmissionError("");
     if (!submissionFile || !selectedAssignment) {
       setSubmissionError("Please select a file to submit.");
@@ -294,6 +300,7 @@ export default function AcademicModals({
             style={StyleSheet.absoluteFill}
             onPress={() => {
               if (!postingNotice) {
+                Keyboard.dismiss();
                 setNoticeError("");
                 onCloseNoticeModal();
               }
@@ -400,11 +407,12 @@ export default function AcademicModals({
                         {file.name}
                       </Text>
                       <Pressable
-                        onPress={() =>
+                        onPress={() => {
+                          Keyboard.dismiss();
                           setNoticeAttachments((prev) =>
                             prev.filter((_, i) => i !== idx),
-                          )
-                        }
+                          );
+                        }}
                       >
                         <AppIcon
                           name="close-circle"
@@ -430,6 +438,7 @@ export default function AcademicModals({
                 <Button
                   disabled={postingNotice}
                   onPress={() => {
+                    Keyboard.dismiss();
                     setNoticeError("");
                     onCloseNoticeModal();
                   }}
@@ -463,6 +472,7 @@ export default function AcademicModals({
             style={StyleSheet.absoluteFill}
             onPress={() => {
               if (!submitting) {
+                Keyboard.dismiss();
                 resetSubmissionForm();
                 onCloseSubmissionModal();
               }
@@ -600,7 +610,7 @@ export default function AcademicModals({
                     styles.selectedFileChip,
                     {
                       backgroundColor: colors.secondaryContainer,
-                      marginTop: 10,
+                      marginTop: 12,
                     },
                   ]}
                 >
@@ -618,7 +628,12 @@ export default function AcademicModals({
                   >
                     {submissionFile.name}
                   </Text>
-                  <Pressable onPress={() => setSubmissionFile(null)}>
+                  <Pressable
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setSubmissionFile(null);
+                    }}
+                  >
                     <AppIcon
                       name="close-circle"
                       size={17}
@@ -660,6 +675,7 @@ export default function AcademicModals({
                 <Button
                   disabled={submitting}
                   onPress={() => {
+                    Keyboard.dismiss();
                     resetSubmissionForm();
                     onCloseSubmissionModal();
                   }}
@@ -720,7 +736,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   selectedFilesBox: {
-    marginTop: 10,
+    marginTop: 12,
     gap: 6,
   },
   selectedFileChip: {

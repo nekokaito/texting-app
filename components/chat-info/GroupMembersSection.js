@@ -1,16 +1,22 @@
 import AppIcon from "../AppIcon";
 import { useFocusEffect, useRouter } from "expo-router";
-import { FlatList, StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  FlatList,
+  Keyboard,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import {
   ActivityIndicator,
   Avatar,
   Button,
-  Checkbox,
   Dialog,
   List,
   Portal,
   Searchbar,
   Surface,
+  Switch,
   Text,
   TextInput,
   useTheme,
@@ -66,7 +72,7 @@ export default function GroupMembersSection({
   const [roleData, setRoleData] = useState(null);
   const [roleLoadError, setRoleLoadError] = useState("");
   const [draftRoleIds, setDraftRoleIds] = useState(null);
-  const [silentRoleChange, setSilentRoleChange] = useState(false);
+  const [silentRoleChange, setSilentRoleChange] = useState(true);
   const [draftAdminTitle, setDraftAdminTitle] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -152,9 +158,10 @@ export default function GroupMembersSection({
 
   const dismiss = () => {
     if (busy) return;
+    Keyboard.dismiss();
     if (draftRoleIds !== null) {
       setDraftRoleIds(null);
-      setSilentRoleChange(false);
+      setSilentRoleChange(true);
     } else if (draftAdminTitle !== null) {
       setDraftAdminTitle(null);
     } else if (profile || confirmRemoval) {
@@ -223,6 +230,7 @@ export default function GroupMembersSection({
 
   // saves multi-role assignment for the selected member
   const saveMemberRoles = async () => {
+    Keyboard.dismiss();
     setBusy(true);
     setError("");
     try {
@@ -231,7 +239,7 @@ export default function GroupMembersSection({
         member.userId,
         token,
         draftRoleIds,
-        silentRoleChange,
+        Boolean(silentRoleChange),
       );
       setRoleData((current) => ({
         ...current,
@@ -241,7 +249,7 @@ export default function GroupMembersSection({
         },
       }));
       setDraftRoleIds(null);
-      setSilentRoleChange(false);
+      setSilentRoleChange(true);
     } catch (err) {
       setError(err.message || "Unable to update roles.");
     } finally {
@@ -401,6 +409,7 @@ export default function GroupMembersSection({
                     icon="pricetag-outline"
                     disabled={busy}
                     onPress={() => {
+                      Keyboard.dismiss();
                       setError("");
                       setDraftAdminTitle(member.adminTitle || "");
                     }}
@@ -412,8 +421,9 @@ export default function GroupMembersSection({
                     icon="people-circle-outline"
                     disabled={busy || (!roleData && !roleLoadError)}
                     onPress={() => {
+                      Keyboard.dismiss();
                       setError("");
-                      setSilentRoleChange(false);
+                      setSilentRoleChange(true);
                       setDraftRoleIds([...currentMemberRoleIds]);
                     }}
                   />
@@ -424,6 +434,7 @@ export default function GroupMembersSection({
                     icon="trash-outline"
                     disabled={busy}
                     onPress={() => {
+                      Keyboard.dismiss();
                       setError("");
                       setConfirmRemoval(true);
                     }}
@@ -463,12 +474,19 @@ export default function GroupMembersSection({
                       disabled={busy}
                       onChange={setDraftRoleIds}
                     />
-                    <Checkbox.Item
-                      label="Don't generate a group message"
-                      status={silentRoleChange ? "checked" : "unchecked"}
-                      onPress={() => setSilentRoleChange((v) => !v)}
-                      disabled={busy}
-                    />
+                    <View style={styles.switchRow}>
+                      <Text style={[styles.switchLabel, { color: colors.onSurface }]}>
+                        Post message in chat
+                      </Text>
+                      <Switch
+                        value={!silentRoleChange}
+                        disabled={busy}
+                        onValueChange={(postMessage) => {
+                          Keyboard.dismiss();
+                          setSilentRoleChange(!postMessage);
+                        }}
+                      />
+                    </View>
                   </>
                 )}
               </Dialog.Content>
@@ -591,4 +609,12 @@ const styles = StyleSheet.create({
   memberRow: { paddingHorizontal: 4, minHeight: 48 },
   empty: { paddingVertical: 16, textAlign: "center" },
   profile: { gap: 8, alignItems: "center" },
+  switchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginTop: 8,
+  },
+  switchLabel: { flex: 1, fontSize: 12 },
 });

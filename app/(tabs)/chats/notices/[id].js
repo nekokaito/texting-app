@@ -1,4 +1,6 @@
 import GroupRolePicker from "../../../../components/chat-info/GroupRolePicker";
+import AttachmentPreviewList from "../../../../components/chat-info/AttachmentPreviewList";
+import MediaViewerModal from "../../../../components/chat/MediaViewerModal";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import {
@@ -37,7 +39,6 @@ import {
   uploadAttachmentToCloudinary,
   useMediaUploadBusy,
 } from "../../../../services/mediaService";
-import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
 // notices screen
@@ -55,6 +56,7 @@ export default function NoticesPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [mediaViewer, setMediaViewer] = useState(null);
 
   // Create Notice Modal
   const [modalVisible, setModalVisible] = useState(false);
@@ -326,37 +328,11 @@ export default function NoticesPage() {
                   {item.content}
                 </Text>
 
-                {item.attachments &&
-                  item.attachments.map((att, attIdx) => (
-                    <Pressable
-                      key={att.attachmentId || attIdx}
-                      style={[
-                        styles.attachmentChip,
-                        { backgroundColor: colors.secondaryContainer },
-                      ]}
-                      onPress={() =>
-                        openDocumentInApp(
-                          att.filePath || att.fileUrl,
-                          att.fileName,
-                        )
-                      }
-                    >
-                      <AppIcon
-                        name="document-attach-outline"
-                        size={17}
-                        color={colors.onSecondaryContainer}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.attachmentText,
-                          { color: colors.onSecondaryContainer },
-                        ]}
-                      >
-                        {att.fileName || "Open Attachment"}
-                      </Text>
-                    </Pressable>
-                  ))}
+                <AttachmentPreviewList
+                  attachments={item.attachments}
+                  onOpenImage={setMediaViewer}
+                  onOpenVideo={setMediaViewer}
+                />
 
                 {!!item.createdBy && (
                   <Text
@@ -372,6 +348,18 @@ export default function NoticesPage() {
             ))
           )}
         </ScrollView>
+      )}
+
+      {mediaViewer && (
+        <MediaViewerModal
+          visible
+          mediaUrl={mediaViewer.url}
+          resolvedUri={mediaViewer.resolvedUri || ""}
+          mediaType={mediaViewer.type === "video" ? "video" : "image"}
+          fileName={mediaViewer.fileName}
+          aspectRatio={mediaViewer.aspectRatio || undefined}
+          onClose={() => setMediaViewer(null)}
+        />
       )}
 
       {/* CREATE NOTICE MODAL */}
@@ -551,17 +539,6 @@ const styles = StyleSheet.create({
   dateText: { fontSize: 12, fontWeight: "500" },
   cardTitle: { fontSize: 19, fontWeight: "700", lineHeight: 25 },
   cardBody: { fontSize: 15, lineHeight: 22, marginTop: 8 },
-  attachmentChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    marginTop: 10,
-  },
-  attachmentText: { fontSize: 13, fontWeight: "600", flexShrink: 1 },
   authorText: { fontSize: 12, fontWeight: "500", marginTop: 12 },
   attachBtnRow: {
     flexDirection: "row",

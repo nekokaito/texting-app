@@ -18,7 +18,7 @@ import { playIncomingMessageHaptic } from "../utils/navigationHaptics";
 import { isAnnouncement } from "../utils/notificationTarget.mjs";
 
 // in app notification banner component
-export default function InAppNotificationBanner() {
+export default function InAppNotificationBanner({ navigation }) {
   const router = useRouter();
   const pathname = usePathname();
   const theme = useTheme();
@@ -151,8 +151,9 @@ export default function InAppNotificationBanner() {
       : theme.colors.onPrimaryContainer;
 
   const handlePress = () => {
+    const targetBanner = banner;
     dismissBanner();
-    openNotification(router, banner);
+    openNotification(router, targetBanner);
   };
 
   return (

@@ -1,7 +1,7 @@
 import { Stack as WebStack, useRouter } from "expo-router";
 import { Stack as JSStack } from "expo-router/js-stack";
-import { HeaderBackButton, useLocale } from "expo-router/react-navigation";
-import { Platform } from "react-native";
+import { useLocale } from "expo-router/react-navigation";
+import { Platform, Pressable } from "react-native";
 import { useTheme } from "react-native-paper";
 import AppIcon from "../../../components/AppIcon";
 
@@ -17,34 +17,54 @@ export default function ProfileLayout() {
   return (
     <Stack
       {...(!isWeb ? { detachInactiveScreens: false } : {})}
-      screenOptions={{
+      screenOptions={({ navigation }) => ({
         headerStyle: { backgroundColor: colors.background },
         headerTintColor: colors.onSurface,
         headerShadowVisible: false,
         headerBackTitleVisible: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerBackTitle: "",
         ...(isWeb
           ? { contentStyle: { backgroundColor: colors.background } }
           : { cardStyle: { backgroundColor: colors.background } }),
-        headerLeft: ({ canGoBack, ...props }) =>
-          canGoBack ? (
-            <HeaderBackButton
-              {...props}
-              onPress={props.onPress ?? router.back}
-              backImage={({ tintColor }) => (
-                <AppIcon
-                  name="arrow-back"
-                  size={24}
-                  color={tintColor}
-                  direction={direction}
-                />
-              )}
+        headerLeft: ({ tintColor }) => (
+          <Pressable
+            onPress={() => {
+              if (navigation?.canGoBack?.()) {
+                navigation.goBack();
+              } else {
+                router.replace("/profile");
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            hitSlop={8}
+            style={{
+              width: 40,
+              height: 40,
+              alignItems: "center",
+              justifyContent: "center",
+              marginStart: 4,
+            }}
+          >
+            <AppIcon
+              name="arrow-back"
+              size={24}
+              color={tintColor}
+              direction={direction}
             />
-          ) : null,
-      }}
+          </Pressable>
+        ),
+      })}
     >
       <Stack.Screen
         name="index"
-        options={{ title: "Profile", headerShown: false }}
+        options={{
+          title: "Profile",
+          headerShown: false,
+          headerLeft: () => null,
+          headerBackVisible: false,
+        }}
       />
       <Stack.Screen name="edit" options={{ title: "Edit info" }} />
       <Stack.Screen name="change-phone" options={{ title: "Phone number" }} />

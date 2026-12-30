@@ -20,12 +20,13 @@ import {
 } from "react-native-paper";
 
 import AppIcon from "../../../../../components/AppIcon";
+import AttachmentPreviewList from "../../../../../components/chat-info/AttachmentPreviewList";
+import MediaViewerModal from "../../../../../components/chat/MediaViewerModal";
 import {
   getAssignmentSubmissions,
   rejectAssignmentSubmission,
 } from "../../../../../services/chatService";
 import { getWorkTerm } from "../../../../../utils/groupTerminology.mjs";
-import { openDocumentInApp } from "../../../../../utils/mediaUtils";
 import { getItem } from "../../../../../utils/storage";
 
 function normalizeParam(raw) {
@@ -54,6 +55,7 @@ export default function AssignmentSubmissionsPage() {
   const chatId = normalizeParam(params.chatId);
   const groupType = normalizeParam(params.groupType);
   const title = normalizeParam(params.title);
+  const initialSearch = (normalizeParam(params.q) || "").trim();
 
   const term = getWorkTerm(groupType);
   const isWorkGroup = String(groupType || "").toUpperCase() === "WORK";
@@ -65,8 +67,8 @@ export default function AssignmentSubmissionsPage() {
   const [pageError, setPageError] = useState("");
 
   // Search & Sort states
-  const [searchTerm, setSearchTerm] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [searchTerm, setSearchTerm] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   const [sortOrder, setSortOrder] = useState("latest");
 
   // Reject Modal State
@@ -77,8 +79,17 @@ export default function AssignmentSubmissionsPage() {
   const [rejectMode, setRejectMode] = useState(null);
   const [rejectError, setRejectError] = useState("");
   const [isBlockedError, setIsBlockedError] = useState(false);
+  const [mediaViewer, setMediaViewer] = useState(null);
 
   const loadRequestIdRef = useRef(0);
+
+  // Sync search bar if navigated here with a new target query
+  useEffect(() => {
+    if (initialSearch) {
+      setSearchTerm(initialSearch);
+      setDebouncedSearch(initialSearch);
+    }
+  }, [initialSearch]);
 
   // Debounce search query
   useEffect(() => {
@@ -134,14 +145,6 @@ export default function AssignmentSubmissionsPage() {
     };
   }, []);
 
-  const handleOpenFile = async (fileUrl, fileName) => {
-    if (!fileUrl) {
-      setPageError("File URL is not available.");
-      return;
-    }
-    await openDocumentInApp(fileUrl, fileName);
-  };
-
   const openRejectModal = (sub) => {
     setSelectedSubmission(sub);
     setRejectionNote("");
@@ -152,7 +155,7 @@ export default function AssignmentSubmissionsPage() {
   };
 
   const closeRejectModal = (force = false) => {
-    if (rejecting && !force) return;
+    if (rejecting && force !== true) return;
     setRejectModalVisible(false);
     setSelectedSubmission(null);
     setRejectionNote("");
@@ -530,23 +533,25 @@ export default function AssignmentSubmissionsPage() {
                       </View>
                     )}
 
+                    {/* Submitted File Preview */}
+                    {Boolean(sub.fileUrl || sub.filePath) && (
+                      <AttachmentPreviewList
+                        compact
+                        attachments={[
+                          {
+                            fileUrl: sub.fileUrl || sub.filePath,
+                            fileName: sub.fileName,
+                            fileType: sub.fileType,
+                            fileSize: sub.fileSize,
+                          },
+                        ]}
+                        onOpenImage={setMediaViewer}
+                        onOpenVideo={setMediaViewer}
+                      />
+                    )}
+
                     {/* Card Actions */}
                     <View style={styles.cardActions}>
-                      <Button
-                        mode="outlined"
-                        compact
-                        icon="file-document-outline"
-                        onPress={() =>
-                          handleOpenFile(
-                            sub.fileUrl || sub.filePath,
-                            sub.fileName,
-                          )
-                        }
-                        style={{ flex: 1 }}
-                      >
-                        {sub.fileName || "Open File"}
-                      </Button>
-
                       <Button
                         mode="contained-tonal"
                         compact
@@ -566,18 +571,33 @@ export default function AssignmentSubmissionsPage() {
         )}
       </View>
 
+      {mediaViewer && (
+        <MediaViewerModal
+          visible
+          mediaUrl={mediaViewer.url}
+          resolvedUri={mediaViewer.resolvedUri || ""}
+          mediaType={mediaViewer.type === "video" ? "video" : "image"}
+          fileName={mediaViewer.fileName}
+          aspectRatio={mediaViewer.aspectRatio || undefined}
+          onClose={() => setMediaViewer(null)}
+        />
+      )}
+
       {/* REJECT SUBMISSION MODAL */}
       <Modal
         visible={rejectModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={closeRejectModal}
+        onRequestClose={() => closeRejectModal()}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={styles.modalOverlay}
         >
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeRejectModal} />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => closeRejectModal()}
+          />
           <View
             style={[
               styles.modalContent,
@@ -652,7 +672,7 @@ export default function AssignmentSubmissionsPage() {
               <Button
                 mode="text"
                 disabled={rejecting}
-                onPress={closeRejectModal}
+                onPress={() => closeRejectModal()}
                 style={styles.modalBtn}
               >
                 Cancel

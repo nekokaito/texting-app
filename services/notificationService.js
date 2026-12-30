@@ -166,7 +166,7 @@ export async function registerForPushNotificationsAsync() {
 }
 
 // handles opening a chat, replying, or muting from a notification
-export async function handleNotificationResponse(response, router) {
+export async function handleNotificationResponse(response, router, navigation) {
   if (Platform.OS === "web") return;
 
   try {
@@ -219,7 +219,7 @@ export async function handleNotificationResponse(response, router) {
     }
 
     if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER && chatId) {
-      openNotification(router, data);
+      openNotification(router, data, undefined, { navigation });
     }
   } catch (err) {
     console.warn("[Notifications] Action handler error:", err?.message);

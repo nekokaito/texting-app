@@ -125,6 +125,7 @@ export function normalizeMessage(message = {}) {
       message.deleted_for_all === true ||
       message.is_deleted === true,
     attachments: Array.isArray(rawAttachments) ? rawAttachments : [],
+    submission_ref: message.SUBMISSION_REF ?? message.submission_ref ?? null,
   };
 }
 

@@ -148,12 +148,12 @@ export default function ChatInfoHeader({
 const styles = StyleSheet.create({
   profileSection: {
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 22,
-    paddingBottom: 20,
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 18,
   },
   avatar: {
-    marginBottom: 12,
+    marginBottom: 14,
   },
   profileImage: {
     width: 104,
@@ -165,19 +165,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   name: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "700",
+    letterSpacing: 0.2,
     textAlign: "center",
   },
   memberCountSubtitle: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "500",
-    marginTop: 4,
+    marginTop: 6,
     textAlign: "center",
   },
   username: {
-    fontSize: 15,
-    marginTop: 3,
+    fontSize: 14,
+    marginTop: 4,
     textAlign: "center",
   },
   cameraButton: {
@@ -189,22 +190,22 @@ const styles = StyleSheet.create({
   },
   descriptionCard: {
     alignSelf: "stretch",
-    marginTop: 16,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
+    marginTop: 18,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
   descriptionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 40,
+    minHeight: 38,
   },
-  descriptionLabel: { flex: 1, fontSize: 15, fontWeight: "600" },
+  descriptionLabel: { flex: 1, fontSize: 14, fontWeight: "600" },
   pencilButton: { margin: 0, marginRight: -6 },
-  description: { fontSize: 15, paddingBottom: 10 },
+  description: { fontSize: 14, lineHeight: 20, paddingBottom: 10 },
   phone: {
-    fontSize: 15,
-    marginTop: 5,
+    fontSize: 14,
+    marginTop: 6,
     textAlign: "center",
   },
   statusDot: {

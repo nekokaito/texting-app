@@ -1,3 +1,5 @@
+import AttachmentPreviewList from "../../../../components/chat-info/AttachmentPreviewList";
+import MediaViewerModal from "../../../../components/chat/MediaViewerModal";
 import { fetchWithDatabaseRetry } from "../../../../utils/databaseRetry";
 import AppIcon from "../../../../components/AppIcon";
 import {
@@ -37,7 +39,6 @@ import {
   useMediaUploadBusy,
 } from "../../../../services/mediaService";
 import { getWorkTerm } from "../../../../utils/groupTerminology.mjs";
-import { openDocumentInApp } from "../../../../utils/mediaUtils";
 import { getItem } from "../../../../utils/storage";
 
 function normalizeGroupType(raw) {
@@ -75,6 +76,7 @@ export default function AssignmentsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [mediaViewer, setMediaViewer] = useState(null);
 
   // Submit Assignment / Task Modal
   const [selectedAssignment, setSelectedAssignment] = useState(null);
@@ -427,37 +429,11 @@ export default function AssignmentsPage() {
                   )}
 
                   {/* Question PDFs / Attached Files */}
-                  {item.attachments &&
-                    item.attachments.map((att, attIdx) => (
-                      <Pressable
-                        key={att.attachmentId || attIdx}
-                        style={[
-                          styles.attachmentChip,
-                          { backgroundColor: colors.secondaryContainer },
-                        ]}
-                        onPress={() =>
-                          openDocumentInApp(
-                            att.filePath || att.fileUrl,
-                            att.fileName,
-                          )
-                        }
-                      >
-                        <AppIcon
-                          name="document-attach-outline"
-                          size={17}
-                          color={colors.onSecondaryContainer}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.attachmentText,
-                            { color: colors.onSecondaryContainer },
-                          ]}
-                        >
-                          {att.fileName || "Question Attachment"}
-                        </Text>
-                      </Pressable>
-                    ))}
+                  <AttachmentPreviewList
+                    attachments={item.attachments}
+                    onOpenImage={setMediaViewer}
+                    onOpenVideo={setMediaViewer}
+                  />
 
                   <View style={styles.actionFooter}>
                     {isAdmin ? (
@@ -520,64 +496,66 @@ export default function AssignmentsPage() {
                         )}
                         {item.userSubmission ? (
                           <View>
-                            <View style={styles.submittedRow}>
-                              <Pressable
-                                style={styles.submittedBadge}
-                                onPress={() =>
-                                  openDocumentInApp(
-                                    item.userSubmission.fileUrl ||
-                                    item.userSubmission.filePath,
-                                    item.userSubmission.fileName,
-                                  )
-                                }
-                              >
-                                <AppIcon
-                                  name={
-                                    isRejected
-                                      ? "close-circle"
-                                      : "checkmark-circle"
-                                  }
-                                  size={18}
-                                  color={isRejected ? colors.error : "#34C759"}
-                                />
-                                <Text
+                            <View style={styles.submittedStatusRow}>
+                              {isRejected ? (
+                                <View
                                   style={[
-                                    styles.submittedText,
-                                    isRejected ? { color: colors.error } : null,
+                                    styles.rejectedBadge,
+                                    { backgroundColor: colors.error },
                                   ]}
-                                  numberOfLines={1}
                                 >
-                                  {item.userSubmission.fileName}
-                                </Text>
-                              </Pressable>
-
-                              <View style={styles.submittedActionsRow}>
-                                {isRejected && (
-                                  <View
+                                  <Text
                                     style={[
-                                      styles.rejectedBadge,
-                                      { backgroundColor: colors.error },
+                                      styles.rejectedBadgeText,
+                                      { color: colors.onError },
                                     ]}
                                   >
-                                    <Text
-                                      style={[
-                                        styles.rejectedBadgeText,
-                                        { color: colors.onError },
-                                      ]}
-                                    >
-                                      REJECTED
-                                    </Text>
-                                  </View>
-                                )}
-                                <Button
-                                  mode="outlined"
-                                  compact
-                                  disabled={item.isLocked}
-                                  onPress={() => openSubmitModal(item)}
-                                >
-                                  Resubmit
-                                </Button>
-                              </View>
+                                    REJECTED
+                                  </Text>
+                                </View>
+                              ) : (
+                                <View style={styles.submittedCue}>
+                                  <AppIcon
+                                    name="checkmark-circle"
+                                    size={16}
+                                    color={colors.primary}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.submittedCueText,
+                                      { color: colors.primary },
+                                    ]}
+                                  >
+                                    Submitted
+                                  </Text>
+                                </View>
+                              )}
+                              <Button
+                                mode="outlined"
+                                compact
+                                disabled={item.isLocked}
+                                onPress={() => openSubmitModal(item)}
+                              >
+                                Resubmit
+                              </Button>
+                            </View>
+
+                            <View style={styles.submittedPreview}>
+                              <AttachmentPreviewList
+                                compact
+                                attachments={[
+                                  {
+                                    fileUrl:
+                                      item.userSubmission.fileUrl ||
+                                      item.userSubmission.filePath,
+                                    fileName: item.userSubmission.fileName,
+                                    fileType: item.userSubmission.fileType,
+                                    fileSize: item.userSubmission.fileSize,
+                                  },
+                                ]}
+                                onOpenImage={setMediaViewer}
+                                onOpenVideo={setMediaViewer}
+                              />
                             </View>
 
                             {isRejected &&
@@ -652,6 +630,18 @@ export default function AssignmentsPage() {
             })
           )}
         </ScrollView>
+      )}
+
+      {mediaViewer && (
+        <MediaViewerModal
+          visible
+          mediaUrl={mediaViewer.url}
+          resolvedUri={mediaViewer.resolvedUri || ""}
+          mediaType={mediaViewer.type === "video" ? "video" : "image"}
+          fileName={mediaViewer.fileName}
+          aspectRatio={mediaViewer.aspectRatio || undefined}
+          onClose={() => setMediaViewer(null)}
+        />
       )}
 
       {/* SUBMIT ASSIGNMENT MODAL */}
@@ -927,28 +917,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
-  submittedRow: {
+  submittedStatusRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
+    marginBottom: 8,
   },
-  submittedBadge: {
-    flex: 1,
+  submittedCue: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 5,
   },
-  submittedText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#34C759",
+  submittedCueText: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.3,
   },
-  submittedActionsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+  submittedPreview: {
+    width: "100%",
   },
   rejectedBadge: {
     paddingHorizontal: 8,
@@ -965,17 +952,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     marginTop: 6,
   },
-  attachmentChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    marginTop: 10,
-  },
-  attachmentText: { fontSize: 13, fontWeight: "600", flexShrink: 1 },
   attachBtnRow: {
     flexDirection: "row",
     gap: 8,

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import {
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -82,6 +83,7 @@ export default function DueDatePickerField({
   // synchronize picker with incoming value when modal opens
   const openPicker = () => {
     if (disabled) return;
+    Keyboard.dismiss();
     const current = value ? new Date(value) : null;
     const target =
       current && !Number.isNaN(current.getTime()) ? current : new Date();
@@ -149,6 +151,7 @@ export default function DueDatePickerField({
 
   // confirms selection and updates parent
   const handleConfirm = () => {
+    Keyboard.dismiss();
     let hour24 = pickerHour % 12;
     if (pickerAmPm === "PM") hour24 += 12;
     const finalDate = new Date(
@@ -166,7 +169,13 @@ export default function DueDatePickerField({
 
   // clears deadline
   const handleClear = () => {
+    Keyboard.dismiss();
     onChange(null);
+    setModalVisible(false);
+  };
+
+  const handleCancel = () => {
+    Keyboard.dismiss();
     setModalVisible(false);
   };
 
@@ -233,7 +242,7 @@ export default function DueDatePickerField({
         visible={modalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={handleCancel}
       >
         <View style={styles.modalBackdrop}>
           <View
@@ -242,7 +251,10 @@ export default function DueDatePickerField({
               { backgroundColor: colors.surface },
             ]}
           >
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.modalHeader}>
                 <Text
                   style={[styles.modalTitle, { color: colors.onSurface }]}
@@ -566,7 +578,7 @@ export default function DueDatePickerField({
                   Clear
                 </Button>
                 <View style={{ flex: 1 }} />
-                <Button mode="text" onPress={() => setModalVisible(false)}>
+                <Button mode="text" onPress={handleCancel}>
                   Cancel
                 </Button>
                 <Button mode="contained" onPress={handleConfirm}>

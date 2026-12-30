@@ -4,7 +4,7 @@ import {
   ThemeProvider,
 } from "@react-navigation/native";
 import * as Notifications from "expo-notifications";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useNavigationContainerRef, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -64,6 +64,7 @@ export default function RootLayout() {
 function AppNavigation() {
   const colorScheme = useColorScheme();
   const router = useRouter();
+  const navigationRef = useNavigationContainerRef();
   const [signedIn, setSignedIn] = useState(null);
 
   const [settings, setSettings] = useState(null);
@@ -165,14 +166,18 @@ function AppNavigation() {
     Notifications.getLastNotificationResponseAsync()
       .then((response) => {
         if (response) {
-          handleNotificationResponse(response, router);
+          const navigation = navigationRef.isReady()
+            ? navigationRef
+            : undefined;
+          handleNotificationResponse(response, router, navigation);
         }
       })
       .catch(() => {});
 
     const subscription = Notifications.addNotificationResponseReceivedListener(
       (response) => {
-        handleNotificationResponse(response, router);
+        const navigation = navigationRef.isReady() ? navigationRef : undefined;
+        handleNotificationResponse(response, router, navigation);
       },
     );
 
@@ -202,7 +207,7 @@ function AppNavigation() {
           />
 
           {signedIn && settingsContext.settings.inAppNotifications && (
-            <InAppNotificationBanner />
+            <InAppNotificationBanner navigation={navigationRef} />
           )}
           <DatabaseIssueDialog />
           <PdfViewerModal />

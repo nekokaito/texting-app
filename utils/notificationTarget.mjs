@@ -46,3 +46,29 @@ export function getNotificationTarget(notification, options = {}) {
     params: { id },
   };
 }
+
+// builds the strict logical back-stack routes inside the chats stack
+export function getNotificationRouteStack(target) {
+  const id = idString(target?.params?.id);
+  if (!id) return null;
+  const leafName =
+    target.pathname === "/chats/assignments/[id]"
+      ? "assignments/[id]"
+      : target.pathname === "/chats/notices/[id]"
+        ? "notices/[id]"
+        : target.pathname === "/chats/[id]"
+          ? "[id]"
+          : null;
+  if (!leafName) return null;
+  const itemId = idString(target?.params?.itemId);
+  const leafParams = itemId ? { id, itemId } : { id };
+  if (leafName === "[id]") {
+    return [{ name: "index" }, { name: "[id]", params: leafParams }];
+  }
+  return [
+    { name: "index" },
+    { name: "[id]", params: { id } },
+    { name: "info/[id]", params: { id } },
+    { name: leafName, params: leafParams },
+  ];
+}

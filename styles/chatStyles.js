@@ -89,11 +89,9 @@ export const createChatStyles = (theme) =>
     chatActivityNotice: {
       alignSelf: "center",
       maxWidth: "90%",
-      marginTop: 12,
-      marginBottom: 4,
+      marginVertical: 6,
       paddingHorizontal: 12,
-      paddingTop: 7,
-      paddingBottom: 5,
+      paddingVertical: 6,
       borderRadius: 14,
       backgroundColor: theme.colors.surfaceVariant,
     },

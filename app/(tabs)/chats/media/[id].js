@@ -563,6 +563,8 @@ export default function ChatSharedResourcesPage() {
               </Text>
             </View>
           }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
         />
       ) : activeTab === "links" ? (
         <FlatList
@@ -585,6 +587,8 @@ export default function ChatSharedResourcesPage() {
               </Text>
             </View>
           }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
         />
       ) : (
         <FlatList
@@ -609,6 +613,8 @@ export default function ChatSharedResourcesPage() {
               </Text>
             </View>
           }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
         />
       )}
 

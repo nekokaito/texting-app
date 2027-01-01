@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import MaskInput from "react-native-mask-input";
 import { useTheme } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { API_URL } from "../../constants/API";
 
 const BD_PHONE = [
@@ -40,6 +41,7 @@ const PhoneNumberScreen = () => {
 
   const router = useRouter();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const isValid = phoneNumber.length >= 15;
 
@@ -108,7 +110,12 @@ const PhoneNumberScreen = () => {
       ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: Math.max(insets.bottom + 8, 20) },
+        ]}
+      >
         <View style={styles.header}>
           <TouchableOpacity
             onPress={handleBack}

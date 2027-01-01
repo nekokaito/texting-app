@@ -41,6 +41,7 @@ import AttachmentMenu from "../../../components/chat/AttachmentMenu";
 import ChatComposer from "../../../components/chat/ChatComposer";
 import ChatHeader from "../../../components/chat/ChatHeader";
 import MediaViewerModal from "../../../components/chat/MediaViewerModal";
+import ReactionDetailsModal from "../../../components/chat/ReactionDetailsModal";
 import MentionActions from "../../../components/chat/MentionActions";
 import MessageActionsModal from "../../../components/chat/MessageActionsModal";
 import MessageBubble from "../../../components/chat/MessageBubble";
@@ -58,6 +59,7 @@ import {
   canMemberSendInGroup,
   fetchChats,
   requestGroupRoles,
+  toggleMessageReaction,
 } from "../../../services/chatService";
 import { unblockUser } from "../../../services/userService";
 import { stopAllMediaPlayback } from "../../../components/chat/VoiceMessagePlayer";
@@ -68,6 +70,7 @@ import {
 } from "../../../services/wallpaperService";
 import { createChatStyles } from "../../../styles/chatStyles";
 import { getDefaultWallpaperColor } from "../../../constants/YellowTheme";
+import { groupReactionDetails } from "../../../constants/reactions";
 
 import { getWorkTerm } from "../../../utils/groupTerminology.mjs";
 import { confirmedMessageId } from "../../../utils/messageReconciliation.mjs";
@@ -121,6 +124,7 @@ function ChatConversation({ chatId }) {
   const [chatMenuVisible, setChatMenuVisible] = useState(false);
   const [muteStatusLoading, setMuteStatusLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState(null);
+  const [reactionTarget, setReactionTarget] = useState(null);
   const [activeMention, setActiveMention] = useState(null);
 
   const cachedHeaderChat = useMemo(
@@ -527,6 +531,13 @@ function ChatConversation({ chatId }) {
         clearTimeout(timer);
         chatSocket.off("connect", markSeen);
         subscription.remove();
+        // clear reactions that arrived while the chat stayed focused
+        if (chatSocket.connected) {
+          chatSocket.emit("chat_seen", {
+            chatId,
+            throughId: latestMessageId,
+          });
+        }
       };
     }, [chatSocket, chatId, latestMessageId, loading]),
   );
@@ -562,6 +573,24 @@ function ChatConversation({ chatId }) {
       if (socket.connected) socket.emit("leave_chat", { chatId });
     };
   }, [chatId, token, chatSocket, fetchMessages, messagesRef]);
+
+  // patches a message's reactions in the live list
+  const applyReactionState = useCallback(
+    (messageId, reactions, details) => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.message_id) === String(messageId)
+            ? {
+                ...m,
+                reactions: Array.isArray(reactions) ? reactions : [],
+                reaction_details: Array.isArray(details) ? details : [],
+              }
+            : m,
+        ),
+      );
+    },
+    [setMessages],
+  );
 
   useEffect(() => {
     if (!chatId || !token) return;
@@ -721,7 +750,21 @@ function ChatConversation({ chatId }) {
       });
     };
 
+    const handleReactionUpdated = (payload) => {
+      const incomingChatId =
+        payload?.chatId ?? payload?.CHAT_ID ?? payload?.chat_id;
+      if (incomingChatId && String(incomingChatId) !== String(chatId)) return;
+      const targetId = payload?.messageId ?? payload?.MESSAGE_ID;
+      if (!targetId) return;
+      applyReactionState(
+        targetId,
+        payload?.reactions || [],
+        payload?.details || [],
+      );
+    };
+
     socket.on("receive_message", handleReceiveMessage);
+    socket.on("message_reaction_updated", handleReactionUpdated);
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("group_pinned_update", handlePinnedUpdate);
@@ -733,6 +776,7 @@ function ChatConversation({ chatId }) {
 
     return () => {
       socket.off("receive_message", handleReceiveMessage);
+      socket.off("message_reaction_updated", handleReactionUpdated);
       socket.off("message_edited", handleMessageEdited);
       socket.off("message_deleted", handleMessageDeleted);
       socket.off("group_pinned_update", handlePinnedUpdate);
@@ -749,6 +793,7 @@ function ChatConversation({ chatId }) {
     applyDeletedMessageLocally,
     loadPinnedAnnouncements,
     refreshGroupSendPermissions,
+    applyReactionState,
     chatSocket,
     setMessages,
   ]);
@@ -1087,6 +1132,46 @@ function ChatConversation({ chatId }) {
     setActionMessage({ message, anchor });
   }, []);
 
+  // optimistically toggles a reaction, rolling back on failure
+  const handleToggleReaction = useCallback(
+    async (message, emoji) => {
+      if (!message?.message_id || currentUserId == null || !token) return;
+      const targetId = message.message_id;
+      const previous = messagesRef.current.find(
+        (m) => String(m.message_id) === String(targetId),
+      );
+      const prevReactions = previous?.reactions || [];
+      const prevDetails = previous?.reaction_details || [];
+      const mine = prevDetails.find(
+        (detail) => String(detail.userId) === String(currentUserId),
+      );
+      const nextDetails = prevDetails.filter(
+        (detail) => String(detail.userId) !== String(currentUserId),
+      );
+      if (!mine || mine.emoji !== emoji) {
+        nextDetails.push({
+          userId: Number(currentUserId) || currentUserId,
+          username: "",
+          fullName: "You",
+          emoji,
+        });
+      }
+      applyReactionState(targetId, groupReactionDetails(nextDetails), nextDetails);
+      try {
+        const data = await toggleMessageReaction(targetId, emoji, token);
+        applyReactionState(
+          targetId,
+          data?.reactions || [],
+          data?.details || [],
+        );
+      } catch (error) {
+        applyReactionState(targetId, prevReactions, prevDetails);
+        console.warn("Reaction update failed:", error?.message || error);
+      }
+    },
+    [applyReactionState, currentUserId, messagesRef, token],
+  );
+
   // opens the full-screen attachment viewer
   const handleOpenMedia = useCallback((mediaPayload) => {
     setActiveMedia({
@@ -1190,9 +1275,17 @@ function ChatConversation({ chatId }) {
   // renders a message in the conversation timeline
   const renderMessageItem = useCallback(
     ({ item }) => {
+      const isLegacyGroupProfileNotice =
+        item.message_type === "TEXT" &&
+        !item.is_forwarded &&
+        (!item.attachments || item.attachments.length === 0) &&
+        /^Updated the group (description|photo|description and photo|photo and description)\.$/i.test(
+          String(item.content || "").trim(),
+        );
       if (
         item.message_type === "WALLPAPER_CHANGE" ||
-        item.message_type === "SYSTEM_ACTIVITY"
+        item.message_type === "SYSTEM_ACTIVITY" ||
+        isLegacyGroupProfileNotice
       ) {
         return (
           <View style={styles.chatActivityNotice}>
@@ -1218,6 +1311,12 @@ function ChatConversation({ chatId }) {
           onOpenAnnouncement={handleOpenAnnouncement}
           onOpenSubmission={handleOpenSubmission}
           onOpenMention={setActiveMention}
+          onOpenReactions={(msg) =>
+            setReactionTarget({
+              messageId: msg.message_id,
+              message: msg,
+            })
+          }
         />
       );
     },
@@ -1333,6 +1432,7 @@ function ChatConversation({ chatId }) {
             <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
           </View>
         }
+        showsHorizontalScrollIndicator={false}
       />
     ),
     [
@@ -1824,6 +1924,22 @@ function ChatConversation({ chatId }) {
             )
           }
           onDelete={(msg, mode) => deleteMessage(msg, mode)}
+          onReact={handleToggleReaction}
+        />
+      )}
+      {reactionTarget && (
+        <ReactionDetailsModal
+          visible
+          message={
+            messages.find(
+              (m) =>
+                String(m.message_id) === String(reactionTarget.messageId),
+            ) || reactionTarget.message
+          }
+          currentUserId={currentUserId}
+          theme={theme}
+          onClose={() => setReactionTarget(null)}
+          onToggleReaction={handleToggleReaction}
         />
       )}
       {activeMention && (

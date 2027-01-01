@@ -416,6 +416,8 @@ export default function PdfViewerModal() {
                   />
                 </View>
               )}
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             />
           ) : showAndroidPanel ? (
             <View style={styles.center}>

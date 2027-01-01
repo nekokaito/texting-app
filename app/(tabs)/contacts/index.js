@@ -27,6 +27,10 @@ import {
   useTheme,
 } from "react-native-paper";
 import { API_URL } from "../../../constants/API";
+import {
+  deduplicateContacts,
+  getPhoneVariants,
+} from "../../../utils/contactDeduplication.mjs";
 import { getItem } from "../../../utils/storage";
 import { playNavigationHaptic } from "../../../utils/navigationHaptics";
 
@@ -34,36 +38,6 @@ const SESSION_KEY = "user_session";
 
 const INVITE_MESSAGE =
   "Hey! I'm using Texting App to chat with friends. Join me here: https://your-app-link.com";
-
-// Generate canonical phone variants (local 01XXXXXXXXX <-> +8801XXXXXXXXX / 8801XXXXXXXXX)
-function getPhoneVariants(phone) {
-  if (!phone) return [];
-
-  let cleaned = String(phone)
-    .trim()
-    .replace(/[^\d+]/g, "");
-
-  if (!cleaned) return [];
-  cleaned = cleaned.replace(/^00/, "+");
-
-  const variants = new Set([cleaned]);
-  const digitsOnly = cleaned.replace(/\D/g, "");
-
-  if (digitsOnly) {
-    variants.add(digitsOnly);
-    variants.add(`+${digitsOnly}`);
-  }
-
-  if (/^01\d{9}$/.test(digitsOnly)) {
-    variants.add(`+88${digitsOnly}`);
-    variants.add(`88${digitsOnly}`);
-  } else if (/^8801\d{9}$/.test(digitsOnly)) {
-    variants.add(`+${digitsOnly}`);
-    variants.add(`0${digitsOnly.slice(3)}`);
-  }
-
-  return Array.from(variants);
-}
 
 // Safely fetch device contacts across expo-contacts versions
 async function readDeviceContacts() {
@@ -334,7 +308,7 @@ export default function ContactsPage() {
         }
       });
 
-      setContacts(mergedContacts);
+      setContacts(deduplicateContacts(mergedContacts));
     } catch (err) {
       console.error("Contact loading error:", err);
 
@@ -962,7 +936,7 @@ export default function ContactsPage() {
               <Text>Added to {contactAction.groupName}.</Text>
             )}
             {contactAction?.mode === "groups" && (
-              <ScrollView style={{ maxHeight: 260 }}>
+              <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
                 {eligibleGroups.map((group) => (
                   <Button
                     key={group.CHAT_ID}
@@ -1098,7 +1072,7 @@ export default function ContactsPage() {
 
       <SectionList
         sections={sections}
-        keyExtractor={(item, index) => `${item.id}-${index}`}
+        keyExtractor={(item, index) => item.dedupKey || `${item.id}-${index}`}
         renderItem={renderContact}
         renderSectionHeader={renderSectionHeader}
         showsVerticalScrollIndicator={false}
@@ -1143,6 +1117,7 @@ export default function ContactsPage() {
             </Text>
           </View>
         }
+        showsHorizontalScrollIndicator={false}
       />
     </View>
   );

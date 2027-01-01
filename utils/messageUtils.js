@@ -77,6 +77,27 @@ export function formatChatPreview(chat, currentUserId) {
   return isMine ? `You: ${preview}` : preview;
 }
 
+// formats a chat list preview for the latest unread reaction
+export function getReactionPreviewText(chat, currentUserId) {
+  const emoji = chat.LAST_REACTION_EMOJI ?? chat.lastReaction?.emoji;
+  if (!emoji) return "";
+  const preview =
+    chat.LAST_REACTION_PREVIEW ??
+    chat.lastReactionPreview ??
+    chat.lastReaction?.preview;
+  const reactorId = chat.LAST_REACTION_USER_ID ?? chat.lastReaction?.userId;
+  const reactorName =
+    chat.LAST_REACTION_USER_NAME ?? chat.lastReaction?.userName ?? "Someone";
+  const isMine =
+    currentUserId != null &&
+    reactorId != null &&
+    String(reactorId) === String(currentUserId);
+  if (preview) {
+    return isMine ? preview.replace(reactorName, "You") : preview;
+  }
+  return (isMine ? "You" : reactorName) + " reacted " + emoji;
+}
+
 // converts server message fields into the shape used by the chat
 export function normalizeMessage(message = {}) {
   const rawAttachments =
@@ -125,6 +146,16 @@ export function normalizeMessage(message = {}) {
       message.deleted_for_all === true ||
       message.is_deleted === true,
     attachments: Array.isArray(rawAttachments) ? rawAttachments : [],
+    reactions: Array.isArray(message.REACTIONS)
+      ? message.REACTIONS
+      : Array.isArray(message.reactions)
+        ? message.reactions
+        : [],
+    reaction_details: Array.isArray(message.REACTION_DETAILS)
+      ? message.REACTION_DETAILS
+      : Array.isArray(message.reaction_details)
+        ? message.reaction_details
+        : [],
     submission_ref: message.SUBMISSION_REF ?? message.submission_ref ?? null,
   };
 }

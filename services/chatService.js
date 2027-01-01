@@ -297,6 +297,23 @@ export function canMemberSendInGroup({
   );
 }
 
+// toggles or changes a reaction on a message
+export async function toggleMessageReaction(messageId, reaction, token) {
+  const response = await fetch(
+    `${API_URL}/api/messages/${encodeURIComponent(messageId)}/reactions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ reaction }),
+    },
+  );
+  return parseResponse(response);
+}
+
 // creates a new assignment/task
 export async function createAssignment(chatId, token, payload) {
   const {
@@ -394,11 +411,15 @@ export async function submitAssignment(assignmentId, token, payload) {
 export async function getAssignmentSubmissions(
   assignmentId,
   token,
-  { q, sort } = {},
+  { q, sort, limit, offset, signal } = {},
 ) {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (sort) params.set("sort", sort);
+  if (limit !== undefined && limit !== null) params.set("limit", String(limit));
+  if (offset !== undefined && offset !== null) {
+    params.set("offset", String(offset));
+  }
   const query = params.size ? `?${params}` : "";
   const response = await fetchWithDatabaseRetry(
     `${API_URL}/api/assignments/${encodeURIComponent(assignmentId)}/submissions${query}`,
@@ -408,6 +429,7 @@ export async function getAssignmentSubmissions(
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
       },
+      ...(signal ? { signal } : {}),
     },
   );
   return parseResponse(response);

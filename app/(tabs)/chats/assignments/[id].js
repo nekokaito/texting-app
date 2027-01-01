@@ -8,8 +8,9 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -40,6 +41,20 @@ import {
 } from "../../../../services/mediaService";
 import { getWorkTerm } from "../../../../utils/groupTerminology.mjs";
 import { getItem } from "../../../../utils/storage";
+
+const ASSIGNMENTS_PAGE_SIZE = 5;
+
+function mergeAssignmentsById(existing, incoming) {
+  const seen = new Set(existing.map((a) => String(a.assignmentId)));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!seen.has(String(item.assignmentId))) {
+      seen.add(String(item.assignmentId));
+      merged.push(item);
+    }
+  }
+  return merged;
+}
 
 function normalizeGroupType(raw) {
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -74,9 +89,14 @@ export default function AssignmentsPage() {
     : assignments;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   const [currentUserId, setCurrentUserId] = useState(null);
   const [mediaViewer, setMediaViewer] = useState(null);
+  const requestIdRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   // Submit Assignment / Task Modal
   const [selectedAssignment, setSelectedAssignment] = useState(null);
@@ -125,26 +145,38 @@ export default function AssignmentsPage() {
   // loads assignments and the member's group role
   const loadAssignmentsAndRole = useCallback(async () => {
     if (!id) return;
+    const reqId = ++requestIdRef.current;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     try {
       const storedSession = await getItem("user_session");
+      if (reqId !== requestIdRef.current) return;
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
       const sessionUserId = session.userId || session.user?.userId;
       setCurrentUserId(sessionUserId || null);
       if (!token) return;
 
+      const assignmentsUrl = itemId
+        ? `${API_URL}/api/chats/${id}/assignments?itemId=${encodeURIComponent(String(itemId))}`
+        : `${API_URL}/api/chats/${id}/assignments?limit=${ASSIGNMENTS_PAGE_SIZE}&offset=0`;
+
       const [assignmentsRes, membersRes] = await Promise.all([
-        fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/assignments`, {
+        fetchWithDatabaseRetry(assignmentsUrl, {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/members`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
+      if (reqId !== requestIdRef.current) return;
 
       if (assignmentsRes.ok) {
         const data = await assignmentsRes.json();
-        setAssignments(data.assignments || []);
+        const incoming = data.assignments || [];
+        setAssignments(incoming);
+        setOffset(incoming.length);
+        setHasMore(!itemId && Boolean(data.hasMore) && incoming.length > 0);
         const serverType = normalizeGroupType(data.groupType);
         if (serverType) setGroupType(serverType);
       }
@@ -159,10 +191,58 @@ export default function AssignmentsPage() {
     } catch (err) {
       console.error("Load assignments error:", err);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [id]);
+  }, [id, itemId]);
+
+  const loadMoreAssignments = useCallback(async () => {
+    if (
+      !id ||
+      itemId ||
+      loading ||
+      refreshing ||
+      loadingMore ||
+      loadingMoreRef.current ||
+      !hasMore
+    ) {
+      return;
+    }
+    const reqId = requestIdRef.current;
+    loadingMoreRef.current = true;
+    try {
+      setLoadingMore(true);
+      const storedSession = await getItem("user_session");
+      if (reqId !== requestIdRef.current) return;
+      const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token || reqId !== requestIdRef.current) return;
+
+      const res = await fetchWithDatabaseRetry(
+        `${API_URL}/api/chats/${id}/assignments?limit=${ASSIGNMENTS_PAGE_SIZE}&offset=${offset}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (reqId !== requestIdRef.current) return;
+
+      if (res.ok) {
+        const data = await res.json();
+        const incoming = data.assignments || [];
+        setAssignments((prev) => mergeAssignmentsById(prev, incoming));
+        setOffset((prev) => prev + incoming.length);
+        setHasMore(Boolean(data.hasMore) && incoming.length > 0);
+        const serverType = normalizeGroupType(data.groupType);
+        if (serverType) setGroupType(serverType);
+      }
+    } catch (err) {
+      console.error("Load more assignments error:", err);
+    } finally {
+      if (reqId === requestIdRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [id, itemId, loading, refreshing, loadingMore, hasMore, offset]);
 
   useFocusEffect(
     useCallback(() => {
@@ -282,6 +362,263 @@ export default function AssignmentsPage() {
     });
   };
 
+  const renderAssignmentItem = ({ item }) => {
+    const isCreator =
+      currentUserId != null &&
+      String(item.createdBy) === String(currentUserId);
+    const canEdit = isAdmin || isCreator;
+    const canViewSubs =
+      item.canViewSubmissions === true ||
+      (isAdmin && item.canViewSubmissions !== false);
+    const isRejected =
+      String(item.userSubmission?.status || "").toUpperCase() === "REJECTED";
+
+    return (
+      <Surface
+        elevation={2}
+        style={[
+          styles.assignmentCard,
+          {
+            backgroundColor: colors.surface,
+            borderLeftColor: colors.tertiary,
+          },
+        ]}
+      >
+        <View style={styles.cardTopRow}>
+          <View
+            style={[
+              styles.badge,
+              { backgroundColor: colors.tertiaryContainer },
+            ]}
+          >
+            <AppIcon
+              name="document-text"
+              size={13}
+              color={colors.onTertiaryContainer}
+            />
+            <Text
+              style={[
+                styles.badgeText,
+                { color: colors.onTertiaryContainer },
+              ]}
+            >
+              {term.singular.toUpperCase()}
+            </Text>
+          </View>
+
+          {!!item.dueDate && (
+            <Text
+              style={[
+                styles.dueText,
+                { color: colors.onSurfaceVariant },
+              ]}
+            >
+              Due {formatDate(item.dueDate)}
+            </Text>
+          )}
+        </View>
+
+        <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+          {item.title}
+        </Text>
+
+        {!!item.description && (
+          <Text
+            style={[
+              styles.cardBody,
+              { color: colors.onSurfaceVariant },
+            ]}
+          >
+            {item.description}
+          </Text>
+        )}
+
+        {/* Question PDFs / Attached Files */}
+        <AttachmentPreviewList
+          attachments={item.attachments}
+          onOpenImage={setMediaViewer}
+          onOpenVideo={setMediaViewer}
+        />
+
+        <View style={styles.actionFooter}>
+          {isAdmin ? (
+            <View style={styles.adminActionRow}>
+              {canViewSubs && (
+                <Button
+                  mode="contained-tonal"
+                  icon="folder-open-outline"
+                  onPress={() => openSubmissions(item)}
+                >
+                  View Submissions
+                </Button>
+              )}
+              {canEdit && (
+                <Button
+                  mode="outlined"
+                  icon="pencil-outline"
+                  onPress={() => openManageScreen(item.assignmentId)}
+                >
+                  Edit
+                </Button>
+              )}
+            </View>
+          ) : (
+            <>
+              {(canViewSubs || canEdit) && (
+                <View style={[styles.adminActionRow, { marginBottom: 10 }]}>
+                  {canViewSubs && (
+                    <Button
+                      mode="contained-tonal"
+                      compact
+                      icon="folder-open-outline"
+                      onPress={() => openSubmissions(item)}
+                    >
+                      View Submissions
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <Button
+                      mode="outlined"
+                      compact
+                      icon="pencil-outline"
+                      onPress={() => openManageScreen(item.assignmentId)}
+                    >
+                      Edit
+                    </Button>
+                  )}
+                </View>
+              )}
+              {item.userSubmission ? (
+                <View>
+                  <View style={styles.submittedStatusRow}>
+                    {isRejected ? (
+                      <View
+                        style={[
+                          styles.rejectedBadge,
+                          { backgroundColor: colors.error },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.rejectedBadgeText,
+                            { color: colors.onError },
+                          ]}
+                        >
+                          REJECTED
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.submittedCue}>
+                        <AppIcon
+                          name="checkmark-circle"
+                          size={16}
+                          color={colors.primary}
+                        />
+                        <Text
+                          style={[
+                            styles.submittedCueText,
+                            { color: colors.primary },
+                          ]}
+                        >
+                          Submitted
+                        </Text>
+                      </View>
+                    )}
+                    <Button
+                      mode="outlined"
+                      compact
+                      disabled={item.isLocked}
+                      onPress={() => openSubmitModal(item)}
+                    >
+                      Resubmit
+                    </Button>
+                  </View>
+
+                  <View style={styles.submittedPreview}>
+                    <AttachmentPreviewList
+                      compact
+                      attachments={[
+                        {
+                          fileUrl:
+                            item.userSubmission.fileUrl ||
+                            item.userSubmission.filePath,
+                          fileName: item.userSubmission.fileName,
+                          fileType: item.userSubmission.fileType,
+                          fileSize: item.userSubmission.fileSize,
+                        },
+                      ]}
+                      onOpenImage={setMediaViewer}
+                      onOpenVideo={setMediaViewer}
+                    />
+                  </View>
+
+                  {isRejected && !!item.userSubmission.rejectionNote && (
+                    <Text
+                      style={[
+                        styles.rejectedNote,
+                        { color: colors.error },
+                      ]}
+                    >
+                      {item.userSubmission.rejectionNote}
+                    </Text>
+                  )}
+
+                  {(item.userSubmission.submittedIdentifier ||
+                    item.userSubmission.submittedSection ||
+                    item.userSubmission.submittedDepartment) && (
+                      <View style={styles.submittedMetaRow}>
+                        {!!item.userSubmission.submittedIdentifier && (
+                          <Text
+                            style={[
+                              styles.submittedMetaText,
+                              { color: colors.onSurfaceVariant },
+                            ]}
+                          >
+                            ID: {item.userSubmission.submittedIdentifier}
+                          </Text>
+                        )}
+                        {!!item.userSubmission.submittedSection && (
+                          <Text
+                            style={[
+                              styles.submittedMetaText,
+                              { color: colors.onSurfaceVariant },
+                            ]}
+                          >
+                            Section: {item.userSubmission.submittedSection}
+                          </Text>
+                        )}
+                        {!!item.userSubmission.submittedDepartment && (
+                          <Text
+                            style={[
+                              styles.submittedMetaText,
+                              { color: colors.onSurfaceVariant },
+                            ]}
+                          >
+                            Dept: {item.userSubmission.submittedDepartment}
+                          </Text>
+                        )}
+                      </View>
+                    )}
+                </View>
+              ) : (
+                <Button
+                  mode="contained"
+                  icon="upload-outline"
+                  disabled={item.isLocked}
+                  onPress={() => openSubmitModal(item)}
+                >
+                  {item.isLocked
+                    ? "Submissions Locked"
+                    : `Submit ${term.singular}`}
+                </Button>
+              )}
+            </>
+          )}
+        </View>
+      </Surface>
+    );
+  };
+
   return (
     <>
       <Stack.Screen
@@ -304,7 +641,10 @@ export default function AssignmentsPage() {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : (
-        <ScrollView
+        <FlatList
+          data={visibleAssignments}
+          keyExtractor={(item, idx) => String(item.assignmentId ?? idx)}
+          renderItem={renderAssignmentItem}
           style={[styles.container, { backgroundColor: colors.background }]}
           contentContainerStyle={styles.content}
           refreshControl={
@@ -317,319 +657,61 @@ export default function AssignmentsPage() {
               tintColor={colors.primary}
             />
           }
-        >
-          {itemId && (
-            <Button onPress={() => router.setParams({ itemId: "" })}>
-              View all {term.lowerPlural}
-            </Button>
-          )}
-          {itemId && visibleAssignments.length === 0 ? (
-            <Text style={{ color: colors.onSurface }}>
-              This {term.lowerSingular} is unavailable.
-            </Text>
-          ) : visibleAssignments.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <AppIcon
-                name="document-text-outline"
-                size={48}
-                color={colors.onSurfaceVariant}
-              />
-              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
-                No {term.plural} Yet
+          onEndReached={loadMoreAssignments}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={
+            itemId ? (
+              <Button onPress={() => router.setParams({ itemId: "" })}>
+                View all {term.lowerPlural}
+              </Button>
+            ) : null
+          }
+          ListEmptyComponent={
+            itemId ? (
+              <Text style={{ color: colors.onSurface }}>
+                This {term.lowerSingular} is unavailable.
               </Text>
-              <Text
-                style={[styles.emptyBody, { color: colors.onSurfaceVariant }]}
-              >
-                {isWorkGroup
-                  ? "Work items assigned to this group will appear here for submission."
-                  : "Coursework and tasks assigned to this group will appear here for submission."}
-              </Text>
-              {isAdmin && (
-                <Button
-                  mode="contained"
-                  style={{ marginTop: 18 }}
-                  onPress={() => openManageScreen()}
+            ) : (
+              <View style={styles.emptyBox}>
+                <AppIcon
+                  name="document-text-outline"
+                  size={48}
+                  color={colors.onSurfaceVariant}
+                />
+                <Text
+                  style={[styles.emptyTitle, { color: colors.onBackground }]}
                 >
-                  Create {term.singular}
-                </Button>
-              )}
-            </View>
-          ) : (
-            visibleAssignments.map((item, idx) => {
-              const isCreator =
-                currentUserId != null &&
-                String(item.createdBy) === String(currentUserId);
-              const canEdit = isAdmin || isCreator;
-              const canViewSubs =
-                item.canViewSubmissions === true ||
-                (isAdmin && item.canViewSubmissions !== false);
-              const isRejected =
-                String(item.userSubmission?.status || "").toUpperCase() ===
-                "REJECTED";
-
-              return (
-                <Surface
-                  key={item.assignmentId || idx}
-                  elevation={2}
-                  style={[
-                    styles.assignmentCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderLeftColor: colors.tertiary,
-                    },
-                  ]}
+                  No {term.plural} Yet
+                </Text>
+                <Text
+                  style={[styles.emptyBody, { color: colors.onSurfaceVariant }]}
                 >
-                  <View style={styles.cardTopRow}>
-                    <View
-                      style={[
-                        styles.badge,
-                        { backgroundColor: colors.tertiaryContainer },
-                      ]}
-                    >
-                      <AppIcon
-                        name="document-text"
-                        size={13}
-                        color={colors.onTertiaryContainer}
-                      />
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: colors.onTertiaryContainer },
-                        ]}
-                      >
-                        {term.singular.toUpperCase()}
-                      </Text>
-                    </View>
-
-                    {!!item.dueDate && (
-                      <Text
-                        style={[
-                          styles.dueText,
-                          { color: colors.onSurfaceVariant },
-                        ]}
-                      >
-                        Due {formatDate(item.dueDate)}
-                      </Text>
-                    )}
-                  </View>
-
-                  <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
-                    {item.title}
-                  </Text>
-
-                  {!!item.description && (
-                    <Text
-                      style={[
-                        styles.cardBody,
-                        { color: colors.onSurfaceVariant },
-                      ]}
-                    >
-                      {item.description}
-                    </Text>
-                  )}
-
-                  {/* Question PDFs / Attached Files */}
-                  <AttachmentPreviewList
-                    attachments={item.attachments}
-                    onOpenImage={setMediaViewer}
-                    onOpenVideo={setMediaViewer}
-                  />
-
-                  <View style={styles.actionFooter}>
-                    {isAdmin ? (
-                      <View style={styles.adminActionRow}>
-                        {canViewSubs && (
-                          <Button
-                            mode="contained-tonal"
-                            icon="folder-open-outline"
-                            onPress={() =>
-                              openSubmissions(item)
-                            }
-                          >
-                            View Submissions
-                          </Button>
-                        )}
-                        {canEdit && (
-                          <Button
-                            mode="outlined"
-                            icon="pencil-outline"
-                            onPress={() => openManageScreen(item.assignmentId)}
-                          >
-                            Edit
-                          </Button>
-                        )}
-                      </View>
-                    ) : (
-                      <>
-                        {(canViewSubs || canEdit) && (
-                          <View
-                            style={[
-                              styles.adminActionRow,
-                              { marginBottom: 10 },
-                            ]}
-                          >
-                            {canViewSubs && (
-                              <Button
-                                mode="contained-tonal"
-                                compact
-                                icon="folder-open-outline"
-                                onPress={() =>
-                                  openSubmissions(item)
-                                }
-                              >
-                                View Submissions
-                              </Button>
-                            )}
-                            {canEdit && (
-                              <Button
-                                mode="outlined"
-                                compact
-                                icon="pencil-outline"
-                                onPress={() =>
-                                  openManageScreen(item.assignmentId)
-                                }
-                              >
-                                Edit
-                              </Button>
-                            )}
-                          </View>
-                        )}
-                        {item.userSubmission ? (
-                          <View>
-                            <View style={styles.submittedStatusRow}>
-                              {isRejected ? (
-                                <View
-                                  style={[
-                                    styles.rejectedBadge,
-                                    { backgroundColor: colors.error },
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.rejectedBadgeText,
-                                      { color: colors.onError },
-                                    ]}
-                                  >
-                                    REJECTED
-                                  </Text>
-                                </View>
-                              ) : (
-                                <View style={styles.submittedCue}>
-                                  <AppIcon
-                                    name="checkmark-circle"
-                                    size={16}
-                                    color={colors.primary}
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.submittedCueText,
-                                      { color: colors.primary },
-                                    ]}
-                                  >
-                                    Submitted
-                                  </Text>
-                                </View>
-                              )}
-                              <Button
-                                mode="outlined"
-                                compact
-                                disabled={item.isLocked}
-                                onPress={() => openSubmitModal(item)}
-                              >
-                                Resubmit
-                              </Button>
-                            </View>
-
-                            <View style={styles.submittedPreview}>
-                              <AttachmentPreviewList
-                                compact
-                                attachments={[
-                                  {
-                                    fileUrl:
-                                      item.userSubmission.fileUrl ||
-                                      item.userSubmission.filePath,
-                                    fileName: item.userSubmission.fileName,
-                                    fileType: item.userSubmission.fileType,
-                                    fileSize: item.userSubmission.fileSize,
-                                  },
-                                ]}
-                                onOpenImage={setMediaViewer}
-                                onOpenVideo={setMediaViewer}
-                              />
-                            </View>
-
-                            {isRejected &&
-                              !!item.userSubmission.rejectionNote && (
-                                <Text
-                                  style={[
-                                    styles.rejectedNote,
-                                    { color: colors.error },
-                                  ]}
-                                >
-                                  {item.userSubmission.rejectionNote}
-                                </Text>
-                              )}
-
-                            {(item.userSubmission.submittedIdentifier ||
-                              item.userSubmission.submittedSection ||
-                              item.userSubmission.submittedDepartment) && (
-                                <View style={styles.submittedMetaRow}>
-                                  {!!item.userSubmission.submittedIdentifier && (
-                                    <Text
-                                      style={[
-                                        styles.submittedMetaText,
-                                        { color: colors.onSurfaceVariant },
-                                      ]}
-                                    >
-                                      ID:{" "}
-                                      {item.userSubmission.submittedIdentifier}
-                                    </Text>
-                                  )}
-                                  {!!item.userSubmission.submittedSection && (
-                                    <Text
-                                      style={[
-                                        styles.submittedMetaText,
-                                        { color: colors.onSurfaceVariant },
-                                      ]}
-                                    >
-                                      Section:{" "}
-                                      {item.userSubmission.submittedSection}
-                                    </Text>
-                                  )}
-                                  {!!item.userSubmission.submittedDepartment && (
-                                    <Text
-                                      style={[
-                                        styles.submittedMetaText,
-                                        { color: colors.onSurfaceVariant },
-                                      ]}
-                                    >
-                                      Dept:{" "}
-                                      {item.userSubmission.submittedDepartment}
-                                    </Text>
-                                  )}
-                                </View>
-                              )}
-                          </View>
-                        ) : (
-                          <Button
-                            mode="contained"
-                            icon="upload-outline"
-                            disabled={item.isLocked}
-                            onPress={() => openSubmitModal(item)}
-                          >
-                            {item.isLocked
-                              ? "Submissions Locked"
-                              : `Submit ${term.singular}`}
-                          </Button>
-                        )}
-                      </>
-                    )}
-                  </View>
-                </Surface>
-              );
-            })
-          )}
-        </ScrollView>
+                  {isWorkGroup
+                    ? "Work items assigned to this group will appear here for submission."
+                    : "Coursework and tasks assigned to this group will appear here for submission."}
+                </Text>
+                {isAdmin && (
+                  <Button
+                    mode="contained"
+                    style={{ marginTop: 18 }}
+                    onPress={() => openManageScreen()}
+                  >
+                    Create {term.singular}
+                  </Button>
+                )}
+              </View>
+            )
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.footerLoader}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : null
+          }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+        />
       )}
 
       {mediaViewer && (
@@ -667,6 +749,7 @@ export default function AssignmentsPage() {
               bounces={false}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             >
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 Submit {term.singular}
@@ -855,7 +938,6 @@ export default function AssignmentsPage() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-
     </>
   );
 }
@@ -864,6 +946,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, paddingBottom: 36, gap: 14 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  footerLoader: { paddingVertical: 12, alignItems: "center" },
   emptyBox: {
     alignItems: "center",
     justifyContent: "center",

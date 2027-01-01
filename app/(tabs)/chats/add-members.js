@@ -495,6 +495,8 @@ export default function AddMembersScreen() {
                 );
               }}
               contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             />
 
             <Surface

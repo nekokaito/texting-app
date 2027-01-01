@@ -48,6 +48,21 @@ function getBackTarget(routeName, params) {
   }
 }
 
+// clears the one-off notification flags once the screen has finished opening
+function clearOpenFlags({ navigation, route }) {
+  return {
+    transitionEnd: (event) => {
+      if (event?.data?.closing) return;
+      if (route.params?.skipOpenAnimation || route.params?.slideOpen) {
+        navigation.setParams({
+          skipOpenAnimation: undefined,
+          slideOpen: undefined,
+        });
+      }
+    },
+  };
+}
+
 // chats navigation layout
 export default function ChatsLayout() {
   const { colors } = useTheme();
@@ -64,15 +79,15 @@ export default function ChatsLayout() {
       screenOptions={({ navigation, route }) => ({
         ...(isWeb
           ? {
-              contentStyle: {
-                backgroundColor: colors.background,
-              },
-            }
+            contentStyle: {
+              backgroundColor: colors.background,
+            },
+          }
           : {
-              cardStyle: {
-                backgroundColor: colors.background,
-              },
-            }),
+            cardStyle: {
+              backgroundColor: colors.background,
+            },
+          }),
         headerBackTitleVisible: false,
         headerBackButtonDisplayMode: "minimal",
         headerLeft: ({ tintColor }) => (
@@ -142,13 +157,16 @@ export default function ChatsLayout() {
 
       <Stack.Screen
         name="[id]"
-        options={{
+        options={({ route }) => ({
           title: "",
+          ...(route.params?.slideOpen ? { animation: "slide_from_right" } : {}),
+          ...(route.params?.skipOpenAnimation ? { animation: "none" } : {}),
           headerStyle: {
             backgroundColor: colors.background,
           },
           headerTintColor: colors.onSurface,
-        }}
+        })}
+        listeners={clearOpenFlags}
       />
 
       <Stack.Screen
@@ -165,28 +183,30 @@ export default function ChatsLayout() {
 
       <Stack.Screen
         name="notices/[id]"
-        options={{
+        options={({ route }) => ({
           title: "Notices",
           headerBackTitleVisible: false,
-          animation: "none",
+          animation: route.params?.slideOpen ? "slide_from_right" : "none",
           headerStyle: {
             backgroundColor: colors.background,
           },
           headerTintColor: colors.onSurface,
-        }}
+        })}
+        listeners={clearOpenFlags}
       />
 
       <Stack.Screen
         name="assignments/[id]"
-        options={{
+        options={({ route }) => ({
           title: "Assignments",
           headerBackTitleVisible: false,
-          animation: "none",
+          animation: route.params?.slideOpen ? "slide_from_right" : "none",
           headerStyle: {
             backgroundColor: colors.background,
           },
           headerTintColor: colors.onSurface,
-        }}
+        })}
+        listeners={clearOpenFlags}
       />
     </Stack>
   );

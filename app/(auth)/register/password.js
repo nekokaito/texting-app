@@ -15,6 +15,7 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { rememberOtpPassword, requestOtp } from "../../../services/authService";
 import { getPasswordError } from "../../../utils/passwordValidation.mjs";
 
@@ -24,6 +25,7 @@ const RegisterPasswordScreen = () => {
   const { phone, fullName, username, email, profilePicture } =
     useLocalSearchParams();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -84,7 +86,12 @@ const RegisterPasswordScreen = () => {
       ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: Math.max(insets.bottom + 8, 20) },
+        ]}
+      >
         <View style={styles.header}>
           <IconButton
             icon="arrow-left"

@@ -484,6 +484,8 @@ export default function ChatIndex() {
             ) : null
           }
           ListEmptyComponent={renderEmpty}
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
         />
       )}
     </View>

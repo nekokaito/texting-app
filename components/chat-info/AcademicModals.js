@@ -319,6 +319,7 @@ export default function AcademicModals({
               bounces={false}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             >
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Notice & Announcement
@@ -491,6 +492,7 @@ export default function AcademicModals({
               bounces={false}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             >
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 Submit {term.singular}

@@ -541,6 +541,7 @@ export default function CreateGroupPage() {
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
       >
         <TextInput
           label="Group Title *"

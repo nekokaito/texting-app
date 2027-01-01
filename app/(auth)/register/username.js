@@ -18,6 +18,7 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import * as ImagePicker from "expo-image-picker";
 
@@ -32,6 +33,7 @@ const UsernameScreen = () => {
 
   const { phone, fullName, email } = useLocalSearchParams();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [username, setUsername] = useState("");
   const [profilePicture, setProfilePicture] = useState(null);
@@ -213,7 +215,12 @@ const UsernameScreen = () => {
       ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: Math.max(insets.bottom + 8, 20) },
+        ]}
+      >
         {/* Header */}
         <View style={styles.header}>
           <IconButton

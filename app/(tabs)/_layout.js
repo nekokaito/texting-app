@@ -12,7 +12,13 @@ import {
   Users,
 } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Image, StyleSheet, View } from "react-native";
+import {
+  Image,
+  Animated as NativeAnimated,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Badge, useTheme } from "react-native-paper";
 import Animated, {
@@ -23,7 +29,13 @@ import Animated, {
 } from "react-native-reanimated";
 import { useEditableProfile } from "../../utils/profileSettings";
 import { playNavigationHaptic } from "../../utils/navigationHaptics";
-import { fetchUnreadCounts } from "../../services/notificationInbox";
+import {
+  chatSlide,
+  fetchUnreadCounts,
+  getTabHold,
+  isNotificationSliding,
+  releaseTabHolds,
+} from "../../services/notificationInbox";
 import { useNotificationRefresh } from "../../hooks/useNotificationRefresh";
 
 const TAB_ICONS = {
@@ -37,6 +49,50 @@ const TAB_ICONS = {
 const BAR_HEIGHT = 64;
 const BUBBLE_SIZE = 42;
 const BAR_GAP = 12;
+
+// keeps the previous tab on screen until the chat has finished sliding over it
+const SLIDE_HOLD_SPEC = { animation: "timing", config: { duration: 700 } };
+
+// the normal "shift" transition, plus the slide used when opening a notification
+function tabSceneInterpolator(name, offset) {
+  return ({ current }) => {
+    const hold = getTabHold(name);
+    const free = NativeAnimated.subtract(1, hold);
+    const fade = current.progress.interpolate({
+      inputRange: [-1, 0, 1],
+      outputRange: [0, 1, 0],
+    });
+    const shift = current.progress.interpolate({
+      inputRange: [-1, 0, 1],
+      outputRange: [-50, 0, 50],
+    });
+    // chats enters from the right edge while the tab being left moves out beside
+    // it, so they never overlap (native may draw the old tab on top)
+    const slide =
+      name === "chats"
+        ? NativeAnimated.multiply(chatSlide, offset)
+        : NativeAnimated.multiply(
+          NativeAnimated.multiply(
+            NativeAnimated.subtract(chatSlide, 1),
+            offset,
+          ),
+          hold,
+        );
+    return {
+      sceneStyle: {
+        opacity: NativeAnimated.add(NativeAnimated.multiply(fade, free), hold),
+        transform: [
+          {
+            translateX: NativeAnimated.add(
+              NativeAnimated.multiply(shift, free),
+              slide,
+            ),
+          },
+        ],
+      },
+    };
+  };
+}
 
 // renders the tab bar and handles tab presses
 function BottomNavbar({
@@ -193,9 +249,16 @@ function BottomNavbar({
 // tabs navigation layout
 export default function TabsLayout() {
   const { colors } = useTheme();
+  const { direction } = useLocale();
+  const { width } = useWindowDimensions();
   const pathname = usePathname();
   const { profile } = useEditableProfile({ watchPhoto: true });
   const hideTabBar = pathname.startsWith("/chats/");
+  const onChatsTab = pathname === "/chats" || hideTabBar;
+  // the slide's holds stay in place until the chats tab has been left
+  useEffect(() => {
+    if (!onChatsTab) releaseTabHolds();
+  }, [onChatsTab]);
   const [unread, setUnread] = useState({});
   // refreshes unread badges from the server
   const loadUnread = useCallback(async (signal) => {
@@ -223,14 +286,21 @@ export default function TabsLayout() {
             />
           )
         }
-        screenOptions={{
+        screenOptions={({ route }) => ({
           animation: "shift",
+          ...(isNotificationSliding()
+            ? { transitionSpec: SLIDE_HOLD_SPEC }
+            : {}),
+          sceneStyleInterpolator: tabSceneInterpolator(
+            route.name,
+            direction === "rtl" ? -width : width,
+          ),
           sceneStyle: { backgroundColor: colors.background },
           headerStyle: { backgroundColor: colors.background },
           headerShadowVisible: false,
           headerTintColor: colors.onSurface,
           headerShown: false,
-        }}
+        })}
       >
         <Tabs.Screen name="chats" options={{ title: "Chats" }} />
         <Tabs.Screen

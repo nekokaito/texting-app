@@ -62,7 +62,7 @@ export default function MentionSuggestions({
           style={{ padding: 10 }}
         />
       ) : (
-        <ScrollView keyboardShouldPersistTaps="always" nestedScrollEnabled>
+        <ScrollView keyboardShouldPersistTaps="always" nestedScrollEnabled showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
           {suggestions.map(({ id, value, label }) => (
             <Pressable
               key={id}

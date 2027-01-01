@@ -198,7 +198,7 @@ export default function GroupRoleSettings({
   };
 
   return (
-    <View style={{ padding: 12, gap: 8 }}>
+    <View style={styles.triggerWrapper}>
       <Button
         mode="outlined"
         onPress={() => {
@@ -239,6 +239,8 @@ export default function GroupRoleSettings({
                   keyboardShouldPersistTaps="handled"
                   style={{ maxHeight: height * 0.6 }}
                   contentContainerStyle={styles.scrollContent}
+                  showsVerticalScrollIndicator={false}
+                  showsHorizontalScrollIndicator={false}
                 >
                   {busy && !data && <ActivityIndicator />}
                   {error ? (
@@ -647,6 +649,11 @@ export default function GroupRoleSettings({
 }
 
 const styles = StyleSheet.create({
+  triggerWrapper: {
+    paddingHorizontal: 12,
+    paddingTop: 22,
+    paddingBottom: 22,
+  },
   dialog: { width: "92%", maxWidth: 520, alignSelf: "center" },
   scrollContent: { paddingVertical: 12, gap: 10 },
   roleRow: { paddingHorizontal: 4, borderRadius: 10 },

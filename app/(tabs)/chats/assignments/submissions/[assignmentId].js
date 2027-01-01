@@ -1,12 +1,12 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -28,6 +28,20 @@ import {
 } from "../../../../../services/chatService";
 import { getWorkTerm } from "../../../../../utils/groupTerminology.mjs";
 import { getItem } from "../../../../../utils/storage";
+
+const SUBMISSIONS_PAGE_SIZE = 10;
+
+function mergeSubmissionsById(existing, incoming) {
+  const seen = new Set(existing.map((s) => String(s.submissionId)));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!seen.has(String(item.submissionId))) {
+      seen.add(String(item.submissionId));
+      merged.push(item);
+    }
+  }
+  return merged;
+}
 
 function normalizeParam(raw) {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -64,6 +78,9 @@ export default function AssignmentSubmissionsPage() {
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [pageError, setPageError] = useState("");
 
   // Search & Sort states
@@ -82,6 +99,8 @@ export default function AssignmentSubmissionsPage() {
   const [mediaViewer, setMediaViewer] = useState(null);
 
   const loadRequestIdRef = useRef(0);
+  const abortControllerRef = useRef(null);
+  const loadingMoreRef = useRef(false);
 
   // Sync search bar if navigated here with a new target query
   useEffect(() => {
@@ -95,21 +114,29 @@ export default function AssignmentSubmissionsPage() {
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(searchTerm.trim());
-    }, 350);
+    }, 280);
     return () => clearTimeout(handler);
   }, [searchTerm]);
 
   const loadSubmissions = useCallback(
     async (isManualRefresh = false) => {
       if (!assignmentId) return;
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       const reqId = ++loadRequestIdRef.current;
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
       if (isManualRefresh) setRefreshing(true);
       else setLoading(true);
       setPageError("");
 
       try {
         const storedSession = await getItem("user_session");
-        if (reqId !== loadRequestIdRef.current) return;
+        if (controller.signal.aborted || reqId !== loadRequestIdRef.current) {
+          return;
+        }
         const token = JSON.parse(storedSession || "{}")?.token;
         if (!token) {
           setPageError("User session not found. Please log in again.");
@@ -119,11 +146,25 @@ export default function AssignmentSubmissionsPage() {
         const data = await getAssignmentSubmissions(assignmentId, token, {
           q: debouncedSearch || undefined,
           sort: sortOrder,
+          limit: SUBMISSIONS_PAGE_SIZE,
+          offset: 0,
+          signal: controller.signal,
         });
-        if (reqId !== loadRequestIdRef.current) return;
-        setSubmissions(data.submissions || []);
+        if (controller.signal.aborted || reqId !== loadRequestIdRef.current) {
+          return;
+        }
+        const incoming = data.submissions || [];
+        setSubmissions(incoming);
+        setOffset(incoming.length);
+        setHasMore(Boolean(data.hasMore) && incoming.length > 0);
       } catch (err) {
-        if (reqId !== loadRequestIdRef.current) return;
+        if (
+          controller.signal.aborted ||
+          err?.name === "AbortError" ||
+          reqId !== loadRequestIdRef.current
+        ) {
+          return;
+        }
         setPageError(err.message || "Failed to load submissions.");
       } finally {
         if (reqId === loadRequestIdRef.current) {
@@ -135,6 +176,74 @@ export default function AssignmentSubmissionsPage() {
     [assignmentId, debouncedSearch, sortOrder],
   );
 
+  const loadMoreSubmissions = useCallback(async () => {
+    if (
+      !assignmentId ||
+      loading ||
+      refreshing ||
+      loadingMore ||
+      loadingMoreRef.current ||
+      !hasMore
+    ) {
+      return;
+    }
+    const reqId = loadRequestIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      const storedSession = await getItem("user_session");
+      if (controller.signal.aborted || reqId !== loadRequestIdRef.current) {
+        return;
+      }
+      const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token) {
+        setPageError("User session not found. Please log in again.");
+        return;
+      }
+
+      const data = await getAssignmentSubmissions(assignmentId, token, {
+        q: debouncedSearch || undefined,
+        sort: sortOrder,
+        limit: SUBMISSIONS_PAGE_SIZE,
+        offset,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || reqId !== loadRequestIdRef.current) {
+        return;
+      }
+      const incoming = data.submissions || [];
+      setSubmissions((prev) => mergeSubmissionsById(prev, incoming));
+      setOffset((prev) => prev + incoming.length);
+      setHasMore(Boolean(data.hasMore) && incoming.length > 0);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        err?.name === "AbortError" ||
+        reqId !== loadRequestIdRef.current
+      ) {
+        return;
+      }
+      setPageError(err.message || "Failed to load more submissions.");
+    } finally {
+      if (reqId === loadRequestIdRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [
+    assignmentId,
+    debouncedSearch,
+    sortOrder,
+    loading,
+    refreshing,
+    loadingMore,
+    hasMore,
+    offset,
+  ]);
+
   useEffect(() => {
     loadSubmissions();
   }, [loadSubmissions]);
@@ -142,6 +251,7 @@ export default function AssignmentSubmissionsPage() {
   useEffect(() => {
     return () => {
       loadRequestIdRef.current += 1;
+      abortControllerRef.current?.abort();
     };
   }, []);
 
@@ -212,6 +322,194 @@ export default function AssignmentSubmissionsPage() {
     }
   };
 
+  const renderSubmissionItem = ({ item: sub }) => {
+    const isRejected = String(sub.status || "").toUpperCase() === "REJECTED";
+    const memberName = sub.studentName || "Unknown Member";
+
+    return (
+      <Surface
+        elevation={2}
+        style={[
+          styles.submissionCard,
+          {
+            backgroundColor: colors.surface,
+            borderLeftColor: isRejected ? colors.error : colors.primary,
+          },
+        ]}
+      >
+        <View style={styles.cardHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.memberName, { color: colors.onSurface }]}>
+              {memberName}
+            </Text>
+            {Boolean(
+              typeof sub.studentUsername === "string" &&
+              sub.studentUsername.trim(),
+            ) && (
+                <Text
+                  style={[styles.username, { color: colors.onSurfaceVariant }]}
+                >
+                  @{sub.studentUsername.trim()}
+                </Text>
+              )}
+          </View>
+
+          <View
+            style={[
+              styles.statusBadge,
+              {
+                backgroundColor: isRejected
+                  ? colors.errorContainer
+                  : "#E8F5E9",
+              },
+            ]}
+          >
+            <AppIcon
+              name={isRejected ? "close-circle" : "checkmark-circle"}
+              size={14}
+              color={isRejected ? colors.error : "#2E7D32"}
+            />
+            <Text
+              style={[
+                styles.statusBadgeText,
+                {
+                  color: isRejected ? colors.error : "#2E7D32",
+                },
+              ]}
+            >
+              {isRejected ? "REJECTED" : "SUBMITTED"}
+            </Text>
+          </View>
+        </View>
+
+        {/* Metadata tags: ID and Section / Dept */}
+        <View style={styles.metaRow}>
+          {!!sub.submittedIdentifier && (
+            <View
+              style={[
+                styles.metaTag,
+                { backgroundColor: colors.surfaceVariant },
+              ]}
+            >
+              <Text
+                style={[styles.metaTagText, { color: colors.onSurfaceVariant }]}
+              >
+                ID: {sub.submittedIdentifier}
+              </Text>
+            </View>
+          )}
+
+          {!isWorkGroup && !!sub.submittedSection && (
+            <View
+              style={[
+                styles.metaTag,
+                { backgroundColor: colors.surfaceVariant },
+              ]}
+            >
+              <Text
+                style={[styles.metaTagText, { color: colors.onSurfaceVariant }]}
+              >
+                Section: {sub.submittedSection}
+              </Text>
+            </View>
+          )}
+
+          {isWorkGroup && !!sub.submittedDepartment && (
+            <View
+              style={[
+                styles.metaTag,
+                { backgroundColor: colors.surfaceVariant },
+              ]}
+            >
+              <Text
+                style={[styles.metaTagText, { color: colors.onSurfaceVariant }]}
+              >
+                Dept: {sub.submittedDepartment}
+              </Text>
+            </View>
+          )}
+
+          {!!sub.submittedAt && (
+            <Text
+              style={[styles.dateText, { color: colors.onSurfaceVariant }]}
+            >
+              {formatDate(sub.submittedAt)}
+            </Text>
+          )}
+        </View>
+
+        {/* Note if provided */}
+        {!!sub.note && (
+          <Text
+            style={[styles.submissionNote, { color: colors.onSurfaceVariant }]}
+          >
+            <Text style={{ fontWeight: "700" }}>Note: </Text>
+            {sub.note}
+          </Text>
+        )}
+
+        {/* Rejection Note banner if previously rejected */}
+        {isRejected && !!sub.rejectionNote && (
+          <View
+            style={[
+              styles.rejectionBanner,
+              {
+                backgroundColor: colors.errorContainer,
+                borderColor: colors.error,
+              },
+            ]}
+          >
+            <AppIcon
+              name="information-circle"
+              size={16}
+              color={colors.onErrorContainer}
+            />
+            <Text
+              style={[
+                styles.rejectionBannerText,
+                { color: colors.onErrorContainer },
+              ]}
+            >
+              <Text style={{ fontWeight: "700" }}>Reason: </Text>
+              {sub.rejectionNote}
+            </Text>
+          </View>
+        )}
+
+        {/* Submitted File Preview */}
+        {Boolean(sub.fileUrl || sub.filePath) && (
+          <AttachmentPreviewList
+            compact
+            attachments={[
+              {
+                fileUrl: sub.fileUrl || sub.filePath,
+                fileName: sub.fileName,
+                fileType: sub.fileType,
+                fileSize: sub.fileSize,
+              },
+            ]}
+            onOpenImage={setMediaViewer}
+            onOpenVideo={setMediaViewer}
+          />
+        )}
+
+        {/* Card Actions */}
+        <View style={styles.cardActions}>
+          <Button
+            mode="contained-tonal"
+            compact
+            icon="close"
+            buttonColor={colors.errorContainer}
+            textColor={colors.onErrorContainer}
+            onPress={() => openRejectModal(sub)}
+          >
+            Reject
+          </Button>
+        </View>
+      </Surface>
+    );
+  };
+
   return (
     <>
       <Stack.Screen
@@ -224,7 +522,7 @@ export default function AssignmentSubmissionsPage() {
       />
 
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        {/* Header subtitle & Filter bar */}
+        {/* Header subtitle & Filter bar (kept outside FlatList to preserve TextInput focus) */}
         <View style={styles.topBar}>
           {!!title && (
             <Text
@@ -314,8 +612,12 @@ export default function AssignmentSubmissionsPage() {
             <ActivityIndicator size="large" color={colors.primary} />
           </View>
         ) : (
-          <ScrollView
+          <FlatList
+            data={submissions}
+            keyExtractor={(item, idx) => String(item.submissionId ?? idx)}
+            renderItem={renderSubmissionItem}
             contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -323,8 +625,9 @@ export default function AssignmentSubmissionsPage() {
                 tintColor={colors.primary}
               />
             }
-          >
-            {submissions.length === 0 ? (
+            onEndReached={loadMoreSubmissions}
+            onEndReachedThreshold={0.4}
+            ListEmptyComponent={
               <View style={styles.emptyBox}>
                 <AppIcon
                   name="file-tray-outline"
@@ -337,237 +640,24 @@ export default function AssignmentSubmissionsPage() {
                   No Submissions Found
                 </Text>
                 <Text
-                  style={[
-                    styles.emptySub,
-                    { color: colors.onSurfaceVariant },
-                  ]}
+                  style={[styles.emptySub, { color: colors.onSurfaceVariant }]}
                 >
                   {debouncedSearch
                     ? "No submissions matched your search criteria."
                     : "No members have submitted yet."}
                 </Text>
               </View>
-            ) : (
-              submissions.map((sub, idx) => {
-                const isRejected =
-                  String(sub.status || "").toUpperCase() === "REJECTED";
-                const memberName = sub.studentName || "Unknown Member";
-
-                return (
-                  <Surface
-                    key={sub.submissionId || idx}
-                    elevation={2}
-                    style={[
-                      styles.submissionCard,
-                      {
-                        backgroundColor: colors.surface,
-                        borderLeftColor: isRejected
-                          ? colors.error
-                          : colors.primary,
-                      },
-                    ]}
-                  >
-                    <View style={styles.cardHeader}>
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={[
-                            styles.memberName,
-                            { color: colors.onSurface },
-                          ]}
-                        >
-                          {memberName}
-                        </Text>
-                        {Boolean(
-                          typeof sub.studentUsername === "string" &&
-                            sub.studentUsername.trim(),
-                        ) && (
-                          <Text
-                              style={[
-                                styles.username,
-                                { color: colors.onSurfaceVariant },
-                              ]}
-                            >
-                              @{sub.studentUsername.trim()}
-                            </Text>
-                          )}
-                      </View>
-
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          {
-                            backgroundColor: isRejected
-                              ? colors.errorContainer
-                              : "#E8F5E9",
-                          },
-                        ]}
-                      >
-                        <AppIcon
-                          name={
-                            isRejected
-                              ? "close-circle"
-                              : "checkmark-circle"
-                          }
-                          size={14}
-                          color={isRejected ? colors.error : "#2E7D32"}
-                        />
-                        <Text
-                          style={[
-                            styles.statusBadgeText,
-                            {
-                              color: isRejected ? colors.error : "#2E7D32",
-                            },
-                          ]}
-                        >
-                          {isRejected ? "REJECTED" : "SUBMITTED"}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Metadata tags: ID and Section / Dept */}
-                    <View style={styles.metaRow}>
-                      {!!sub.submittedIdentifier && (
-                        <View
-                          style={[
-                            styles.metaTag,
-                            { backgroundColor: colors.surfaceVariant },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.metaTagText,
-                              { color: colors.onSurfaceVariant },
-                            ]}
-                          >
-                            ID: {sub.submittedIdentifier}
-                          </Text>
-                        </View>
-                      )}
-
-                      {!isWorkGroup && !!sub.submittedSection && (
-                        <View
-                          style={[
-                            styles.metaTag,
-                            { backgroundColor: colors.surfaceVariant },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.metaTagText,
-                              { color: colors.onSurfaceVariant },
-                            ]}
-                          >
-                            Section: {sub.submittedSection}
-                          </Text>
-                        </View>
-                      )}
-
-                      {isWorkGroup && !!sub.submittedDepartment && (
-                        <View
-                          style={[
-                            styles.metaTag,
-                            { backgroundColor: colors.surfaceVariant },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.metaTagText,
-                              { color: colors.onSurfaceVariant },
-                            ]}
-                          >
-                            Dept: {sub.submittedDepartment}
-                          </Text>
-                        </View>
-                      )}
-
-                      {!!sub.submittedAt && (
-                        <Text
-                          style={[
-                            styles.dateText,
-                            { color: colors.onSurfaceVariant },
-                          ]}
-                        >
-                          {formatDate(sub.submittedAt)}
-                        </Text>
-                      )}
-                    </View>
-
-                    {/* Note if provided */}
-                    {!!sub.note && (
-                      <Text
-                        style={[
-                          styles.submissionNote,
-                          { color: colors.onSurfaceVariant },
-                        ]}
-                      >
-                        <Text style={{ fontWeight: "700" }}>Note: </Text>
-                        {sub.note}
-                      </Text>
-                    )}
-
-                    {/* Rejection Note banner if previously rejected */}
-                    {isRejected && !!sub.rejectionNote && (
-                      <View
-                        style={[
-                          styles.rejectionBanner,
-                          {
-                            backgroundColor: colors.errorContainer,
-                            borderColor: colors.error,
-                          },
-                        ]}
-                      >
-                        <AppIcon
-                          name="information-circle"
-                          size={16}
-                          color={colors.onErrorContainer}
-                        />
-                        <Text
-                          style={[
-                            styles.rejectionBannerText,
-                            { color: colors.onErrorContainer },
-                          ]}
-                        >
-                          <Text style={{ fontWeight: "700" }}>Reason: </Text>
-                          {sub.rejectionNote}
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Submitted File Preview */}
-                    {Boolean(sub.fileUrl || sub.filePath) && (
-                      <AttachmentPreviewList
-                        compact
-                        attachments={[
-                          {
-                            fileUrl: sub.fileUrl || sub.filePath,
-                            fileName: sub.fileName,
-                            fileType: sub.fileType,
-                            fileSize: sub.fileSize,
-                          },
-                        ]}
-                        onOpenImage={setMediaViewer}
-                        onOpenVideo={setMediaViewer}
-                      />
-                    )}
-
-                    {/* Card Actions */}
-                    <View style={styles.cardActions}>
-                      <Button
-                        mode="contained-tonal"
-                        compact
-                        icon="close"
-                        buttonColor={colors.errorContainer}
-                        textColor={colors.onErrorContainer}
-                        onPress={() => openRejectModal(sub)}
-                      >
-                        Reject
-                      </Button>
-                    </View>
-                  </Surface>
-                );
-              })
-            )}
-          </ScrollView>
+            }
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={styles.footerLoader}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                </View>
+              ) : null
+            }
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+          />
         )}
       </View>
 
@@ -747,6 +837,10 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  footerLoader: {
+    paddingVertical: 12,
+    alignItems: "center",
   },
   listContent: {
     padding: 16,

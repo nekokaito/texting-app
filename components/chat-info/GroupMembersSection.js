@@ -58,6 +58,7 @@ export default function GroupMembersSection({
   userRole,
   setMembers,
   roleRevision,
+  compactTop = false,
 }) {
   const router = useRouter();
   const { colors } = useTheme();
@@ -316,7 +317,13 @@ export default function GroupMembersSection({
 
   return (
     <>
-      <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
+      <Text
+        style={[
+          styles.sectionTitle,
+          compactTop && { paddingTop: 0 },
+          { color: colors.onSurfaceVariant },
+        ]}
+      >
         Group Members ({members.length})
       </Text>
       <Surface
@@ -325,6 +332,7 @@ export default function GroupMembersSection({
       >
         <GroupListAction
           title="Add Members"
+          titleStyle={styles.addMembersTitle}
           icon="person-add-outline"
           onPress={handleAddMembers}
         />
@@ -368,6 +376,8 @@ export default function GroupMembersSection({
                   ListEmptyComponent={
                     <Text style={styles.empty}>No matching members.</Text>
                   }
+                  showsVerticalScrollIndicator={false}
+                  showsHorizontalScrollIndicator={false}
                 />
               </Dialog.Content>
             )}
@@ -455,7 +465,7 @@ export default function GroupMembersSection({
               </Dialog.Content>
             )}
             {choosingRole && (
-              <Dialog.Content>
+              <Dialog.Content style={styles.roleDialogContent}>
                 {roleLoadError ? (
                   <Text accessibilityRole="alert" style={{ color: colors.error }}>
                     {roleLoadError}
@@ -475,7 +485,10 @@ export default function GroupMembersSection({
                       onChange={setDraftRoleIds}
                     />
                     <View style={styles.switchRow}>
-                      <Text style={[styles.switchLabel, { color: colors.onSurface }]}>
+                      <Text
+                        variant="bodyLarge"
+                        style={[styles.switchLabel, { color: colors.onSurface }]}
+                      >
                         Post message in chat
                       </Text>
                       <Switch
@@ -572,11 +585,12 @@ function MemberAvatar({ member, size }) {
 }
 
 // group list action component
-function GroupListAction({ title, icon, onPress, disabled }) {
+function GroupListAction({ title, titleStyle, icon, onPress, disabled }) {
   const { colors } = useTheme();
   return (
     <List.Item
       title={title}
+      titleStyle={titleStyle}
       onPress={onPress}
       disabled={disabled}
       left={() => <AppIcon name={icon} size={22} color={colors.primary} />}
@@ -593,12 +607,18 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 8,
   },
+  addMembersTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    letterSpacing: 0.1,
+  },
   card: {
     marginHorizontal: 0,
     paddingHorizontal: 16,
     borderRadius: 16,
   },
   dialog: { width: "90%", maxWidth: 460, alignSelf: "center" },
+  roleDialogContent: { paddingBottom: 0 },
   memberRoles: {
     maxWidth: "44%",
     alignItems: "flex-end",
@@ -614,7 +634,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    marginTop: 8,
+    marginTop: 16,
+    marginBottom: 20,
+    paddingHorizontal: 12,
+    minHeight: 40,
   },
-  switchLabel: { flex: 1, fontSize: 12 },
+  switchLabel: { flex: 1 },
 });

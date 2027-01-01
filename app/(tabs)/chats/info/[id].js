@@ -225,6 +225,7 @@ export default function ChatInfoPage() {
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={false}
       >
         {/* HEADER / PROFILE */}
         <ChatInfoHeader
@@ -314,6 +315,7 @@ export default function ChatInfoPage() {
             roleRevision={roleRevision}
             members={members}
             userRole={userRole}
+            compactTop={canEditGroup}
             {...groupSession}
             setMembers={setMembers}
           />

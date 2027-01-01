@@ -32,6 +32,10 @@ export default function AccountSettings() {
         onPress={() => router.push("/settings/change-phone")}
       />
       <SettingsLink
+        title="Change password"
+        onPress={() => router.push("/settings/change-password")}
+      />
+      <SettingsLink
         title="Privacy"
         onPress={() => router.push("/settings/privacy")}
       />

@@ -45,6 +45,8 @@ export default function WelcomeScreen() {
     <ScrollView
       contentContainerStyle={styles.container}
       style={{ backgroundColor: colors.background }}
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
     >
       <Image source={welcomeImage} style={styles.welcome} />
 

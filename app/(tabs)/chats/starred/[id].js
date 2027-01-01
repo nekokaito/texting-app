@@ -471,6 +471,8 @@ export function StarredMessagesPage({ chatId }) {
               </View>
             )
           }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
         />
       )}
 

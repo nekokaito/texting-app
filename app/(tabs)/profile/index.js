@@ -137,7 +137,7 @@ export default function MyProfile() {
 
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
         {profile ? (
           <>
             <View style={[styles.hero, { backgroundColor: colors.surface }]}>

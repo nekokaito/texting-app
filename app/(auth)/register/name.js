@@ -11,12 +11,14 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // name screen
 const NameScreen = () => {
   const router = useRouter();
   const { phone } = useLocalSearchParams();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -54,7 +56,12 @@ const NameScreen = () => {
       ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: Math.max(insets.bottom + 8, 20) },
+        ]}
+      >
         <View style={styles.header}>
           <IconButton
             icon="arrow-left"

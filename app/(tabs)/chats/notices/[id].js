@@ -9,9 +9,10 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Alert,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -41,6 +42,20 @@ import {
 } from "../../../../services/mediaService";
 import { getItem } from "../../../../utils/storage";
 
+const NOTICES_PAGE_SIZE = 5;
+
+function mergeNoticesById(existing, incoming) {
+  const seen = new Set(existing.map((n) => String(n.noticeId)));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!seen.has(String(item.noticeId))) {
+      seen.add(String(item.noticeId));
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 // notices screen
 export default function NoticesPage() {
   const mediaBusy = useMediaUploadBusy();
@@ -51,12 +66,17 @@ export default function NoticesPage() {
 
   const [notices, setNotices] = useState([]);
   const visibleNotices = itemId
-    ? notices.filter((item) => String(item.noticeId) === itemId)
+    ? notices.filter((item) => String(item.noticeId) === String(itemId))
     : notices;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   const [mediaViewer, setMediaViewer] = useState(null);
+  const requestIdRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   // Create Notice Modal
   const [modalVisible, setModalVisible] = useState(false);
@@ -70,26 +90,38 @@ export default function NoticesPage() {
   // loads notices and the member’s group role
   const loadNoticesAndRole = useCallback(async () => {
     if (!id) return;
+    const reqId = ++requestIdRef.current;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     try {
       const storedSession = await getItem("user_session");
+      if (reqId !== requestIdRef.current) return;
       const session = JSON.parse(storedSession || "{}");
       const token = session.token;
       setRoleToken(token);
       const currentUserId = session.userId || session.user?.userId;
       if (!token) return;
 
+      const noticesUrl = itemId
+        ? `${API_URL}/api/chats/${id}/notices?itemId=${encodeURIComponent(String(itemId))}`
+        : `${API_URL}/api/chats/${id}/notices?limit=${NOTICES_PAGE_SIZE}&offset=0`;
+
       const [noticesRes, membersRes] = await Promise.all([
-        fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/notices`, {
+        fetchWithDatabaseRetry(noticesUrl, {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetchWithDatabaseRetry(`${API_URL}/api/chats/${id}/members`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
+      if (reqId !== requestIdRef.current) return;
 
       if (noticesRes.ok) {
         const data = await noticesRes.json();
-        setNotices(data.notices || []);
+        const incoming = data.notices || [];
+        setNotices(incoming);
+        setOffset(incoming.length);
+        setHasMore(!itemId && Boolean(data.hasMore) && incoming.length > 0);
       }
 
       if (membersRes.ok) {
@@ -102,10 +134,56 @@ export default function NoticesPage() {
     } catch (err) {
       console.error("Load notices error:", err);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [id]);
+  }, [id, itemId]);
+
+  const loadMoreNotices = useCallback(async () => {
+    if (
+      !id ||
+      itemId ||
+      loading ||
+      refreshing ||
+      loadingMore ||
+      loadingMoreRef.current ||
+      !hasMore
+    ) {
+      return;
+    }
+    const reqId = requestIdRef.current;
+    loadingMoreRef.current = true;
+    try {
+      setLoadingMore(true);
+      const storedSession = await getItem("user_session");
+      if (reqId !== requestIdRef.current) return;
+      const token = JSON.parse(storedSession || "{}")?.token;
+      if (!token || reqId !== requestIdRef.current) return;
+
+      const res = await fetchWithDatabaseRetry(
+        `${API_URL}/api/chats/${id}/notices?limit=${NOTICES_PAGE_SIZE}&offset=${offset}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (reqId !== requestIdRef.current) return;
+
+      if (res.ok) {
+        const data = await res.json();
+        const incoming = data.notices || [];
+        setNotices((prev) => mergeNoticesById(prev, incoming));
+        setOffset((prev) => prev + incoming.length);
+        setHasMore(Boolean(data.hasMore) && incoming.length > 0);
+      }
+    } catch (err) {
+      console.error("Load more notices error:", err);
+    } finally {
+      if (reqId === requestIdRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [id, itemId, loading, refreshing, loadingMore, hasMore, offset]);
 
   useFocusEffect(
     useCallback(() => {
@@ -202,6 +280,76 @@ export default function NoticesPage() {
     });
   };
 
+  const renderNoticeItem = ({ item }) => (
+    <Surface
+      elevation={2}
+      style={[
+        styles.noticeCard,
+        {
+          backgroundColor: colors.surface,
+          borderLeftColor: colors.primary,
+        },
+      ]}
+    >
+      <View style={styles.cardTopRow}>
+        <View
+          style={[
+            styles.badge,
+            { backgroundColor: colors.primaryContainer },
+          ]}
+        >
+          <AppIcon
+            name="megaphone"
+            size={13}
+            color={colors.onPrimaryContainer}
+          />
+          <Text
+            style={[
+              styles.badgeText,
+              { color: colors.onPrimaryContainer },
+            ]}
+          >
+            ANNOUNCEMENT
+          </Text>
+        </View>
+
+        <Text
+          style={[
+            styles.dateText,
+            { color: colors.onSurfaceVariant },
+          ]}
+        >
+          {formatDate(item.createdAt)}
+        </Text>
+      </View>
+
+      <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+        {item.title}
+      </Text>
+
+      <Text style={[styles.cardBody, { color: colors.onSurfaceVariant }]}>
+        {item.content}
+      </Text>
+
+      <AttachmentPreviewList
+        attachments={item.attachments}
+        onOpenImage={setMediaViewer}
+        onOpenVideo={setMediaViewer}
+      />
+
+      {!!item.createdBy && (
+        <Text
+          style={[
+            styles.authorText,
+            { color: colors.onSurfaceVariant },
+          ]}
+        >
+          Posted by {item.createdBy}
+        </Text>
+      )}
+    </Surface>
+  );
+
   return (
     <>
       <Stack.Screen
@@ -224,7 +372,10 @@ export default function NoticesPage() {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : (
-        <ScrollView
+        <FlatList
+          data={visibleNotices}
+          keyExtractor={(item, idx) => String(item.noticeId ?? idx)}
+          renderItem={renderNoticeItem}
           style={[styles.container, { backgroundColor: colors.background }]}
           contentContainerStyle={styles.content}
           refreshControl={
@@ -237,117 +388,60 @@ export default function NoticesPage() {
               tintColor={colors.primary}
             />
           }
-        >
-          {itemId && (
-            <Button onPress={() => router.setParams({ itemId: "" })}>
-              View all notices
-            </Button>
-          )}
-          {itemId && visibleNotices.length === 0 ? (
-            <Text style={{ color: colors.onSurface }}>
-              This notice is unavailable.
-            </Text>
-          ) : visibleNotices.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <AppIcon
-                name="megaphone-outline"
-                size={48}
-                color={colors.onSurfaceVariant}
-              />
-              <Text style={[styles.emptyTitle, { color: colors.onBackground }]}>
-                No Notices Yet
+          onEndReached={loadMoreNotices}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={
+            itemId ? (
+              <Button onPress={() => router.setParams({ itemId: "" })}>
+                View all notices
+              </Button>
+            ) : null
+          }
+          ListEmptyComponent={
+            itemId ? (
+              <Text style={{ color: colors.onSurface }}>
+                This notice is unavailable.
               </Text>
-              <Text
-                style={[styles.emptyBody, { color: colors.onSurfaceVariant }]}
-              >
-                Important announcements and notices shared in this group will
-                appear here.
-              </Text>
-              {isAdmin && (
-                <Button
-                  mode="contained"
-                  style={{ marginTop: 18 }}
-                  onPress={() => setModalVisible(true)}
-                >
-                  Create First Notice
-                </Button>
-              )}
-            </View>
-          ) : (
-            visibleNotices.map((item, idx) => (
-              <Surface
-                key={item.noticeId || idx}
-                elevation={2}
-                style={[
-                  styles.noticeCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderLeftColor: colors.primary,
-                  },
-                ]}
-              >
-                <View style={styles.cardTopRow}>
-                  <View
-                    style={[
-                      styles.badge,
-                      { backgroundColor: colors.primaryContainer },
-                    ]}
-                  >
-                    <AppIcon
-                      name="megaphone"
-                      size={13}
-                      color={colors.onPrimaryContainer}
-                    />
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        { color: colors.onPrimaryContainer },
-                      ]}
-                    >
-                      ANNOUNCEMENT
-                    </Text>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.dateText,
-                      { color: colors.onSurfaceVariant },
-                    ]}
-                  >
-                    {formatDate(item.createdAt)}
-                  </Text>
-                </View>
-
-                <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
-                  {item.title}
-                </Text>
-
-                <Text
-                  style={[styles.cardBody, { color: colors.onSurfaceVariant }]}
-                >
-                  {item.content}
-                </Text>
-
-                <AttachmentPreviewList
-                  attachments={item.attachments}
-                  onOpenImage={setMediaViewer}
-                  onOpenVideo={setMediaViewer}
+            ) : (
+              <View style={styles.emptyBox}>
+                <AppIcon
+                  name="megaphone-outline"
+                  size={48}
+                  color={colors.onSurfaceVariant}
                 />
-
-                {!!item.createdBy && (
-                  <Text
-                    style={[
-                      styles.authorText,
-                      { color: colors.onSurfaceVariant },
-                    ]}
+                <Text
+                  style={[styles.emptyTitle, { color: colors.onBackground }]}
+                >
+                  No Notices Yet
+                </Text>
+                <Text
+                  style={[styles.emptyBody, { color: colors.onSurfaceVariant }]}
+                >
+                  Important announcements and notices shared in this group will
+                  appear here.
+                </Text>
+                {isAdmin && (
+                  <Button
+                    mode="contained"
+                    style={{ marginTop: 18 }}
+                    onPress={() => setModalVisible(true)}
                   >
-                    Posted by {item.createdBy}
-                  </Text>
+                    Create First Notice
+                  </Button>
                 )}
-              </Surface>
-            ))
-          )}
-        </ScrollView>
+              </View>
+            )
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.footerLoader}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : null
+          }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+        />
       )}
 
       {mediaViewer && (
@@ -380,6 +474,7 @@ export default function NoticesPage() {
               bounces={false}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             >
               <Text style={[styles.modalTitle, { color: colors.onSurface }]}>
                 New Notice & Announcement
@@ -503,6 +598,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, paddingBottom: 36, gap: 14 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  footerLoader: { paddingVertical: 12, alignItems: "center" },
   emptyBox: {
     alignItems: "center",
     justifyContent: "center",

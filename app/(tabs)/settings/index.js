@@ -252,6 +252,8 @@ export default function SettingsPage() {
               tintColor={colors.primary}
             />
           }
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
         >
           {/* Profile Section */}
           <TouchableOpacity

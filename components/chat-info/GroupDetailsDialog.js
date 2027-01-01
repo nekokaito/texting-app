@@ -98,6 +98,8 @@ export default function GroupDetailsDialog({ chat, token, onSave, onClose }) {
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
           >
             <TextInput
               mode="outlined"

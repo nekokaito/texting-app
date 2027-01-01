@@ -153,7 +153,7 @@ export default function InAppNotificationBanner({ navigation }) {
   const handlePress = () => {
     const targetBanner = banner;
     dismissBanner();
-    openNotification(router, targetBanner);
+    openNotification(router, targetBanner, undefined, { navigation });
   };
 
   return (

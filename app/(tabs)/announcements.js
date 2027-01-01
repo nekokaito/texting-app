@@ -1,4 +1,8 @@
-import { useIsFocused, useNavigation, useRouter } from "expo-router";
+import {
+  useIsFocused,
+  useNavigationContainerRef,
+  useRouter,
+} from "expo-router";
 import { useCallback, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import {
@@ -27,7 +31,7 @@ const kinds = {
 export default function AnnouncementsPage() {
   const { colors } = useTheme();
   const router = useRouter();
-  const navigation = useNavigation();
+  const navigation = useNavigationContainerRef();
   const focused = useIsFocused();
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
@@ -59,9 +63,14 @@ export default function AnnouncementsPage() {
 
   // opens the dedicated page showing all items, then marks the row read
   const openItem = (item) =>
-    openNotification(router, item, (failure) => {
-      setReadError(failure?.message || "Unable to mark notification read.");
-    }, { showAll: true });
+    openNotification(
+      router,
+      item,
+      (failure) => {
+        setReadError(failure?.message || "Unable to mark notification read.");
+      },
+      { showAll: true, navigation },
+    );
 
   return (
     <SafeAreaView style={styles.screen} edges={["left", "right"]}>
@@ -141,6 +150,8 @@ export default function AnnouncementsPage() {
                 </Pressable>
               );
             }}
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
           />
         )}
       </View>

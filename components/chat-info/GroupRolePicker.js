@@ -68,10 +68,6 @@ export function RoleOptions({
       ? value
       : []
     : [];
-  const isEmptyNoCustomRole = /^no custom role/i.test(
-    String(emptyLabel ?? "").trim(),
-  );
-
   const toggleRole = (roleId) => {
     Keyboard.dismiss();
     if (!multiSelect) {
@@ -95,6 +91,8 @@ export function RoleOptions({
       nestedScrollEnabled
       style={{ maxHeight }}
       contentContainerStyle={styles.optionsList}
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
     >
       {emptyLabel != null && (
         <List.Item
@@ -102,18 +100,14 @@ export function RoleOptions({
           onPress={selectEmpty}
           disabled={disabled}
           style={styles.optionRow}
-          left={
-            isEmptyNoCustomRole
-              ? () => (
-                  <View style={styles.dotContainer}>
-                    <RoleDot
-                      color={getNoCustomRoleColor(dark)}
-                      bordered={dark}
-                    />
-                  </View>
-                )
-              : undefined
-          }
+          left={() => (
+            <View style={styles.dotContainer}>
+              <RoleDot
+                color={getNoCustomRoleColor(dark)}
+                bordered={dark}
+              />
+            </View>
+          )}
           right={() =>
             multiSelect ? (
               <Checkbox
@@ -219,6 +213,8 @@ export function GroupAudienceDialog({
           <ScrollView
             keyboardShouldPersistTaps="handled"
             style={{ maxHeight: 360 }}
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
           >
             <List.Item
               title={defaultAudience}

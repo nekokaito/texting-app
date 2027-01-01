@@ -31,6 +31,8 @@ export function ProfileSettingsLayout({ children, centered = false }) {
           { paddingBottom: 24 + insets.bottom },
           centered && styles.centered,
         ]}
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
       >
         {children}
       </ScrollView>

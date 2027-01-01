@@ -17,6 +17,7 @@ import {
 import { Button } from "react-native-paper";
 
 import { API_URL } from "../../constants/API";
+import { REACTION_OPTIONS, getMyReaction } from "../../constants/reactions";
 import { getCachedChats } from "../../services/chatCacheService";
 import { getMessageDisplayContent } from "../../utils/messageUtils";
 
@@ -75,6 +76,7 @@ export default function MessageActionsModal({
   onToggleStar,
   onForwardToChats,
   onDelete,
+  onReact,
 }) {
   const { colors } = theme;
 
@@ -147,6 +149,7 @@ export default function MessageActionsModal({
   const canDeleteForEveryone = isMine && !isDeleted;
   const isStarred = Boolean(message.is_starred);
   const previewText = getMessagePreviewText(message);
+  const myReaction = getMyReaction(message.reaction_details, currentUserId);
   const isBusy = forwarding || deleting;
 
   const toggleChatSelection = (targetId) => {
@@ -196,6 +199,40 @@ export default function MessageActionsModal({
         ]}
       >
         <>
+          {!isDeleted && onReact && (
+            <View
+              style={[
+                styles.reactionBar,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.outlineVariant,
+                },
+              ]}
+            >
+              {REACTION_OPTIONS.map((option) => {
+                const active = myReaction === option.emoji;
+                return (
+                  <Pressable
+                    key={option.key}
+                    accessibilityRole="button"
+                    accessibilityLabel={`React with ${option.label}`}
+                    hitSlop={4}
+                    onPress={() => {
+                      onReact?.(message, option.emoji);
+                      onClose?.();
+                    }}
+                    style={[
+                      styles.reactionButton,
+                      active && { backgroundColor: `${colors.primary}33` },
+                    ]}
+                  >
+                    <Text style={styles.reactionEmoji}>{option.emoji}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
           {/* MESSAGE PREVIEW HEADER */}
           <View
             style={[
@@ -308,17 +345,6 @@ export default function MessageActionsModal({
             </Text>
           </Pressable>
 
-          <View
-            style={[styles.divider, { backgroundColor: colors.outlineVariant }]}
-          />
-
-          <Pressable style={styles.cancelRow} onPress={onClose}>
-            <Text
-              style={[styles.cancelText, { color: colors.onSurfaceVariant }]}
-            >
-              Cancel
-            </Text>
-          </Pressable>
         </>
       </AnchoredMenu>
     );
@@ -622,6 +648,8 @@ export default function MessageActionsModal({
                         </Pressable>
                       );
                     }}
+                    showsVerticalScrollIndicator={false}
+                    showsHorizontalScrollIndicator={false}
                   />
                 )}
 
@@ -656,6 +684,33 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
+    paddingBottom: 8,
+  },
+  reactionBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 26,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    marginBottom: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  reactionButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reactionEmoji: {
+    fontSize: 22,
+    lineHeight: 26,
   },
   modalArea: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
   backdrop: {
@@ -690,8 +745,8 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    paddingVertical: 13,
+    gap: 12,
+    paddingVertical: 10,
     paddingHorizontal: 6,
   },
   actionLabel: {

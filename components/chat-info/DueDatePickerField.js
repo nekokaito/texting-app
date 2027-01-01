@@ -254,6 +254,7 @@ export default function DueDatePickerField({
             <ScrollView
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
             >
               <View style={styles.modalHeader}>
                 <Text

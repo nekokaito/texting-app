@@ -68,6 +68,10 @@ export default function SettingsLayout() {
       />
       <Stack.Screen name="profile" options={{ title: "Edit profile" }} />
       <Stack.Screen name="change-phone" options={{ title: "Phone number" }} />
+      <Stack.Screen
+        name="change-password"
+        options={{ title: "Change password" }}
+      />
       <Stack.Screen name="privacy" options={{ title: "Privacy" }} />
       <Stack.Screen
         name="linked-devices"

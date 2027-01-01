@@ -74,6 +74,7 @@ export default function ChatWallpaperModal({
           showsVerticalScrollIndicator={false}
           style={{ flexShrink: 1 }}
           contentContainerStyle={{ paddingTop: 10, paddingBottom: 6 }}
+          showsHorizontalScrollIndicator={false}
         >
           <Text
             style={{

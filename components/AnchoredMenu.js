@@ -147,6 +147,8 @@ function MenuOverlay({
                   }
                   style={{ maxHeight: position.maxHeight }}
                   contentContainerStyle={styles.content}
+                  showsVerticalScrollIndicator={false}
+                  showsHorizontalScrollIndicator={false}
                 >
                   {children}
                 </ScrollView>

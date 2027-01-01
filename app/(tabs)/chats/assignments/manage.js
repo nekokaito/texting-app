@@ -449,6 +449,8 @@ export default function ManageAssignmentScreen() {
           <ScrollView
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
           >
             {/* Inline Error Banner */}
             {!!inlineError && (

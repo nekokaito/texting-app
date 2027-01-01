@@ -21,6 +21,7 @@ import {
   formatChatListTime,
   formatChatPreview,
   getChatPreviewType,
+  getReactionPreviewText,
 } from "../utils/messageUtils";
 
 const demoActions = [
@@ -79,6 +80,17 @@ function ChatRow({ chat, currentUserId, online }) {
 
   const formattedDate = formatChatListTime(lastMessageDate);
   const unreadCount = Number(chat.UNREAD_COUNT) || 0;
+  const hasUnreadReaction = Boolean(
+    chat.hasUnreadReaction || Number(chat.HAS_UNREAD_REACTION) === 1,
+  );
+  const hasNewerReaction =
+    chat.hasNewerReaction != null || chat.HAS_NEWER_REACTION != null
+      ? Boolean(chat.hasNewerReaction || Number(chat.HAS_NEWER_REACTION) === 1)
+      : hasUnreadReaction;
+  const reactionPreview = hasNewerReaction
+    ? getReactionPreviewText(chat, currentUserId)
+    : "";
+  const showUnread = unreadCount > 0 || hasUnreadReaction;
   const senderId = chat.LAST_MESSAGE_SENDER_ID;
   const isMine =
     currentUserId != null && String(senderId) === String(currentUserId);
@@ -188,20 +200,20 @@ function ChatRow({ chat, currentUserId, online }) {
                 <Text
                   style={[
                     styles.previewText,
-                    unreadCount > 0
+                    showUnread
                       ? { color: colors.onSurface, fontWeight: "600" }
                       : { color: colors.onSurfaceVariant },
                   ]}
                   numberOfLines={1}
                 >
-                  {formatChatPreview(chat, currentUserId)}
+                  {reactionPreview || formatChatPreview(chat, currentUserId)}
                 </Text>
               </View>
             </View>
 
             <View style={styles.metadata}>
               <View style={styles.timestamp}>
-                {isMine && (
+                {isMine && !reactionPreview && (
                   <Tick
                     size={15}
                     color={colors.primary}

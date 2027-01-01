@@ -36,6 +36,7 @@ import {
   getMessageDisplayContent,
 } from "../../utils/messageUtils";
 import VoiceMessagePlayer from "./VoiceMessagePlayer";
+import { getMyReaction } from "../../constants/reactions";
 
 const MAX_MEDIA_WIDTH = 240;
 const MAX_MEDIA_HEIGHT = 320;
@@ -451,6 +452,7 @@ function MessageBubble({
   onOpenAnnouncement,
   onOpenSubmission,
   onOpenMention,
+  onOpenReactions,
   onUnsentMessage,
 }) {
   const isMine =
@@ -481,6 +483,13 @@ function MessageBubble({
   const isForwarded = toFlagBool(message.is_forwarded ?? message.IS_FORWARDED);
   const isEdited = toFlagBool(message.is_edited ?? message.IS_EDITED);
   const isStarred = toFlagBool(message.is_starred ?? message.IS_STARRED);
+  const reactionSummary = Array.isArray(message.reactions)
+    ? message.reactions
+    : [];
+  const myReactionEmoji = getMyReaction(
+    message.reaction_details,
+    currentUserId,
+  );
 
   const metaColor = isMine
     ? theme.colors.onPrimaryContainer
@@ -1268,6 +1277,64 @@ function MessageBubble({
             )}
         </View>
       </Pressable>
+      {reactionSummary.length > 0 && (
+        <Pressable
+          onPress={() => onOpenReactions?.(message)}
+          accessibilityRole="button"
+          accessibilityLabel="View reactions"
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 4,
+            marginTop: 4,
+            paddingHorizontal: 4,
+            alignSelf: isMine ? "flex-end" : "flex-start",
+          }}
+        >
+          {reactionSummary.map((group) => {
+            const emoji = group.emoji || group.EMOJI;
+            const count = Number(group.count ?? group.COUNT ?? 0);
+            if (!emoji || count <= 0) return null;
+            const active = myReactionEmoji === emoji;
+            return (
+              <View
+                key={emoji}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 3,
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 12,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  backgroundColor: active
+                    ? theme.colors.primaryContainer
+                    : theme.colors.surface,
+                  borderColor: active
+                    ? theme.colors.primary
+                    : theme.colors.outlineVariant,
+                }}
+              >
+                <Text style={{ fontSize: 14 }}>{emoji}</Text>
+                {count > 1 && (
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: "700",
+                      color: active
+                        ? theme.colors.onPrimaryContainer
+                        : theme.colors.onSurfaceVariant,
+                    }}
+                  >
+                    {count}
+                  </Text>
+                )}
+              </View>
+            );
+          })}
+        </Pressable>
+      )}
     </View>
   );
 }
